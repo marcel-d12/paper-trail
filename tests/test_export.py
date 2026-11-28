@@ -128,8 +128,13 @@ def test_documents_raise_proof_and_suspicion_and_the_proven_case_leaves_the_queu
 
 def test_a_half_proven_case_is_asked_again_first_and_a_routine_name_stays_at_two():
     routine = "Record,Journal voucher\nEntered by,Example Person One (U1)\nApproved by,Example Person Two (U2)\n\nA,B\n1,2\n"
-    other = [signal("21_duplicate_payment", f"TX-2026-000001{i}", "U2", "Vendor Eight", amount=900.0, line=10 + i) for i in range(3)]
-    run, notes = run_with_documents(self_approvals() + other, [answer(ONE, {"voucher.csv": routine})], sent(ONE))
+    # A duplicate payment whose payment record is not on file yet: another entry of the case can still show where the
+    # money went, so the case is asked again first. (Rows that no further entry can decide are not chased.)
+    asked = [signal("21_duplicate_payment", ONE, "U1", "Vendor Nine", amount=10.0, line=3),
+             signal("21_duplicate_payment", TWO, "U1", "Vendor Nine", amount=5.0, line=4)]
+    other = [signal("10_self_approval", f"TX-2026-000001{i}", "U2", "Vendor Eight", exoneration=NOT_COVERED, amount=900.0, line=10 + i)
+             for i in range(3)]
+    run, notes = run_with_documents(asked + other, [answer(ONE, {"voucher.csv": routine})], sent(ONE))
     assert validate(run) == []
     clerk = next(l for l in run["person_case_links"] if l["person_id"] == "U1")
     assert clerk["proof_level"] == 2 and clerk["status"] == "candidate" and "Capped at level 2" in clerk["proof_note"]

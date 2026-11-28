@@ -150,10 +150,11 @@ def test_an_answer_without_result_makes_the_next_unit_on_that_case_worth_less():
 
 
 def test_follow_ups_come_first_but_not_for_ever():
-    four = [signal("10_self_approval", f"TX-2026-000003{i}", "U1", "Vendor Nine", exoneration=NOT_COVERED, amount=10.0, line=20 + i)
-            for i in range(4)]
+    # a duplicate payment is followed up while its payment record is missing; the other family is a self approval
+    four = [signal("21_duplicate_payment", f"TX-2026-000003{i}", "U1", "Vendor Nine", amount=10.0, line=20 + i) for i in range(4)]
     ids = [s["entry_number"] for s in four]
-    others = duplicates()
+    others = [signal("10_self_approval", f"TX-2026-000002{i}", "U2", "Vendor Eight", exoneration=NOT_COVERED, amount=900.0, line=10 + i)
+              for i in range(3)]
     routine = lambda tid: answer(tid, {"voucher.csv": ROUTINE})
     run, _ = build(four + others, [routine(t) for t in ids[:2]], sent(*ids[:2]))
     first = run["next_requests"][0]

@@ -795,7 +795,9 @@ def build_run(
             continue
         person_id = staff[user_id]["person_id"]
         cited = set(item["entry"].get("transaction_ids") or [])
-        overlap = lambda l: len(cited & {x["entry_number"] for x in case_info[l["case_id"]]["sigs"]})
+        # the entries of a case: what its rules flagged, and what was answered for its subject (a draft cites those first)
+        overlap = lambda l: len(cited & ({x["entry_number"] for x in case_info[l["case_id"]]["sigs"]}
+                                         | set(case_info[l["case_id"]]["draft"].get("answered", []))))
         answer = item["answer"] or {}
         labelled = dataset == "practice" and isinstance(answer.get("correct"), bool) and answer.get("http_status") != 429
         record = {"sent_at": item["entry"].get("ts"), "entries_cited": len(cited),

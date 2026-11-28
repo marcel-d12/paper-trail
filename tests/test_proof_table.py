@@ -164,7 +164,7 @@ def test_self_approval_holds_under_a_delegation_is_refuted_by_an_override_and_is
     assert tied["explanation"]["free_rules"] == ["self_approval"] and "override" in tied["steps"][-2]["statement"]
     plain = proof.assess("U1", facts_of({"voucher.csv": SAME_PERSON}), rules=rules, free_checks={"self_approval": proof.REFUTED})
     assert outcome(plain, "self_approval") == proof.UNDECIDED and plain["level"] == 2 and plain["note"].startswith("Undecided")
-    assert plain["explanation"]["follow_up"] == "any"
+    assert plain["explanation"]["follow_up"] == "none"          # another entry of the same payee brings the same documents
     untestable = proof.assess("U1", facts_of({"voucher.csv": VOUCHER}), rules=rules, free_checks={"self_approval": "not_testable"})
     assert untestable["level"] == 2 and "could not be made" in untestable["note"]
 

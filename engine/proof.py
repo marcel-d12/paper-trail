@@ -86,7 +86,11 @@ RATIO_NOT_ESTABLISHED_ELSEWHERE = "practice_api_not_established_in_same_family"
 HOLDS, REFUTED, UNDECIDED = "holds", "refuted", "undecided"
 
 # The one table of innocent explanations. ``follow_up`` says whether a further entry of the same case can decide an
-# undecided row: "any" (another entry may show it), "paired_entry" (the entry the documents refer to), "none".
+# undecided row: "any" (another entry may show it), "paired_entry" (the entry the documents refer to), "personnel_file"
+# (the personnel file of the person the documents point at), "none". A follow-up is asked for before anything else and
+# is not held back by the stop line, so a row says "any" only where another entry of the case can really show the tie
+# or the contradiction the row needs. Since acts no longer refute, that is the duplicate row alone (the payment record
+# may show another account); the others name the personnel file or nothing.
 EXPLANATIONS: list[dict[str, str]] = [
     {"key": "self_approval", "situation": "the same person prepared and approved an entry",
      "innocent": "a written delegation covers the posting date",
@@ -97,7 +101,7 @@ EXPLANATIONS: list[dict[str, str]] = [
      "undecided": "no delegation covers the date, with or without an approval outside the workflow, but nothing ties the money to "
                   "the person; or a delegation covers the date while the documents record that the delegate approved their own "
                   "entry with the route 'override'",
-     "follow_up": "any",
+     "follow_up": "none",
      "probe_if_correct": "a delegation does not cover a payment the delegate prepared themselves and approved outside the workflow: "
                          "the row may go to 'refuted' on an override even where the register holds a delegation",
      "probe_if_wrong": "a delegation that covers the date makes the self-approval legitimate here, override or not: look for a tie "
@@ -127,7 +131,7 @@ EXPLANATIONS: list[dict[str, str]] = [
      "undecided": "the bypass is documented (a control breach by that person, level 2), with or without the facts around it: "
                   "pressing accounts payable to pay, the stores asking where the deliveries are received, having taken the supplier "
                   "on. These are acts; none shows that the person benefits or that the goods did not arrive",
-     "follow_up": "any",
+     "follow_up": "none",
      "probe_if_correct": "accepting one's own goods order past the stores, with the mails that go with it, is enough to hold the "
                          "requester responsible even without a tie to the supplier",
      "probe_if_wrong": "the bypass and the mails are acts in the role: it needs a tie between the requester and the supplier"},
@@ -172,7 +176,7 @@ EXPLANATIONS: list[dict[str, str]] = [
      "undecided": "nothing was dispatched and no contract provides for billing before delivery, whoever released the invoice; or "
                   "the goods were dispatched and the invoice stands at the period end or carried the representative's target alone "
                   "(a lead, never proof): the customer's credit notes and returns of the following period would decide",
-     "follow_up": "any"},
+     "follow_up": "none"},
     {"key": "credit_note", "situation": "a sale was credited back, after the period end or in an unusual size",
      "innocent": "an ordinary credit: the goods came back, or the credit changes nothing for anybody's incentive",
      "holds": "the credit note gives a return as its reason and the ledger books the goods back into stock in the same entry; or "
@@ -181,7 +185,7 @@ EXPLANATIONS: list[dict[str, str]] = [
      "refuted": "never by the credit note alone: the invoice it reverses decides (see 'sale_without_shipment')",
      "undecided": "the reason is not a return, or the ledger shows no goods coming back, and no incentive statement settles it; or "
                   "the target was met only with the invoices credited afterwards (a lead on the representative, never proof)",
-     "follow_up": "any"},
+     "follow_up": "none"},
     {"key": "stock_count", "situation": "book stock was adjusted to a physical count, or written up",
      "innocent": "an ordinary count difference: mis-picks, scrap or timing",
      "holds": "the free data documents the scrapping or the difference (the rule's own test)",
@@ -194,13 +198,13 @@ EXPLANATIONS: list[dict[str, str]] = [
      "holds": "no row yet: no answered case shows what the documents of an innocent split look like",
      "refuted": "no row yet: no answered case shows what the documents of a deliberate split look like",
      "undecided": "always, until a case of this kind has been answered: no test is invented for it",
-     "follow_up": "any"},
+     "follow_up": "none"},
     {"key": "costs_to_fixed_assets", "situation": "expenses were moved to fixed assets by journal",
      "innocent": "the spending is an investment: an approved investment request covers it",
      "holds": "no row yet: no answered case shows what the documents of a rightful capitalisation look like",
      "refuted": "no row yet: no answered case shows what the documents of a wrongful one look like",
      "undecided": "always, until a case of this kind has been answered: no test is invented for it",
-     "follow_up": "any"},
+     "follow_up": "none"},
     {"key": "payroll_gap", "situation": "pay starts again after a break, continues after a final pay, or exceeds the stated headcount",
      "innocent": "the employee came back: a rehire, an unpaid leave or a withdrawn resignation is recorded",
      "holds": "the personnel file records the rehire, the leave or the withdrawal, and none of the three marks of a phantom is documented",
@@ -208,7 +212,7 @@ EXPLANATIONS: list[dict[str, str]] = [
                 "account held by or shared with somebody else), or a leave date precedes the pay with no rehire on file; and a "
                 "document shows whose account is paid (a tie). Having changed the payroll record is an act and does not suffice",
      "undecided": "the personnel file does not decide it, or it shows a mark of a phantom but not who receives the pay",
-     "follow_up": "any"},
+     "follow_up": "none"},
 ]
 for _row in EXPLANATIONS:
     # A cleared case says something about its siblings only when the reason is of a kind that applies to them too.
