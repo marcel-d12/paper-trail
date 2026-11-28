@@ -1068,7 +1068,7 @@ def test_who_created_a_record_paid_to_another_holder_is_named_and_their_personne
     created = one(facts, "employee_record_created_by")
     assert created.person_id == "U2" and created.type == "register" and created.quote
     foreign = one(facts, "pay_account_held_by_other")
-    assert "Outside Person" in foreign.statement and "not for the employee" in foreign.statement
+    assert "Outside Person" in foreign.statement and "not the employee" in foreign.statement
     assert foreign.support and foreign.support[0]["id"] == "d-pay-2" and foreign.support[0]["quote"]      # payslip and the bank's record
     acted = one(facts, "acted_on_record_paid_to_another")
     assert acted.person_id == "U2" and acted.document_id == "d-pay-3" and {s["id"] for s in acted.support} == {"d-pay-1", "d-pay-2"}
@@ -1152,3 +1152,24 @@ def test_the_queue_asks_for_the_personnel_file_of_whoever_created_the_record_and
     assert draft["person_id"] == "U2" and sorted(draft["transaction_ids"]) == sorted(entries)      # all pay entries of that employee
     assert all(r["transaction_id"] != FILE_ENTRY for r in run["next_requests"])
 
+
+
+
+def test_a_record_that_states_holder_creator_and_who_entered_the_bank_details_itself_is_read_the_same_way():
+    master = ("Record,Employee master record\nPerson ID,U1\nEmployee,Example Person One\nPayroll account,ACCT-000111222\n"
+              "Account holder per bank,{holder}\nBank details entered by,Example Person Two (U2)\nRecord created by,Example Person Three (U3)\n")
+    facts = facts_of({"master.csv": master.format(holder="Example Person Two")})
+    held = one(facts, "pay_account_held_by_other")
+    assert held.person_id == "U2" and held.family == "identity" and "Example Person Two" in held.statement and held.support
+    assert {f.person_id for f in facts if f.code == "acted_on_record_paid_to_another"} == {"U2", "U3"}
+    # the holder who entered the bank details himself: tie and act; whoever only created the record: an act
+    holder = proof.assess("U2", facts, rules=["payroll_gap"], subject_user="U1", person_name="Example Person Two")
+    assert row(holder, "payroll_gap")["outcome"] == proof.REFUTED and holder["level"] >= 3
+    creator = proof.assess("U3", facts, rules=["payroll_gap"], subject_user="U1", person_name="Example Person Three")
+    assert row(creator, "payroll_gap")["outcome"] == proof.UNDECIDED and creator["level"] == 2
+    assert proof.assess("U1", facts, rules=["payroll_gap"], subject_user="U1")["level"] <= 2
+    # the usual record: the employee holds the account. Creating it and entering its bank details are routine, nothing is said.
+    usual = facts_of({"master.csv": master.format(holder="Example Person One")})
+    assert not {"pay_account_held_by_other", "acted_on_record_paid_to_another"} & codes(usual)
+    for user in ("U2", "U3"):
+        assert proof.assess(user, usual, rules=["payroll_gap"], subject_user="U1")["explanation"]["follow_up"] == "none"

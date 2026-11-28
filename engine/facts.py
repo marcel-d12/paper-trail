@@ -1025,18 +1025,25 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
         names_on = account_names(documents)
         own = norm_text(ctx.name_of(subject_user))
         for _, document, f in fields(lambda k, f: k in ("paid to account", "payroll account", "pay account") and ACCOUNT_VALUE.match(f.value)):
-            names = names_on.get(f.value, set())
+            names = set(names_on.get(f.value, set()))
+            # the bank's own record of exactly this account says who holds it: the second document of this fact. Some
+            # employee records state the holder next to the account instead ("Account holder per bank"): then that field.
+            record = holder_of_account(documents, f.value)
+            if record is None and len({g.value.strip() for g in document.pairs() if ACCOUNT_VALUE.match(g.value)}) == 1:
+                beside = next((g for g in document.pairs() if norm_key(g.key).startswith("account holder") and not _is_none(g.value)), None)
+                record = (next(i for i, d in documents if d is document), document, beside) if beside else None
+            named = PERSON_VALUE.match(record[2].value) if record else None
+            holder_name = norm_text(named.group("name") if named else record[2].value) if record else None
+            if holder_name:
+                names.add(holder_name)
             others = sorted(n for n in names if n != own)
             if others:
                 holder = next((u for u in (ctx.by_name.get(n.title()) for n in others) if u), None)
                 holder = holder or next((u for u, row in ctx.staff.items() if norm_text(row.get("name")) in others), None)
-                # the bank's own record of exactly this account says who holds it: the second document of this fact
-                record = holder_of_account(documents, f.value)
-                named = PERSON_VALUE.match(record[2].value) if record else None
-                held_by = record[2].value if record and norm_text(named.group("name") if named else record[2].value) != own else None
+                held_by = record[2].value if record and holder_name != own else None
                 fact = Fact(type="link" if holder else "control", code="pay_account_held_by_other", label=f.key, value=f.value,
                             statement=f"{document.title or document.filename}: the pay of {ctx.name_of(subject_user)} goes to account {f.value}, "
-                                      + (f"which {record[1].title or record[1].filename} holds for '{held_by}', not for the employee."
+                                      + (f"whose holder is '{held_by}' according to {record[1].title or record[1].filename}, not the employee."
                                          if held_by else f"which the documents key under the name '{others[0]}'."),
                             family=IDENTITY if holder else PERSONNEL, person_id=holder, person_name=ctx.name_of(holder),
                             document_id=next(i for i, d in documents if d is document), filename=document.filename,
@@ -1050,7 +1057,11 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
                 # Who created that record, or changed its bank details or status, did something on a record whose pay goes
                 # to somebody else. That alone is an act; their personnel file (home address, household) says whether the
                 # holder belongs to them. Stated only for this conjunction, never for a change to a record by itself.
-                for change in [c for c in facts if c.code in RECORD_ACT_CODES and c.person_id and c.person_id != subject_user]:
+                # the act is read from the change history, or from a label of the employee's record itself ("Record created
+                # by", "Bank details entered by")
+                by_label = lambda c: (c.code == "person_in_role" and RECORD_ACT_LABEL.search(norm_key(c.label or "")) is not None
+                                      and any(w in norm_key(c.label) for w in ("record", "bank", "account")))
+                for change in [c for c in facts if (c.code in RECORD_ACT_CODES or by_label(c)) and c.person_id and c.person_id != subject_user]:
                     about = ctx.person((change.detail or {}).get("record"))
                     if about not in (None, subject_user) or (record and not held_by):
                         continue                              # another person's record; or the bank itself names the employee as holder
@@ -1738,6 +1749,7 @@ def agreement_check(documents: list[tuple[str, Document]], facts: list[Fact], tr
 PEOPLE_RECORD_WORDS = ("payroll", "employee", "personnel", "hr", "people", "staff")
 CREATED_FIELDS = ("record", "employee record", "personnel record", "employee", "person")
 RECORD_ACT_CODES = ("employee_record_created_by", "payroll_record_changed")
+RECORD_ACT_LABEL = re.compile(r"\b(created|opened|set up|entered|changed|keyed|updated|amended) by$")
 PERSONNEL_TITLE_WORDS = ("personnel", "employee file", "staff file", "hr file", "employee record")
 
 
