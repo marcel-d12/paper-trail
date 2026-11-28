@@ -6,6 +6,7 @@ import { fmtAmount, fmtNum, fmtPct, fmtTs, nowStamp, sourceKey } from "./format"
 import { checkRun, parseRunText, runUrlFromQuery } from "./load";
 import { buildIndex, resolveRef } from "./model";
 import { compareWithFinal, computeCurve, replay } from "./replay";
+import { originalUrl, servedByCockpit } from "./original";
 import { mdCode, mdEscape, mdQuoteLines, reportFilename } from "./report";
 import { buildView, personsWithLinks, requestBudget } from "./view";
 
@@ -245,5 +246,42 @@ describe("a larger run", () => {
     const view = buildView(run, run.events.length);
     expect(personsWithLinks(view)).toHaveLength(2 + 1000);
     expect(requestBudget(view).counted).toEqual(["TX-1001"]);
+  });
+});
+
+describe("the link from a citation to the original", () => {
+  const document = {
+    source_type: "requested_document" as const,
+    id: "DOC-TX-1001-1",
+    transaction_id: "TX-1001",
+    locator: { unit: "page" as const, value: "1 line 16" },
+    quote: 'Approved by: U_ALPHA & "nobody" else / 100 %',
+  };
+
+  it("exists only where the cockpit serves the page", () => {
+    expect(servedByCockpit("/ui/")).toBe(true);
+    expect(servedByCockpit("/ui/index.html")).toBe(true);
+    expect(servedByCockpit("/")).toBe(false);
+    expect(servedByCockpit("/ui")).toBe(false);
+    expect(servedByCockpit("/preview/ui/")).toBe(false);
+    expect(originalUrl(document, "/")).toBeNull();
+    expect(originalUrl(document, "/index.html")).toBeNull();
+  });
+
+  it("names type, id, locator, quote and transaction, each percent-encoded", () => {
+    expect(originalUrl(document, "/ui/")).toBe(
+      "/source?type=requested_document&id=DOC-TX-1001-1&unit=page&value=1%20line%2016" +
+        "&q=Approved%20by%3A%20U_ALPHA%20%26%20%22nobody%22%20else%20%2F%20100%20%25&tx=TX-1001",
+    );
+    // What the server reads back is exactly what the run file holds.
+    const query = new URLSearchParams(originalUrl(document, "/ui/")!.split("?")[1]);
+    expect(Object.fromEntries(query)).toEqual({ type: "requested_document", id: document.id, unit: "page", value: "1 line 16", q: document.quote, tx: "TX-1001" });
+  });
+
+  it("keeps the run file's source types and an empty transaction", () => {
+    const ledger = { source_type: "ledger" as const, id: "raw/ledger__ledger.csv.gz", transaction_id: null, locator: { unit: "line" as const, value: "2757" }, quote: "TX-1,1,a;b" };
+    expect(originalUrl(ledger, "/ui/")).toBe("/source?type=ledger&id=raw%2Fledger__ledger.csv.gz&unit=line&value=2757&q=TX-1%2C1%2Ca%3Bb&tx=");
+    const free = { ...ledger, source_type: "free_file" as const, id: "company/staff-directory.csv", quote: "" };
+    expect(originalUrl(free, "/ui/index.html")).toBe("/source?type=free_file&id=company%2Fstaff-directory.csv&unit=line&value=2757&q=&tx=");
   });
 });
