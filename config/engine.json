@@ -13,7 +13,8 @@
     "40_inventory_adjustment": 1.5,
     "50_expense_claims": 6,
     "60_capitalised_services": 4,
-    "70_accrual_not_reversed": 3
+    "70_accrual_not_reversed": 3,
+    "51_payroll_gap": 12
   },
   "default_likelihood_ratio": 2,
   "modifiers": {
