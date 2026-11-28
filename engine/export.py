@@ -1236,10 +1236,14 @@ def cached_lookup(dataset_dir: Path, wanted: set[str]) -> dict[str, dict]:
     return {k: v for k, v in stored["found"].items() if k in wanted}
 
 
-def read_answers(cache_dir: Path, dataset_dir: Path, staff: dict[str, dict], sample_entry: str | None = None) -> list[dict]:
-    """Every stored answer of the document API, read by code into documents and facts. No network, no model."""
+def read_answers(cache_dir: Path, dataset_dir: Path, staff: dict[str, dict], sample_entry: str | None = None,
+                 checks: dict | None = None) -> list[dict]:
+    """Every stored answer of the document API, read by code into documents and facts. No network, no model.
+
+    ``checks`` (a dict the caller owns) receives what was checked against free tables as a whole: whether order prices
+    could be set against an item master, and how many order lines were."""
     from engine.documents import read_document
-    from engine.facts import Context, answer_facts, entry_pattern_from, referenced_entries
+    from engine.facts import Context, answer_facts, entry_pattern_from, load_item_master, referenced_entries
 
     stored = []
     for path in sorted(Path(cache_dir).glob("*.json")):
@@ -1262,7 +1266,9 @@ def read_answers(cache_dir: Path, dataset_dir: Path, staff: dict[str, dict], sam
     pattern = entry_pattern_from(sample_entry or stored[0][0])
     wanted = {tid for tid, _, _ in stored} | referenced_entries([doc for _, _, docs in stored for _, doc in docs], pattern)
     from engine.facts import load_disclosures
-    context = Context(staff, cached_lookup(dataset_dir, wanted), pattern, load_disclosures(Path(dataset_dir) / "records", staff))
+    item_master = load_item_master(Path(dataset_dir) / "records")
+    context = Context(staff, cached_lookup(dataset_dir, wanted), pattern, load_disclosures(Path(dataset_dir) / "records", staff),
+                      item_master)
     from engine.facts import entity_ties, latest_personal_entries
     trusted = [(tid, [(d["document_id"], doc.trusted()) for d, doc in documents]) for tid, _, documents in stored]
     ties = entity_ties(trusted, context)
@@ -1288,6 +1294,14 @@ def read_answers(cache_dir: Path, dataset_dir: Path, staff: dict[str, dict], sam
         named = dict.fromkeys(f["person_id"] for f in a["facts"] if f["code"] in TIE_SEEKING_CODES and f["person_id"])
         a["follow_up_entries"] = [{"entry_number": latest[u]["entry_number"], "user_id": u, "kind": "personnel_file",
                                    "memo": latest[u]["memo"]} for u in named if u in latest]
+    if checks is not None:
+        checks["price_check"] = ({"status": "tested", "item_master": item_master["file"], "items": len(item_master["items"]),
+                                  "price_column": item_master["price_column"],
+                                  "order_lines_compared": context.order_lines["compared"],
+                                  "order_lines_that_differ": context.order_lines["differ"]} if item_master else
+                                 {"status": "not testable", "reason": "no free table with an item column and a cost or price column "
+                                                                      "is among the records, so order prices cannot be set against "
+                                                                      "a standard"})
     return answers
 
 
@@ -1310,8 +1324,9 @@ def export(dataset_dir: Path, ledger_path: Path | None = None, cache_dir: Path |
         save_inputs(dataset_dir, inputs)
     ledger = read_request_ledger(ledger_path or REPO_ROOT / "ledger" / "requests-live.jsonl", dataset_dir.name)
     sample = next((s["entry_number"] for s in signals_doc["signals"]), None)
+    checks: dict = {}
     answers = read_answers(cache_dir or REPO_ROOT / "cache" / "documents" / "live" / dataset_dir.name, dataset_dir,
-                           inputs["staff"], sample)
+                           inputs["staff"], sample, checks)
     priority.load_baseline_curves(dataset_dir)   # comparison lines, if the benchmark measured them for this dataset
     run, notes = build_run(dataset=dataset_dir.name, signals_doc=signals_doc, config=config, staff=inputs["staff"],
                            relations=inputs["relations"], request_ledger=ledger,
@@ -1319,6 +1334,7 @@ def export(dataset_dir: Path, ledger_path: Path | None = None, cache_dir: Path |
     problems = validate(run)
     if problems:
         raise ValueError("run file does not meet the contract:\n  " + "\n  ".join(problems))
+    notes.update(checks)                       # what was checked against free tables as a whole (order prices)
     drafts, case_states = notes.pop("accusation_drafts"), notes.pop("cases")
     answer_cases = notes.pop("answer_cases", {})
     probes = notes.pop("probe_drafts", [])

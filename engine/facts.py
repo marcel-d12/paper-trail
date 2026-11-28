@@ -240,11 +240,14 @@ class Context:
     """The free data the facts are checked against: staff records and the ledger entries that documents refer to."""
 
     def __init__(self, staff: dict[str, dict], entries: dict[str, dict] | None = None,
-                 entry_pattern: re.Pattern | None = None, disclosures: dict | None = None) -> None:
+                 entry_pattern: re.Pattern | None = None, disclosures: dict | None = None,
+                 item_master: dict | None = None) -> None:
         self.staff = staff
         self.entries = entries or {}
         self.entry_pattern = entry_pattern or re.compile(r"(?!x)x")  # matches nothing
         self.disclosures = disclosures  # the free register of disclosed interests (``load_disclosures``), or None
+        self.item_master = item_master  # the free item master with a standard cost per item (``load_item_master``), or None
+        self.order_lines = {"compared": 0, "differ": 0}   # purchase order lines set against the item master so far
         self.by_token: dict[str, str] = {}
         names: dict[str, list[str]] = {}
         for user_id, row in staff.items():
@@ -843,6 +846,7 @@ def answer_facts(documents: Iterable[tuple[str, Document]], transaction_id: str,
     facts.extend(agreement_check(documents, facts, transaction_id, ctx))
     facts.extend(payee_address_check(documents, transaction_id, ctx))
     facts.extend(bank_notice_checks(documents, facts, transaction_id, ctx))
+    facts.extend(order_price_checks(documents, transaction_id, ctx))
     facts.extend(unconfirmed_facts(everything, transaction_id, ctx))
     return facts
 
@@ -1828,6 +1832,108 @@ def notice_accounts_across_answers(stored: list[tuple[str, list[tuple[str, Docum
                                           f"{o['name']} is {account}."} for o in others]
             out.setdefault(here["tid"], []).append(fact)
     return out
+
+
+ITEM_COLUMNS = ("item", "item no", "item no.", "item number", "item id", "item code", "article", "article no", "article number", "sku",
+                "part", "part no", "part number", "material", "material no", "material number")
+ORDER_PRICE_COLUMNS = ("unit price", "price", "unit cost", "price per unit", "net price")
+MASTER_PRICE_WORDS = ("standard cost", "standard price", "unit cost", "list price", "unit price", "cost", "price")
+ORDER_TITLE_WORDS = ("purchase order", "purchase requisition", "order to supplier")
+
+
+def order_price_checks(documents: list[tuple[str, Document]], transaction_id: str, ctx: Context) -> list[Fact]:
+    """The unit price of every purchase order line against the standard cost the free item master states for that item.
+
+    Prices that rise for one supplier are invisible in the journal: the order line and the master row are the two
+    places where they show. A line whose price differs is told as a fact with both quotes and the difference in
+    percent, computed here; it names nobody and decides nothing. A line at the standard cost, an item the master does
+    not list (services, one-off equipment) and a dataset without an item master say nothing.
+    """
+    master = ctx.item_master
+    if not master or not master.get("items"):
+        return []
+    out: list[Fact] = []
+    for document_id, document in documents:
+        if document.status != READ or not any(w in norm_text(document.title) for w in ORDER_TITLE_WORDS):
+            continue
+        for rows in document.tables().values():
+            columns = {norm_key(k): k for k in (rows[0] if rows else {})}
+            item_col = next((columns[k] for k in ITEM_COLUMNS if k in columns), None)
+            price_col = next((columns[k] for k in ORDER_PRICE_COLUMNS if k in columns), None)
+            if not item_col or not price_col:
+                continue
+            for r in rows:
+                if item_col not in r or price_col not in r:
+                    continue
+                listed = master["items"].get(norm_text(r[item_col].value))
+                price = amount_of(r[price_col].value)
+                if not listed or price is None:
+                    continue
+                cost = Decimal(listed["cost"])
+                ctx.order_lines["compared"] += 1
+                if price == cost or cost == 0:
+                    continue
+                ctx.order_lines["differ"] += 1
+                percent = ((price - cost) / cost * 100).quantize(Decimal("0.1"))
+                fact = _fact(ctx, transaction_id, document_id, document, r[price_col], "weakness", "order_price_differs_from_standard",
+                             f"{document.title or document.filename}: item {r[item_col].value} is ordered at a unit price of "
+                             f"{money(price)}; {master['title']} ({master['file']}, line {listed['line']}) states "
+                             f"'{master['price_column']}' {money(cost)} for it: {'+' if percent > 0 else ''}{percent} percent.",
+                             CONTROL, None, item=r[item_col].value, unit_price=str(price), standard_cost=str(cost),
+                             difference=str(price - cost), percent=str(percent))
+                fact.support = [{"source_type": "free_file", "id": master["file"], "transaction_id": None, "unit": "line",
+                                 "locator": str(listed["line"]), "quote": listed["quote"],
+                                 "statement": f"{master['title']} states '{master['price_column']}' {money(cost)} for item "
+                                              f"{r[item_col].value}."}]
+                out.append(fact)
+    return out
+
+
+def load_item_master(records_dir: Path | str | None) -> dict | None:
+    """The free item master: for every item its standard cost, with file, line and the line's text.
+
+    Found by its shape, not by its name: a record file whose table has an item column and a cost or price column. When
+    several files have that shape, one whose title or path speaks of items wins, then the one with the most items.
+    Returns None when no such table is among the records: order prices are then not testable.
+    """
+    if not records_dir or not Path(records_dir).is_dir():
+        return None
+    found: list[tuple[int, int, dict]] = []
+    for path in sorted(Path(records_dir).rglob("*.csv")):
+        try:
+            text = path.read_bytes().decode("utf-8-sig", errors="replace")
+        except OSError:
+            continue
+        try:
+            record = parse_record_csv(text)
+        except Exception:        # not a record file of the shape we read: no item master
+            continue
+        header = [norm_key(h) for h in record.header]
+        item_col = next((i for i, h in enumerate(header) if h in ITEM_COLUMNS), None)
+        price_col = next((i for w in MASTER_PRICE_WORDS for i, h in enumerate(header) if w in h and i != item_col), None)
+        if item_col is None or price_col is None:
+            continue
+        # a standard cost is the purchase side; a list or unit price may be a sales price: the earlier word wins
+        rank = next(n for n, w in enumerate(MASTER_PRICE_WORDS) if w in header[price_col])
+        lines = text.split("\n")
+        items: dict[str, dict] = {}
+        for line, cells in record.rows:
+            if max(item_col, price_col) >= len(cells):
+                continue
+            cost = amount_of(cells[price_col])
+            key = norm_text(cells[item_col])
+            if not key or cost is None or key in items:
+                continue
+            items[key] = {"cost": str(cost), "line": line, "quote": lines[line - 1].rstrip("\r") if 0 < line <= len(lines) else ""}
+        if not items:
+            continue
+        relative = path.relative_to(records_dir).as_posix()
+        title = next((value for _, key, value in record.meta if norm_key(key) == "record"), path.stem)
+        speaks_of_items = any(w in f"{title} {relative}".lower() for w in ("item", "article", "material", "price list", "parts"))
+        found.append((int(speaks_of_items), -rank, len(items), {"file": relative, "title": title, "items": items,
+                                                                "item_column": record.header[item_col],
+                                                                "price_column": record.header[price_col]}))
+    return max(found, key=lambda entry: entry[:3])[3] if found else None
 
 
 def agreement_check(documents: list[tuple[str, Document]], facts: list[Fact], transaction_id: str, ctx: Context) -> list[Fact]:

@@ -10,7 +10,7 @@ from engine import proof
 from engine.documents import READ, SECOND_READ, UNVERIFIED, Document, Field, read_bytes
 from engine.export import build_run, merge_drafts, validate
 from engine.facts import (Context, amount_of, answer_facts, classify_message, entity_ties, entry_pattern_from, labelled,
-                          period_bounds)
+                          load_item_master, period_bounds)
 from tests.synthetic import DOC_CONFIG, signal, signals_doc
 from tests.test_documents import EMPTY_REGISTER, FILLED_REGISTER, REGISTRY, VOUCHER
 
@@ -1408,3 +1408,51 @@ def test_a_record_type_no_check_knows_is_read_and_passes_without_a_judgement():
     with_order = facts_of({"purchase_order-1.csv": ORDER.format(category="goods", terms="15 days"), "asset_record-1.html": ASSET_RECORD})
     assert codes(with_order) == codes(facts_of({"purchase_order-1.csv": ORDER.format(category="goods", terms="15 days")}))
     assert proof.assess("U1", facts, rules=["costs_to_fixed_assets"])["level"] == 0
+
+
+# ---- the unit price of an order line against the free item master ---------------------------------------------------------
+
+ITEM_MASTER = ("Record,Item master data\nNumber,Item master data\n\nItem,Description,Unit,Standard cost,Stocked at\n"
+               "P-01,Housing,each,174.91,SITE-1\nP-02,Anchor,each,74.90,SITE-1\n")
+PRICED_ORDER = """<html><body><h1>Purchase order</h1>
+<table class="kv"><tr><th>No.</th><td>PO-7001</td></tr><tr><th>Supplier</th><td>Vendor Nine (V-9)</td></tr></table>
+<table><thead><tr><th>Item</th><th>Description</th><th>Quantity</th><th>Unit price</th><th>Amount</th></tr></thead>
+<tbody><tr><td>P-01</td><td>Housing</td><td>2 each</td><td>{first}</td><td>384.80</td></tr>
+<tr><td>P-02</td><td>Anchor</td><td>1 each</td><td>74.90</td><td>74.90</td></tr>
+<tr><td>DEL</td><td>Delivery</td><td>1 lot</td><td>28.52</td><td>28.52</td></tr></tbody></table></body></html>"""
+
+
+def test_an_order_line_priced_away_from_the_item_master_is_told_with_both_quotes_and_decides_nothing(tmp_path):
+    records = tmp_path / "records"
+    (records / "item_master").mkdir(parents=True)
+    (records / "item_master" / "list.csv").write_text(ITEM_MASTER, encoding="utf-8")
+    (records / "authority.csv").write_text("Record,Authority matrix\n\nRole,Limit\nClerk,500\n", encoding="utf-8")
+    master = load_item_master(records)                               # found by its shape: an item column and a cost column
+    assert master["file"] == "item_master/list.csv" and master["price_column"] == "Standard cost" and len(master["items"]) == 2
+    assert master["items"]["p-01"] == {"cost": "174.91", "line": 5, "quote": "P-01,Housing,each,174.91,SITE-1"}
+
+    context = Context(people(), {}, entry_pattern_from(ONE), None, master)
+    facts = answer_facts(read({"purchase_order-1.html": PRICED_ORDER.format(first="192.40")}), ONE, context)
+    differs = one(facts, "order_price_differs_from_standard")
+    assert differs.person_id is None and differs.type == "weakness" and differs.quote == "192.40"
+    assert differs.detail == {"item": "P-01", "unit_price": "192.40", "standard_cost": "174.91", "difference": "17.49", "percent": "10.0"}
+    assert "+10.0 percent" in differs.statement and "item_master/list.csv, line 5" in differs.statement
+    assert differs.support == [{"source_type": "free_file", "id": "item_master/list.csv", "transaction_id": None, "unit": "line",
+                                "locator": "5", "quote": "P-01,Housing,each,174.91,SITE-1",
+                                "statement": "Item master data states 'Standard cost' 174.91 for item P-01."}]
+    assert context.order_lines == {"compared": 2, "differ": 1}       # the delivery line is no item of the master
+    result = proof.assess("U1", facts, rules=["supplier_paid_within_days"])
+    assert result["level"] == 0 and result["explanation"]["outcome"] == proof.UNDECIDED and ratio_names(result) == [proof.RATIO_NOT_NAMED]
+
+    # at the standard cost nothing is said; a price below it is told the same way
+    at_cost = Context(people(), {}, entry_pattern_from(ONE), None, master)
+    assert "order_price_differs_from_standard" not in codes(answer_facts(read({"po.html": PRICED_ORDER.format(first="174.91")}), ONE, at_cost))
+    assert at_cost.order_lines == {"compared": 2, "differ": 0}
+    below = one(answer_facts(read({"po.html": PRICED_ORDER.format(first="157.42")}), ONE, at_cost), "order_price_differs_from_standard")
+    assert below.detail["percent"] == "-10.0" and ": -10.0 percent" in below.statement
+    # without an item master among the records the check is not testable: nothing is said, nothing breaks
+    assert load_item_master(tmp_path / "nowhere") is None and load_item_master(None) is None
+    (records / "item_master" / "list.csv").unlink()
+    assert load_item_master(records) is None
+    assert "order_price_differs_from_standard" not in codes(facts_of({"po.html": PRICED_ORDER.format(first="192.40")}))
+
