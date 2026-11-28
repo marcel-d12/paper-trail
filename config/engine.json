@@ -1,0 +1,44 @@
+{
+  "_note": "PRELIMINARY AND UNCALIBRATED. Every number in this file is a first guess made before any document was requested. They are named so the UI can show the calculation; they will be calibrated against the practice case. Ratios are multiplied as if the rules were independent, which they are not.",
+  "calibrated": false,
+  "prior_odds": 0.05,
+  "likelihood_ratios": {
+    "10_self_approval": 8,
+    "11_approval_over_limit": 1.5,
+    "12_payee_not_in_master": 3,
+    "20_fast_payment": 6,
+    "21_duplicate_payment": 5,
+    "22_split_below_limit": 1.5,
+    "30_credit_after_year_end": 4,
+    "40_inventory_adjustment": 1.5,
+    "50_expense_claims": 6,
+    "60_capitalised_services": 4,
+    "70_accrual_not_reversed": 3
+  },
+  "default_likelihood_ratio": 2,
+  "modifiers": {
+    "pattern_repeats": 2,
+    "several_rules_agree": 1,
+    "exoneration_holds": 0.05
+  },
+  "pattern_repeats_min_signals": 3,
+  "thresholds": {
+    "accuse_min_probability": 0.9,
+    "accuse_min_proof_level": 3
+  },
+  "request_cap": {
+    "practice": 60,
+    "final": 150,
+    "default": 60
+  },
+  "rule_parameters": {
+    "fast_payment_min_early": 3,
+    "fast_payment_tail": 0.001,
+    "expense_min_near": 3,
+    "expense_tail": 0.001
+  },
+  "export": {
+    "max_signals_per_case": 25,
+    "max_cleared_cases": 80
+  }
+}

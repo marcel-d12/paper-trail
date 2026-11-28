@@ -9,3 +9,5 @@ node_modules/
 *.db
 .pytest_cache/
 CLAUDE.local.md
+ledger/requests-mock.jsonl
+.claude/worktrees/

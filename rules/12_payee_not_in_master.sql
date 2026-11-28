@@ -1,5 +1,7 @@
 -- criterion: Cash went out by wire to a payee that is neither in the supplier list nor in the staff directory.
 -- exoneration: The payee is named in one of the company's own records (lease, loan, insurance, tax, board paper).
+-- kind: cash_out
+-- expect: the agreement behind the payment, who requested it and whose bank account received it
 -- standard: ISA 240 (fictitious vendors), ISA 500
 with payees as (
     select e.* from entries e
@@ -18,7 +20,8 @@ known as (
     group by p.party
 )
 select p.entry_number as entry_number, p.prep_id as user_id, p.amt as amount,
-       concat(p.memo, ' | booked to ', arrayStringConcat(p.dr, '+'), ' | approved by ', p.appr) as detail,
+       p.party as subject, 'payee' as subject_type,
+       concat(p.memo, ' | booked to ', arrayStringConcat(p.dr, '+'), ' | prepared by ', p.prep, ', approved by ', p.appr) as detail,
        toUInt8(k.file != '') as exonerated,
        if(k.file != '', concat('payee named in ', k.file), 'payee appears in no company record') as exoneration
 from payees p left join known k on k.party = p.party

@@ -32,7 +32,8 @@ drop table if exists person_limits;
 create table person_limits engine = MergeTree order by person_id as
 select s.person_id as person_id, s.name as name, s.employee_no as employee_no, s.title as title, s.department as department,
        s.manager as manager, m.role as role,
-       if(lower(m.approval_limit) = 'unlimited', 1e18, ifNull(toFloat64OrNull(m.approval_limit), 0)) as approval_limit
+       if(lower(m.approval_limit) = 'unlimited', 1e18, ifNull(toFloat64OrNull(m.approval_limit), 0)) as approval_limit,
+       s._file as file, s._line as line
 from rec_company_staff_directory s
 left join rec_company_authority_matrix m on m.title = s.title;
 
@@ -42,3 +43,11 @@ create table delegation_windows engine = MergeTree order by to_id as
 select extract(`from`, '\\(([^)]+)\\)') as from_id, extract(`to`, '\\(([^)]+)\\)') as to_id,
        toDate(valid_from) as valid_from, toDate(valid_to) as valid_to, scope, _file as file, _line as line
 from rec_delegations;
+
+-- setup: figures stated in the company's own policy records: a label line followed by an amount line.
+drop table if exists policy_values;
+create table policy_values engine = MergeTree order by (file, line_no) as
+select a.file as file, a.text as label, b.line_no as line_no, b.text as quote,
+       toFloat64OrNull(replaceRegexpAll(b.text, '[^0-9.]', '')) as value
+from doc_text a join doc_text b on b.file = a.file and b.line_no = a.line_no + 1
+where match(b.text, '^(?:[A-Z]{3} )?[0-9][0-9,]*\\.[0-9]{2}$') and not match(a.text, '^(?:[A-Z]{3} )?[0-9][0-9,]*\\.[0-9]{2}$');
