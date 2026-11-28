@@ -141,3 +141,67 @@ def test_usage_is_refused_in_mock_mode_and_page_carries_the_token(tmp_path, serv
     with pytest.raises(urllib.error.HTTPError) as refused:
         urllib.request.urlopen(request, timeout=5)
     assert refused.value.code == 403
+
+
+# ---- read-only mode: the real state, and no way to send -----------------------------------------------------
+
+from server.app import ClosedTransport  # noqa: E402
+
+
+def readonly_app(tmp_path, folder=None):
+    return Cockpit(folder or dataset(tmp_path), readonly=True, cache_dir=tmp_path / "cache", ledger_path=tmp_path / "ledger.jsonl", config=CONFIG)
+
+
+def test_readonly_refuses_every_send_and_logs_nothing(tmp_path, serve):
+    app = readonly_app(tmp_path)
+    base = serve(app)
+    token = app.session_token
+    assert app.mode == "readonly" and app.pin is None and isinstance(app.client.transport, ClosedTransport)
+    assert call(base, "/api/switch", {"interface": "cortea", "on": True}, token=token)[0] == 403
+    assert call(base, SEND_PATH, {"transaction_id": "TX-0001"}, token=token)[0] == 403
+    assert call(base, SEND_PATH, {"transaction_id": "TX-0001", "pin": "000000"}, token=token)[0] == 403
+    assert call(base, "/api/usage", {}, token=token)[0] == 403
+    assert app.client.ledger() == [] and app.client.counted_ids() == [] and app.switches == {"cortea": False, "llm": False}
+    with pytest.raises(RuntimeError, match="nothing is sent"):
+        app.client.transport.fetch_documents(["TX-0001"])
+    status, state = call(base, "/api/state")
+    assert status == 200 and state["mode"] == "readonly" and state["interfaces"]["cortea"]["mode"] == "readonly"
+    with pytest.raises(ValueError):          # one mode at a time; the check comes before any transport is built
+        Cockpit(tmp_path / "t", live=True, readonly=True, config=CONFIG)
+
+
+def test_readonly_state_shows_documents_facts_proof_steps_and_the_draft(tmp_path):
+    from tests.synthetic import answer, run_with_documents, signal
+    from tests.test_documents import ENTRIES, HISTORY, HTML, VOUCHER, WIRE
+    from tests.test_export import ONE, self_approvals, sent
+
+    held = answer(ONE, {"voucher.csv": VOUCHER, "history.csv": HISTORY, "wire.csv": WIRE, "payee.html": HTML}, ENTRIES)
+    run, notes = run_with_documents(self_approvals(), [held], sent(ONE))
+    folder = tmp_path / "t"
+    folder.mkdir()
+    doc = signals_doc()
+    doc["signals"] = self_approvals()
+    (folder / "signals.json").write_text(json.dumps(doc), encoding="utf-8")
+    (folder / "run.json").write_text(json.dumps(run), encoding="utf-8")
+    (folder / "documents.json").write_text(json.dumps({"answers": [{**held, "facts_total": len(held["facts"])}], "cases": notes["cases"]}), encoding="utf-8")
+    (folder / "accusation_drafts.json").write_text(json.dumps({"drafts": notes["accusation_drafts"]}), encoding="utf-8")
+    (tmp_path / "cache").mkdir()
+    (tmp_path / "cache" / f"{ONE}.json").write_text(json.dumps({"transaction_id": ONE, "payload": {
+        "status": "ready", "documents": [{"document_id": d["document_id"], "filename": d["filename"], "content_type": d["content_type"]}
+                                         for d in held["documents"]]}}), encoding="utf-8")
+    (tmp_path / "ledger.jsonl").write_text("\n".join(json.dumps(e) for e in sent(ONE)) + "\n", encoding="utf-8")
+
+    state = readonly_app(tmp_path, folder).state()
+    assert state["mode"] == "readonly" and state["queue"] == [] and state["requests"]["counted"] == 1
+    assert [(c["status"], c["proof_level"], c["requested_entries"]) for c in state["requested_cases"]] == [("proven", 4, [ONE])]
+    top = state["proof"][0]
+    assert top["person"] == "Example Person One" and top["proof_level"] == 4 and top["status"] == "ready_to_accuse"
+    assert [st["level"] for st in top["proof_steps"]] == [1, 2, 3, 4] and top["proof_steps"][0]["evidence"][0]["quote"]
+    assert top["draft"]["employee_id"] == "1001" and top["draft"]["transaction_ids"][0] == ONE
+    documents = state["documents"][0]["documents"]
+    assert len(documents) == 4 and all(d["read_status"] == "read" for d in documents)
+    voucher = next(d for d in documents if d["filename"] == "voucher.csv")
+    assert any(f["code"] == "approval_route_override" and f["quote"] == "Approval route,override" for f in voucher["facts"])
+    assert "Prepared by: Example Person One" in voucher["roles"]
+    assert state["metrics"]["proven_cases"] == 1 and state["metrics"]["persons_ready_to_accuse"] == 1
+    assert state["llm_assessment"]["read_by_code"] == 4 and state["llm_assessment"]["status"] == "not run"

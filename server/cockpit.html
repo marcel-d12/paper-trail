@@ -25,6 +25,7 @@
   .badge { font-weight: 800; font-size: 18px; letter-spacing: 2px; padding: 6px 16px; border-radius: 6px; border: 2px solid; }
   .badge.mock { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
   .badge.live { color: var(--bad); background: var(--live-bg); border-color: var(--bad); }
+  .badge.ro { color: var(--accent); background: var(--chip); border-color: var(--accent); }
   .motto { margin-left: auto; font-weight: 600; color: var(--muted); }
   .notice { margin: 12px 20px 0; padding: 10px 14px; border-left: 4px solid var(--accent); background: var(--panel); border-radius: 4px; }
   .notice b { white-space: nowrap; }
@@ -74,6 +75,19 @@
   .confirm { background: var(--warn-bg); border: 1px solid var(--warn); border-radius: 6px; padding: 8px 10px; }
   #flash { margin: 12px 20px 0; padding: 10px 14px; border-radius: 6px; display: none; border: 1px solid var(--line); background: var(--panel); }
   #flash.err { border-color: var(--bad); } #flash.good { border-color: var(--ok); }
+  .chip.proven { background: var(--ok); color: #fff; font-weight: 600; }
+  .chip.requested, .chip.followup { background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+  @media (prefers-color-scheme: dark) { .chip.proven { color: #0d1218; } }
+  q { quotes: "\201C" "\201D"; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+  .where { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  details { margin: 4px 0; } summary { cursor: pointer; }
+  .steps { margin: 6px 0 0; padding: 0; list-style: none; }
+  .steps > li { margin: 0 0 6px; padding-left: 10px; border-left: 3px solid var(--line); }
+  .steps .ev { margin: 2px 0 0 0; }
+  .facts { margin: 4px 0 4px 16px; padding: 0; } .facts li { margin: 0 0 4px; }
+  .draft { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 12px; }
+  .cases { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .case { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; max-width: 460px; }
   .reason { max-width: 520px; } .clip { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 </style>
 </head>
@@ -107,11 +121,11 @@
 const SESSION = "__SESSION_TOKEN__";
 const ui = { confirming: null, showAllQueue: false, showAllProof: false, pin: "", busy: false, usage: null };
 let state = null, lastJson = "";
-const LEVELS = ["anomaly only", "control breach documented", "a document points at the user ID",
-                "innocent explanation refuted by a document", "two independent sources agree"];
+const LEVELS = ["anomaly only", "control breach documented", "a document names the person",
+                "innocent explanation refuted", "two independent sources agree"];
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const pct = (p) => (p == null ? "–" : (p * 100).toFixed(p < 0.1 ? 1 : 0) + " %");
+const pct = (p) => (p == null ? "–" : (p * 100).toFixed(p < 0.1 || (p > 0.99 && p < 1) ? 1 : 0) + " %");
 const num = (v) => (v == null ? "–" : Number(v).toLocaleString("en-US"));
 const money = (v) => (v == null ? "–" : Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const $ = (id) => document.getElementById(id);
@@ -170,27 +184,29 @@ function calc(c) {
 
 function render() {
   if (!state) return;
-  const s = state, live = s.mode === "live";
+  const s = state, live = s.mode === "live", readonly = s.mode === "readonly";
   $("dataset").textContent = s.dataset;
-  $("badge").textContent = live ? "LIVE" : "MOCK";
-  $("badge").className = "badge " + (live ? "live" : "mock");
-  $("badge-note").textContent = live ? "Confirmed sends are real, counted requests." : "Nothing leaves this machine. Sends go to a mock with its own ledger.";
+  $("badge").textContent = live ? "LIVE" : readonly ? "READ ONLY" : "MOCK";
+  $("badge").className = "badge " + (live ? "live" : readonly ? "ro" : "mock");
+  $("badge-note").textContent = live ? "Confirmed sends are real, counted requests."
+    : readonly ? "The real request ledger and the real documents. This server cannot send anything."
+    : "Nothing leaves this machine. Sends go to a mock with its own ledger.";
   $("prelim").innerHTML = s.preliminary ? '<span class="warn">All likelihood ratios are preliminary and uncalibrated.</span>' : "";
 
   // 1 interfaces
   const c = s.interfaces.cortea, l = s.interfaces.llm, ch = s.interfaces.clickhouse;
   $("s1").innerHTML = `
-    <div class="iface"><span class="name">Cortea API <span class="chip">${live ? "live transport" : "mock transport"}</span></span>
-      <button class="switch ${c.on ? "on" : ""}" data-switch="cortea">${c.on ? "ON" : "OFF"}</button>
+    <div class="iface"><span class="name">Cortea API <span class="chip">${live ? "live transport" : readonly ? "read-only view" : "mock transport"}</span></span>
+      <button class="switch ${c.on ? "on" : ""}" data-switch="cortea" ${readonly ? 'disabled title="Read-only cockpit"' : ""}>${c.on ? "ON" : "OFF"}</button>
       <span class="detail small muted">host ${c.host_configured ? '<span class="ok">✓ configured</span>' : '<span class="bad">✗ not set</span>'} ·
         token ${c.token_present ? '<span class="ok">✓ present</span>' : '<span class="bad">✗ missing</span>'} ·
-        ${c.on ? "sends are possible after confirmation" : "no send is possible while off"}</span>
+        ${readonly ? "this server refuses every send" : c.on ? "sends are possible after confirmation" : "no send is possible while off"}</span>
       ${live ? `<span class="detail small">PIN from the server terminal <input type="password" id="pin" autocomplete="off" value="${esc(ui.pin)}">
         <button data-usage="1" ${c.on ? "" : "disabled"}>Read usage</button>
         ${ui.usage ? `<span class="chip">metered units ${esc(ui.usage.metered_units)}</span>` : ""}</span>` : ""}
     </div>
     <div class="iface"><span class="name">LLM (Gemini)</span>
-      <button class="switch ${l.on ? "on" : ""}" data-switch="llm">${l.on ? "ON" : "OFF"}</button>
+      <button class="switch ${l.on ? "on" : ""}" data-switch="llm" ${readonly ? 'disabled title="Read-only cockpit"' : ""}>${l.on ? "ON" : "OFF"}</button>
       <span class="detail small muted">${esc(l.status)} · calls made: ${esc(l.calls)} · reading and arguing only, not wired in this version</span>
     </div>
     <div class="iface"><span class="name">ClickHouse</span>
@@ -228,21 +244,29 @@ function render() {
 
   // 5 queue
   const sorters = {
-    priority: (a, b) => b.priority - a.priority,
+    priority: (a, b) => (b.follow_up ? 1 : 0) - (a.follow_up ? 1 : 0) || b.priority - a.priority,
     probability: (a, b) => b.probability - a.probability || (b.flagged_amount || 0) - (a.flagged_amount || 0),
     loss: (a, b) => b.probability * (b.flagged_amount || 0) - a.probability * (a.flagged_amount || 0),
   };
   const sorted = [...s.queue].sort(sorters[ui.queueSort || "priority"]);
   const rows = ui.showAllQueue ? sorted : sorted.slice(0, 15);
   const sortButton = (key, label) => `<button data-queuesort="${key}" ${(ui.queueSort || "priority") === key ? 'disabled' : ''}>${label}</button>`;
-  $("s5").innerHTML = s.queue.length ? `<div class="small muted" style="margin-bottom:6px">Sort by ${sortButton("priority", "priority")} ${sortButton("probability", "suspicion only")} ${sortButton("loss", "expected loss")}
+  const squares = (level) => `<span class="levels" title="${esc(LEVELS[level] || "")}">${[1, 2, 3, 4].map((i) => `<i class="${level >= i ? "f" : ""}"></i>`).join("")}</span>`;
+  const requested = (s.requested_cases || []).length ? `<div class="small muted" style="margin-bottom:4px">Cases with documents: a proven case leaves the queue, a half-proven one is asked again first.</div>
+    <div class="cases">${s.requested_cases.map((k) => `<div class="case"><span class="chip ${esc(k.status)}">${esc(k.status)}</span> ${squares(k.proof_level || 0)}<b>level ${esc(k.proof_level)}</b>
+      <span class="muted small">· suspicion ${pct(k.probability)} · ${num(k.documents_held)} document(s)</span>
+      <div class="small">${esc(k.case_id)} ${esc(k.title)}</div><div class="small muted">requested: ${k.requested_entries.map((e) => `<code>${esc(e)}</code>`).join(", ")}</div></div>`).join("")}</div>` : "";
+  $("s5").innerHTML = s.queue.length ? `${requested}<div class="small muted" style="margin-bottom:6px">Sort by ${sortButton("priority", "priority")} ${sortButton("probability", "suspicion only")} ${sortButton("loss", "expected loss")}
       &nbsp; priority = suspicion × (flagged amount ÷ median flagged amount)<sup>${esc(s.damage_exponent)}</sup>; expected loss = suspicion × flagged amount. Preliminary weights.</div>
-    <table><thead><tr><th>#</th><th>Suspicion</th><th>Entry</th><th>Case and reason</th><th>We expect to learn</th><th class="num">Cost</th><th>Auditor</th></tr></thead><tbody>
+    <table><thead><tr><th>#</th><th>Suspicion</th><th>Proof</th><th>Entry</th><th>Case and reason</th><th>We expect to learn</th><th class="num">Cost</th><th>Auditor</th></tr></thead><tbody>
     ${rows.map((q, i) => `<tr>
       <td class="num">${i + 1}</td>
       <td><b>${pct(q.probability)}</b>${bar(q.probability, s.thresholds.accuse_min_probability)}${calc(q.calculation)}</td>
+      <td>${squares(q.proof_level || 0)}<span class="small">level ${esc(q.proof_level || 0)}</span>
+        <div><span class="chip ${esc(q.case_status)}">${esc(q.case_status)}</span></div>
+        ${q.documents_held ? `<div class="small muted">${num(q.documents_held)} document(s) held</div>` : ""}</td>
       <td><code>${esc(q.transaction_id)}</code><div class="small muted">${esc(q.case_id || "")} · ${esc((q.kind || "").replace(/_/g, " "))}</div>${q.flagged_amount != null ? `<div class="small muted">flagged ${money(q.flagged_amount)}</div><div class="small muted">expected loss ${money(q.probability * q.flagged_amount)}</div>` : ""}<div class="small muted">priority ${Number(q.priority).toFixed(2)}${q.damage_weight != null ? ` (× ${Number(q.damage_weight).toFixed(2)})` : ""}</div></td>
-      <td class="reason"><b>${esc(q.case_title)}</b><div class="small clip" title="${esc(q.reason)}">${esc(q.reason)}</div>
+      <td class="reason">${q.follow_up ? '<span class="chip followup">follow-up first</span> ' : ""}<b>${esc(q.case_title)}</b><div class="small clip" title="${esc(q.reason)}">${esc(q.reason)}</div>
         ${q.on_the_lines.length ? `<div class="small muted">On the ledger lines, may only be doing their job: ${esc(q.on_the_lines.join(", "))}</div>` : ""}</td>
       <td class="small">${esc(q.expected)}</td>
       <td class="num">${esc(q.cost)}</td>
@@ -250,31 +274,57 @@ function render() {
           : ui.confirming === q.transaction_id
             ? `<div class="confirm small">Send <code>${esc(q.transaction_id)}</code>${live ? " to the counted API" : " to the mock"}? ${esc(q.cost)} unit.<br>
                  <button class="primary" data-send="${esc(q.transaction_id)}" ${ui.busy ? "disabled" : ""}>Yes, send</button> <button data-cancel="1">Cancel</button></div>`
-            : `<button data-confirm="${esc(q.transaction_id)}" ${s.switches.cortea ? "" : 'disabled title="Switch the Cortea interface on first"'}>Confirm and send</button>`}</td>
+            : `<button data-confirm="${esc(q.transaction_id)}" ${readonly ? 'disabled title="Read-only cockpit: this server cannot send"' : s.switches.cortea ? "" : 'disabled title="Switch the Cortea interface on first"'}>Confirm and send</button>`}</td>
     </tr>`).join("")}</tbody></table>
     <div class="small muted" style="margin-top:6px">${num(s.queue_total)} open case(s) in the queue.
       ${s.queue.length > 15 ? `<button data-allqueue="1">${ui.showAllQueue ? "Show the top 15" : "Show more"}</button>` : ""}
       Prior odds ${esc(s.prior_odds)}; probability = odds / (1 + odds). The red mark is the accusation threshold for suspicion.</div>`
-    : '<span class="muted">The queue is empty. Run the rules and the exporter.</span>';
+    : requested + '<span class="muted">The queue is empty. Run the rules and the exporter.</span>';
 
   // 6 documents
-  $("s6").innerHTML = (s.documents.length ? `<table><thead><tr><th>Entry</th><th>Status</th><th>Documents</th></tr></thead><tbody>
-    ${s.documents.map((x) => `<tr><td><code>${esc(x.transaction_id)}</code></td><td>${esc(x.status)}</td>
-      <td>${x.documents.length ? x.documents.map((f) => `<div class="small">${esc(f.filename)} <span class="muted">${esc(f.content_type || "")} ${esc(f.document_id || "")}</span></div>`).join("") : `<span class="muted small">${esc(x.note || "no documents")}</span>`}</td></tr>`).join("")}
-    </tbody></table>` : '<span class="muted">No documents received yet.</span>')
-    + `<p class="small muted">LLM assessment: <span class="chip">${esc(s.llm_assessment.status)}</span> documents read: ${esc(s.llm_assessment.documents_read)}.
-       The model will extract facts as verbatim quotes; code parses amounts and dates out of the quote and sets the proof level.</p>`;
+  const factLine = (f) => `<li class="small">${esc(f.statement)} <q>${esc(f.quote)}</q> <span class="where">${esc(f.unit)} ${esc(f.locator)}</span></li>`;
+  const docBlock = (f) => {
+    const unread = String(f.read_status || "").startsWith("unreadable");
+    const decisive = (f.facts || []).filter((x) => x.type === "control" || x.type === "link" || x.type === "register" || x.type === "person_named");
+    const other = (f.facts || []).filter((x) => !decisive.includes(x));
+    return `<details ${decisive.length ? "open" : ""}><summary><b>${esc(f.filename)}</b> <span class="muted small">${esc(f.title || f.content_type || "")}</span>
+        <span class="chip ${unread ? "requested" : ""}">${esc(f.read_status || "stored")}</span>
+        ${f.fields != null ? `<span class="muted small">${num(f.fields)} field(s) · ${num((f.facts || []).length + (f.roles || []).length)} fact(s)</span>` : ""}</summary>
+      ${decisive.length ? `<ul class="facts">${decisive.map(factLine).join("")}</ul>` : ""}
+      ${(f.roles || []).length ? `<div class="small" style="margin-left:16px">Persons named: ${f.roles.map((r) => `<span class="chip">${esc(r)}</span>`).join(" ")}</div>` : ""}
+      ${other.length ? `<ul class="facts">${other.map(factLine).join("")}</ul>` : ""}
+      ${f.messages ? `<div class="small muted" style="margin-left:16px">${num(f.messages)} message(s): read as text, not interpreted by code</div>` : ""}
+      <div class="small muted" style="margin-left:16px">${esc(f.document_id || "")}</div></details>`;
+  };
+  $("s6").innerHTML = (s.documents.length ? s.documents.map((x) => `<div style="margin-bottom:10px"><div><code>${esc(x.transaction_id)}</code> <span class="chip">${esc(x.status)}</span>
+      <span class="muted small">${num(x.documents.length)} document(s)${x.facts_total != null ? ` · ${num(x.facts_total)} fact(s) read by code` : ""}</span></div>
+      ${x.documents.length ? x.documents.map(docBlock).join("") : `<span class="muted small">${esc(x.note || "no documents")}</span>`}
+      ${(x.unavailable || []).length ? `<div class="small warn">Not available: ${x.unavailable.map((u) => esc(u.reference + " (" + u.status + ")")).join("; ")}</div>` : ""}</div>`).join("")
+    : '<span class="muted">No documents received yet.</span>')
+    + `<p class="small muted">Read by code: ${num(s.llm_assessment.read_by_code)} document(s); unreadable by code (needs a vision read): ${num(s.llm_assessment.unreadable_by_code)}.
+       LLM assessment: <span class="chip">${esc(s.llm_assessment.status)}</span> The model is only needed for scans and images; it will return verbatim quotes, and code sets the proof level.</p>`;
 
   // 7 proof
   const t = s.thresholds, people = ui.showAllProof ? s.proof : s.proof.slice(0, 15);
   $("s7").innerHTML = s.proof.length ? `<div class="small muted" style="margin-bottom:6px">Accuse only above both thresholds: suspicion at least ${pct(t.accuse_min_probability)} and proof level at least ${esc(t.accuse_min_proof_level)}.
       A person on the ledger lines may only be doing their job; without a requested document the proof level stays 0.</div>
-    <table><thead><tr><th>Person</th><th>Role</th><th>Case</th><th>Suspicion</th><th>Proof level</th><th>Status</th></tr></thead><tbody>
-    ${people.map((p) => `<tr><td><b>${esc(p.person)}</b><div class="small muted">employee ${esc(p.employee_number)}</div></td><td>${esc(p.role || "")}</td>
+    <table><thead><tr><th>Person</th><th>Case</th><th>Suspicion</th><th>Proof level and why</th><th>Status</th></tr></thead><tbody>
+    ${people.map((p) => `<tr><td><b>${esc(p.person)}</b><div class="small muted">employee ${esc(p.employee_number)}</div><div class="small muted">${esc(p.role || "")}</div></td>
       <td class="reason"><span class="small">${esc(p.case_id)} ${esc(p.case_title)}</span></td>
-      <td><b>${pct(p.probability)}</b>${bar(p.probability, t.accuse_min_probability)}</td>
-      <td><span class="levels">${[1, 2, 3, 4].map((i) => `<i class="${p.proof_level >= i ? "f" : ""}"></i>`).join("")}</span>${esc(p.proof_level)} · ${esc(LEVELS[p.proof_level] || "")}</td>
-      <td><span class="chip">${esc(p.status.replace(/_/g, " "))}</span>${p.cleared_reason ? `<div class="small muted">${esc(p.cleared_reason)}</div>` : ""}</td></tr>`).join("")}
+      <td><b>${pct(p.probability)}</b>${bar(p.probability, t.accuse_min_probability)}${p.proof_steps.length ? calc(p.calculation) : ""}</td>
+      <td><span class="levels">${[1, 2, 3, 4].map((i) => `<i class="${p.proof_level >= i ? "f" : ""}"></i>`).join("")}</span><b>${esc(p.proof_level)}</b> · ${esc(LEVELS[p.proof_level] || "")}
+        ${p.proof_steps.length ? `<ul class="steps">${p.proof_steps.map((st) => `<li><span class="small"><b>Level ${esc(st.level)}.</b> ${esc(st.statement)}</span>
+            ${st.evidence.map((e) => `<div class="ev small"><q>${esc(e.quote.length > 150 ? e.quote.slice(0, 150) + "…" : e.quote)}</q> <span class="where">${esc(e.where)}</span></div>`).join("")}
+            ${st.evidence_total > st.evidence.length ? `<div class="small muted">and ${num(st.evidence_total - st.evidence.length)} more quote(s)</div>` : ""}
+            ${st.signals ? `<div class="small muted">${num(st.signals)} ledger signal(s) whose free-data test was refuted</div>` : ""}</li>`).join("")}</ul>` : ""}
+        ${p.proof_note ? `<div class="small warn">${esc(p.proof_note)}</div>` : ""}</td>
+      <td><span class="chip ${p.status === "ready_to_accuse" ? "proven" : ""}">${esc(p.status.replace(/_/g, " "))}</span>${p.cleared_reason ? `<div class="small muted">${esc(p.cleared_reason)}</div>` : ""}
+        ${p.draft ? `<details><summary class="small">Accusation draft (not sent)</summary>
+          <div class="small">Assembled by code. Sending needs the auditor's explicit go; this page has no button for it.</div>
+          <dl class="kv small"><dt>Name</dt><dd>${esc(p.draft.name)}</dd><dt>Employee ID</dt><dd>${esc(p.draft.employee_id)}</dd>
+            <dt>Entries</dt><dd>${p.draft.transaction_ids.map((e) => `<code>${esc(e)}</code>`).join(" ")}</dd>
+            <dt>Documents</dt><dd>${p.draft.document_ids.map((e) => `<code>${esc(e)}</code>`).join(" ")}</dd></dl>
+          <div class="draft">${esc(p.draft.reasoning)}</div></details>` : ""}</td></tr>`).join("")}
     </tbody></table>
     <div class="small muted" style="margin-top:6px">${num(s.proof_total)} person-case link(s). ${s.proof.length > 15 ? `<button data-allproof="1">${ui.showAllProof ? "Show the top 15" : "Show more"}</button>` : ""}</div>`
     : '<span class="muted">No persons yet.</span>';
@@ -289,12 +339,14 @@ function render() {
     ${tile("cleared cases", num(m.cleared_cases))}
     ${tile("open signals of " + num(m.signals_total), num(m.signals_open))}
     ${tile("persons named", num(m.persons_named))}
+    ${tile("proven cases", num(m.proven_cases))}
     ${tile("ready to accuse", num(m.persons_ready_to_accuse))}
     ${tile("documents received", num(m.documents_received))}
+    ${tile("read by code", num(s.llm_assessment.read_by_code))}
     ${tile("requests per open case", m.requests_per_open_case == null ? "–" : esc(m.requests_per_open_case))}
     ${tile("LLM calls", num(m.llm_calls))}
   </div>
-  <div class="small muted" style="margin-top:8px">Request ledger (${live ? "live" : "mock"}): ${s.requests.entries.length ? s.requests.entries.slice(-6).map((e) => `<span class="chip">${esc(e.event)} ${esc(e.transaction_id || e.employee_id || "")}</span>`).join(" ") : "empty"}</div>`;
+  <div class="small muted" style="margin-top:8px">Request ledger (${live || readonly ? "live" : "mock"}): ${s.requests.entries.length ? s.requests.entries.slice(-6).map((e) => `<span class="chip">${esc(e.event)} ${esc(e.transaction_id || e.employee_id || "")}</span>`).join(" ") : "empty"}</div>`;
 }
 
 document.addEventListener("click", (event) => {

@@ -1,8 +1,9 @@
-"""Start the cockpit: uv run python -m server [--dataset practice] [--port 8765] [--live]
+"""Start the cockpit: uv run python -m server [--dataset practice] [--port 8765] [--readonly | --live]
 
-Without ``--live`` nothing can reach the counted API: the transport is a mock
-with its own ledger and cache. ``--live`` is for Marcel to start himself; it
-prints a PIN that every send needs.
+Without a flag the transport is a mock with its own ledger and cache: nothing
+can reach the counted API. ``--readonly`` shows the real request ledger and
+the real documents and cannot send at all. ``--live`` is for Marcel to start
+himself; it prints a PIN that every send needs.
 """
 
 from __future__ import annotations
@@ -18,21 +19,25 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="python -m server", description="Paper Trail cockpit (local only)")
     parser.add_argument("--dataset", default="practice", help="folder name under data/")
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--live", action="store_true", help="use the counted API (needs the PIN printed at start)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--live", action="store_true", help="use the counted API (needs the PIN printed at start)")
+    mode.add_argument("--readonly", action="store_true", help="show the real ledger and documents; every send is refused")
     args = parser.parse_args(argv)
 
     dataset_dir = REPO_ROOT / "data" / args.dataset
     if not dataset_dir.is_dir():
         print(f"No dataset folder {dataset_dir}", file=sys.stderr)
         return 2
-    app = Cockpit(dataset_dir, live=args.live)
+    app = Cockpit(dataset_dir, live=args.live, readonly=args.readonly)
     server = make_server(app, args.port)
     print(f"Paper Trail cockpit: http://127.0.0.1:{args.port}/   dataset: {args.dataset}   mode: {app.mode.upper()}")
     if app.mode == "live":
         print(f"LIVE MODE. PIN for sending in this session: {app.pin}")
         print("Every confirmed send is a real, counted request. Both interface switches start off.")
+    elif app.mode == "readonly":
+        print("Read-only mode: the real request ledger and documents are shown; this server cannot send anything.")
     else:
-        print("Mock mode: nothing leaves this machine. Start with --live for the counted API.")
+        print("Mock mode: nothing leaves this machine. --readonly shows the real state, --live uses the counted API.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

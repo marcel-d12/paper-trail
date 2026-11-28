@@ -17,6 +17,10 @@ is fenced in:
   the click on "Confirm and send" is Marcel's approval, one transaction ID at a time.
 
 There is no accusation endpoint in this version.
+
+``--readonly`` shows the real request ledger and the real document cache with a
+transport that refuses every call: the page then tells the true state (what was
+requested, what the documents say, who is proven) and cannot send anything.
 """
 
 from __future__ import annotations
@@ -46,12 +50,25 @@ class Refused(Exception):
         self.status = status
 
 
+class ClosedTransport:
+    """Read-only mode: it claims to be live so that the client uses the live ledger and cache, and refuses every call."""
+
+    live = True
+
+    def fetch_documents(self, transaction_ids: list[str]) -> dict[str, Any]:
+        raise RuntimeError("Read-only cockpit: nothing is sent.")
+
+    def send_accusation(self, accusation: dict[str, Any]) -> dict[str, Any]:
+        raise RuntimeError("Read-only cockpit: nothing is sent.")
+
+
 class Cockpit:
     def __init__(
         self,
         dataset_dir: Path,
         *,
         live: bool = False,
+        readonly: bool = False,
         client: SampleClient | None = None,
         pin: str | None = None,
         cache_dir: Path | None = None,
@@ -60,7 +77,9 @@ class Cockpit:
     ) -> None:
         self.dataset_dir = Path(dataset_dir)
         self.dataset = self.dataset_dir.name
-        self.mode = "live" if live else "mock"
+        if live and readonly:
+            raise ValueError("Choose --live or --readonly, not both.")
+        self.mode = "readonly" if readonly else "live" if live else "mock"
         self.config = config or load_config()
         self.session_token = secrets.token_urlsafe(24)
         self.pin = pin if pin is not None else (f"{secrets.randbelow(10 ** 6):06d}" if live else None)
@@ -73,6 +92,8 @@ class Cockpit:
         cap = request_cap(self.dataset, self.config)
         if self.mode == "live":
             transport: Any = LiveTransport(self.dataset, token=env("CORTEA_TOKEN"))
+        elif self.mode == "readonly":
+            transport = ClosedTransport()
         else:
             transport = MockTransport()
         return SampleClient(transport, case=self.dataset, cap=cap, cache_dir=cache_dir, ledger_path=ledger_path)
@@ -102,17 +123,38 @@ class Cockpit:
         return {**run, "request_ledger": self.ledger_entries(), "request_cap": self.client.cap}
 
     def documents(self) -> list[dict]:
+        """The stored answers, each document with what the reader found in it (from the exporter's ``documents.json``)."""
+        reading = self._json("documents.json") or {}
+        read_by_entry = {a["transaction_id"]: a for a in reading.get("answers", [])} if self.mode != "mock" else {}
         out = []
         for path in sorted(self.client.cache_dir.glob("*.json")):
             stored = json.loads(path.read_text(encoding="utf-8"))
             payload = stored.get("payload") or {}
             docs = payload.get("documents") if isinstance(payload, dict) else None
+            read = read_by_entry.get(stored.get("transaction_id")) or {}
+            read_docs = {d["document_id"]: d for d in read.get("documents", [])}
+            facts_by_doc: dict[str, list[dict]] = {}
+            for fact in read.get("facts", []):
+                facts_by_doc.setdefault(fact["document_id"], []).append(
+                    {k: fact.get(k) for k in ("type", "code", "label", "statement", "quote", "unit", "locator", "person_name")})
+            documents = []
+            for d in (docs or []):
+                if not isinstance(d, dict):
+                    continue
+                item = {k: d.get(k) for k in ("document_id", "filename", "content_type", "bytes", "local_path")}
+                found = read_docs.get(d.get("document_id"))
+                facts = facts_by_doc.get(d.get("document_id"), [])
+                item.update(read_status=found["read_status"] if found else "not read yet: run the exporter",
+                            title=found["title"] if found else "", fields=found["fields"] if found else None,
+                            facts=[f for f in facts if f["type"] in ("control", "link", "register", "weakness", "person_named")],
+                            roles=sorted({f"{f['label']}: {f['person_name']}" for f in facts if f["type"] == "person_in_role"}),
+                            messages=sum(1 for f in facts if f["type"] == "message"))
+                documents.append(item)
             out.append({
                 "transaction_id": stored.get("transaction_id"),
                 "status": (payload.get("status") if isinstance(payload, dict) else None) or ("mock" if self.mode == "mock" else "stored"),
                 "note": payload.get("note") if isinstance(payload, dict) else None,
-                "documents": [{k: d.get(k) for k in ("document_id", "filename", "content_type", "bytes", "local_path")}
-                              for d in (docs or []) if isinstance(d, dict)],
+                "documents": documents, "facts_total": read.get("facts_total"),
                 "unavailable": payload.get("unavailable", []) if isinstance(payload, dict) else [],
             })
         return out
@@ -164,7 +206,12 @@ class Cockpit:
         }
 
         queue, proof, cases_open, cases_cleared = [], [], 0, 0
+        requested_cases: list[dict] = []
         thresholds = self.config["thresholds"]
+        reading = (self._json("documents.json") or {}) if self.mode != "mock" else {}
+        case_states = reading.get("cases", {})
+        drafts = {(d["case_id"], d["person_id"]): d
+                  for d in ((self._json("accusation_drafts.json") or {}).get("drafts", []) if self.mode != "mock" else [])}
         if run:
             thresholds = run["thresholds"]
             cases = {c["case_id"]: c for c in run["cases"]}
@@ -194,14 +241,34 @@ class Cockpit:
                     "on_the_lines": [persons[l["person_id"]]["name"] for l in open_links if l["person_id"] in persons],
                     "flagged_amount": item.get("flagged_amount", (cases[case_id]["amount"] or {}).get("net") if case_id in cases else None),
                     "already_sent": item["transaction_id"] in counted,
+                    "follow_up": bool(item.get("follow_up")),
+                    "proof_level": max((l["proof_level"] for l in open_links), default=0),
+                    "case_status": (case_states.get(case_id) or {}).get("status", "open"),
+                    "documents_held": (case_states.get(case_id) or {}).get("documents_held", 0),
                 })
-            for link in sorted(run["person_case_links"], key=lambda l: -l["suspicion"]["posterior_probability"]):
+            for case_id, cs in case_states.items():
+                if cs.get("requested_entries") and case_id in cases:
+                    requested_cases.append({"case_id": case_id, "title": cases[case_id]["title"], **{
+                        k: cs.get(k) for k in ("status", "proof_level", "probability", "documents_held", "requested_entries")}})
+            requested_cases.sort(key=lambda c: (c["status"] != "proven", -(c["proof_level"] or 0), c["case_id"]))
+            evidence = {e["evidence_id"]: e for e in run["evidence"]}
+            for link in sorted(run["person_case_links"], key=lambda l: (-l["proof_level"], -l["suspicion"]["posterior_probability"])):
                 person = persons.get(link["person_id"], {})
+                steps = []
+                for step in link.get("proof_steps", []):
+                    shown = [evidence[e] for e in step["evidence_ids"] if e in evidence][:4]
+                    steps.append({"level": step["level"], "statement": step["statement"],
+                                  "evidence_total": len(step["evidence_ids"]), "signals": len(step["signal_ids"]),
+                                  "evidence": [{"statement": e["statement"], "quote": e["source"]["quote"], "kind": e["kind"],
+                                                "where": f"{e['source']['id']}, {e['source']['locator']['unit']} {e['source']['locator']['value']}"}
+                                               for e in shown]})
                 proof.append({
                     "person": person.get("name"), "employee_number": person.get("employee_number"), "role": person.get("role"),
                     "case_id": link["case_id"], "case_title": cases[link["case_id"]]["title"],
                     "probability": link["suspicion"]["posterior_probability"], "proof_level": link["proof_level"],
                     "status": link["status"], "cleared_reason": link["cleared_reason"],
+                    "calculation": link["suspicion"], "proof_steps": steps, "proof_note": link.get("proof_note"),
+                    "draft": drafts.get((link["case_id"], link["person_id"])),
                 })
 
         documents = self.documents()
@@ -226,11 +293,14 @@ class Cockpit:
             "rules": [r for r in signals_doc["report"]["rules"] if not r["rule"].startswith("00")],
             "dropped_unresolved": signals_doc["report"].get("dropped_unresolved", 0),
             "llm_pre_assessment": {"status": "off, not run", "cases_assessed": 0},
-            "queue": queue[:60], "queue_total": len(queue),
+            "queue": queue[:60], "queue_total": len(queue), "requested_cases": requested_cases,
             "requests": {"cap": self.client.cap, "counted": len(counted), "remaining": self.client.remaining(),
                          "entries": self.ledger_entries()[-60:]},
             "documents": documents,
-            "llm_assessment": {"status": "not run", "documents_read": 0},
+            "llm_assessment": {"status": "not run", "documents_read": 0,
+                               "read_by_code": sum(1 for d in documents for f in d["documents"] if f.get("read_status") == "read"),
+                               "unreadable_by_code": sum(1 for d in documents for f in d["documents"]
+                                                         if str(f.get("read_status", "")).startswith("unreadable"))},
             "proof": proof[:60], "proof_total": len(proof), "thresholds": thresholds,
             "metrics": {
                 "units_used": len(counted), "cap": self.client.cap,
@@ -239,6 +309,7 @@ class Cockpit:
                 "signals_total": len(signals), "signals_open": sum(1 for s in signals if not s["exonerated"]),
                 "persons_named": len({p["person"] for p in proof}),
                 "persons_ready_to_accuse": sum(1 for p in proof if p["status"] == "ready_to_accuse"),
+                "proven_cases": sum(1 for c in requested_cases if c["status"] == "proven"),
                 "documents_received": sum(len(d["documents"]) for d in documents),
                 "requests_per_open_case": round(len(counted) / cases_open, 3) if cases_open else None,
                 "llm_calls": 0,
@@ -250,6 +321,8 @@ class Cockpit:
     def set_switch(self, interface: str, on: bool) -> dict:
         if interface not in self.switches:
             raise Refused(400, f"Unknown interface {interface!r}.")
+        if self.mode == "readonly" and on:
+            raise Refused(403, "This cockpit is read-only: the interfaces stay off.")
         self.switches[interface] = bool(on)
         return dict(self.switches)
 
@@ -259,6 +332,8 @@ class Cockpit:
 
     def send_request(self, transaction_id: str, pin: str | None = None) -> dict:
         """One transaction ID, after every gate has passed. The caller is the click in the cockpit."""
+        if self.mode == "readonly":
+            raise Refused(403, "This cockpit is read-only: it shows the real state and cannot send.")
         if not self.switches["cortea"]:
             raise Refused(409, "The Cortea interface is switched off.")
         self._check_pin(pin)
@@ -281,6 +356,8 @@ class Cockpit:
                 "documents": len(documents or []), "remaining": self.client.remaining()}
 
     def usage(self, pin: str | None = None) -> dict:
+        if self.mode == "readonly":
+            raise Refused(403, "This cockpit is read-only: it does not call the counted API.")
         if self.mode != "live":
             raise Refused(409, "Usage is read from the counted API; this server runs in mock mode.")
         if not self.switches["cortea"]:

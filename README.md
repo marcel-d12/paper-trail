@@ -27,10 +27,20 @@ documents as possible. Built at BIG BERLIN HACK (28–29 November 2026, Berlin) 
 - `engine/export.py`: writes one run file in the data contract: cases, the open calculation per person and case
   (prior odds times named ratios), the cleared list and the ranked request queue. `engine/replay.py` is the
   contract's replay rule as code.
+- `engine/documents.py`, `engine/facts.py`, `engine/proof.py`: the documents behind a requested entry are read by
+  code, not by a model. The reader turns HTML, CSV and PDF text into labelled fields with their physical line and
+  verbatim text; what code cannot read (an image, a PDF without text) is reported as unreadable and never guessed.
+  Facts are what a document says literally (a person named in a role, an approval route of "override", a register
+  without an entry) plus cross-checks against the free data that code computes and cites (the first payment on a
+  payee account is the payroll entry of an employee). The proof level per person and case (0 to 4) follows from
+  the facts alone, with the facts behind every step; a person named only in a routine role stays "on the lines".
+  When both thresholds are met, the exporter assembles an accusation draft from the facts
+  (`data/<dataset>/accusation_drafts.json`). Nothing sends it.
 - `server/`: the local cockpit (127.0.0.1 only, reads files only). It shows the pipeline in order: interfaces,
-  data collected, rules, LLM pre-assessment, request queue ranked by probability, confirmation, documents, proof
-  and metrics. The language-model stages are shown but not wired yet: a model will read and argue, and code
-  computes whether something is proven.
+  data collected, rules, LLM pre-assessment, request queue ranked by priority with the proof level and status of
+  each case, confirmation, documents with the facts read from them, proof with the reason for every level, and
+  metrics. The language-model stages are shown but not wired yet: a model is only needed for scans and images,
+  and code computes whether something is proven.
 
 ## Setup
 
@@ -42,11 +52,14 @@ uv run python -m engine.load data/practice     # free data into ClickHouse, with
 uv run python -m engine.rules data/practice    # signals with cited ledger lines
 uv run python -m engine.export data/practice   # run file in the data contract
 uv run python -m server                        # cockpit on http://127.0.0.1:8765/ (mock: nothing leaves the machine)
+uv run python -m server --readonly             # the real request ledger and documents; every send is refused
 ```
 
-The cockpit starts in mock mode with its own ledger and cache. `--live` switches to the counted API and prints a
-PIN in the terminal; a send then needs the interface switch on, an entry from the ranked queue, the PIN and the
-auditor's click, one transaction ID at a time.
+The cockpit starts in mock mode with its own ledger and cache. `--readonly` shows the real state (what was
+requested, what the documents say, who is proven) with a transport that refuses every call. `--live` switches to
+the counted API and prints a PIN in the terminal; a send then needs the interface switch on, an entry from the
+ranked queue, the PIN and the auditor's click, one transaction ID at a time. After a request has been answered,
+run the exporter again: it reads the new documents and updates proof levels, the queue and the drafts.
 
 ## Partner technologies
 
