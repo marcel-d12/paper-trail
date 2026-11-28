@@ -235,17 +235,21 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         step(3, "The innocent explanation is refuted: " + "; ".join(d["why"] for d in refuted) + ".",
              [f for d in refuted for f in d["used"]] + my_breaches)
 
-    sources = []
+    # Two sources are independent only if they rest on different documents: one fact read twice is one source.
+    resting_on = lambda used: {(_get(f, "document_id"), _get(f, "code")) for f in used}
+    sources: dict[str, set] = {}
     if my_breaches:
-        sources.append("approval records" if with_code(SELF_APPROVAL_CODES | {"approval_route_override"}, my_breaches) else "the change records")
+        own = "approval records" if with_code(SELF_APPROVAL_CODES | {"approval_route_override"}, my_breaches) else "the change records"
+        sources[own] = resting_on(my_breaches)
     if identity:
-        sources.append("the tie between counterparty and person")
+        sources["the tie between counterparty and person"] = resting_on(identity)
     for d in refuted:
-        if d["source"] and d["source"] not in sources:
-            sources.append(d["source"])
-    if level == 3 and len(sources) >= 2:
+        if d["source"]:
+            sources.setdefault(d["source"], set()).update(resting_on(d["used"]))
+    distinct = {frozenset(doc for doc, _ in rests) for rests in sources.values() if rests}
+    if level == 3 and len(sources) >= 2 and len(distinct) >= 2:
         level = 4
-        step(4, "Two independent sources agree: " + " and ".join(sources[:3]) + ".",
+        step(4, "Two independent sources agree: " + " and ".join(list(sources)[:3]) + ".",
              identity + my_breaches[:2] + [f for d in refuted for f in d["used"]])
 
     # ---- what the documents say about the suspicion -------------------------------------------------------------------

@@ -604,6 +604,8 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
                         quote=row["quote"] if row else info["header_quote"], detail=detail, source_type="free_file")
 
         for row in matching:
+            if row["user"] in tied:
+                continue                                      # told below, with the onboarding date
             who = ctx.name_of(row["user"]) or row["employee"]
             out.append(register_fact("related_party_disclosed",
                                      f"{row['title']} ({row['file']}, line {row['line']}): {who} declared on {row['filed_on'] or 'an unknown date'}: "
