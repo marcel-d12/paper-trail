@@ -70,11 +70,16 @@ describe("open calculations", () => {
     expect(materialityCheck({ ...c.amount!, currency: "USD" }, 0.2, run.materiality).currency_mismatch).toBe(true);
   });
 
-  it("shows the expected gain as suspicion times damage weight only where the run file gives both", () => {
+  it("writes the expected gain out as a formula only where the run file gives its factors", () => {
     const edge = loadEdgeRun();
-    expect(gainCheck(edge.next_requests[0]!)).toMatchObject({ matches: true });
+    // (expected persons + optimism bonus) × damage weight
+    expect(gainCheck(edge.next_requests[0]!)).toMatchObject({ formula: "expected_persons", matches: true });
     expect(gainCheck(edge.next_requests[0]!)!.product).toBeCloseTo(0.59997, 5);
+    expect(gainCheck(edge.next_requests[1]!)).toMatchObject({ formula: "expected_persons", product: 0.25, matches: true });
     expect(gainCheck({ ...edge.next_requests[0]!, expected_gain: 0.9 })).toMatchObject({ matches: false });
+    // A file from before `expected_persons` existed: suspicion × damage weight.
+    const older = { ...edge.next_requests[0]!, expected_persons: undefined, optimism_bonus: undefined };
+    expect(gainCheck(older)).toMatchObject({ formula: "probability", matches: true });
     expect(gainCheck(edge.next_requests[2]!)).toBeNull();
     expect(gainCheck(loadFixture().next_requests[0]!)).toBeNull();
   });

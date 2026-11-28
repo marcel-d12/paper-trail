@@ -59,7 +59,7 @@ export function SuspicionCalculation({ link }: { link: ReplayLink }) {
                   )}
                 </td>
                 <td>
-                  <RefChips ids={[row.ratio.signal_id, row.ratio.evidence_id]} />
+                  <RefChips ids={[...new Set([row.ratio.signal_id, row.ratio.evidence_id, ...row.ratio.refs])]} />
                 </td>
               </tr>
             ))}

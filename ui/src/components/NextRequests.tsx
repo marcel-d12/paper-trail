@@ -1,34 +1,79 @@
-// "Next request and why": the engine's proposals from `next_requests`, with expected gain, cost
-// and the persons each request would move. This screen proposes; it never sends a request.
+// "Next request and why": the engine's proposals from `next_requests`, with the score, its
+// factors, the cost and the persons each request would move. This screen proposes; it never sends
+// a request.
 
 import { useApp } from "../app-context";
 import { gainCheck } from "../lib/calc";
 import { fmtAmount, fmtNum, fmtPct, plural } from "../lib/format";
 import { linksOfPerson, requestBudget } from "../lib/view";
 import type { NextRequest } from "../types";
-import { Card, Check, Empty, PersonLink, ProofPips, RefChip, StatusBadge, Suspicion } from "./bits";
+import { Card, Empty, PersonLink, ProofPips, RefChip, StatusBadge, Suspicion, useShowMore } from "./bits";
 
 function gainPerCost(request: NextRequest): string {
   return request.cost > 0 ? fmtNum(request.expected_gain / request.cost, 3) : "not defined (cost 0)";
 }
 
-/** The expected gain as the product the run file says it is, where it gives both factors. */
+/** `(0.125 + 0.125) × 1`: the factors behind the score, as the run file gives them. */
+function factorsText(request: NextRequest, labelled: boolean): string | null {
+  const check = gainCheck(request);
+  if (!check) return null;
+  const weight = `${labelled ? "damage weight " : ""}${fmtNum(request.damage_weight)}`;
+  if (check.formula === "expected_persons") {
+    return `(${labelled ? "expected persons " : ""}${fmtNum(request.expected_persons)} + ${labelled ? "optimism bonus " : ""}${fmtNum(request.optimism_bonus ?? 0)}) × ${weight}`;
+  }
+  return `${labelled ? "suspicion " : ""}${fmtNum(request.probability)} × ${weight}`;
+}
+
+/**
+ * The expected gain with the factors the run file gives for it. The formula is written out only
+ * where it reproduces the stated score; otherwise the score stands as stated and the UI says that
+ * the factors do not reproduce it.
+ */
 export function GainFormula({ request }: { request: NextRequest }) {
   const check = gainCheck(request);
   if (!check) return <span className="num">{fmtNum(request.expected_gain)}</span>;
+  if (check.matches) {
+    return (
+      <span className="num">
+        {fmtNum(request.expected_gain)} = {factorsText(request, true)}
+      </span>
+    );
+  }
   return (
     <span>
-      <span className="num">
-        {fmtNum(request.expected_gain)} = suspicion {fmtNum(request.probability)} × damage weight {fmtNum(request.damage_weight)}
+      <span className="num">{fmtNum(request.expected_gain)}</span>{" "}
+      <span className="small muted">
+        (the factors in the run file, {factorsText(request, true)}, give {fmtNum(check.product)} and do not reproduce this score)
       </span>
-      {!check.matches && (
-        <>
-          {" "}
-          <Check ok={false}>the product is {fmtNum(check.product)}, not the expected gain in the run file</Check>
-        </>
-      )}
     </span>
   );
+}
+
+function Tags({ request }: { request: NextRequest }) {
+  return (
+    <>
+      {request.follow_up && (
+        <span className="tag strong" title="The case already has documents and is not proven yet; such requests come first.">
+          follow-up
+        </span>
+      )}
+      {request.below_stop_line && (
+        <span className="tag strong" title="Expected persons are below the engine's stop value: it would not spend a request on this.">
+          below the stop line
+        </span>
+      )}
+    </>
+  );
+}
+
+/** What the engine knows about the kind of case, if the run file says so. */
+function familyText(request: NextRequest): string | null {
+  const parts = [
+    request.family !== undefined ? `kind of case: ${request.family}` : null,
+    request.family_evidence !== undefined ? `answers on this kind so far: ${request.family_evidence}` : null,
+    request.answers_held !== undefined ? `answers this case already has: ${request.answers_held}` : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 function Moves({ request }: { request: NextRequest }) {
@@ -64,9 +109,16 @@ export function NextRequests() {
   const budget = requestBudget(view);
   const counted = new Set(budget.counted);
   const first = proposals[0];
-  // The optional columns appear only if the run file gives them for at least one proposal.
-  const hasFactors = proposals.some((p) => p.request.probability !== undefined || p.request.damage_weight !== undefined);
+  // Optional columns and tiles appear only if the run file gives the fields for at least one proposal.
+  const hasSuspicion = proposals.some((p) => p.request.probability !== undefined);
   const hasAmount = proposals.some((p) => p.request.flagged_amount !== undefined);
+  const hasFactors = proposals.some((p) => gainCheck(p.request) !== null);
+  const hasStopLine = proposals.some((p) => p.request.below_stop_line !== undefined);
+  const below = proposals.filter((p) => p.request.below_stop_line === true);
+  // Sum of the expected persons the run file states for the proposals below the stop line.
+  const leftUnasked = below.reduce((sum, p) => sum + (p.request.expected_persons ?? 0), 0);
+  const hasExpectedPersons = below.some((p) => p.request.expected_persons !== undefined);
+  const { shown, more } = useShowMore(proposals.length, "proposals");
 
   return (
     <div>
@@ -98,6 +150,20 @@ export function NextRequests() {
           </div>
           <div className="sub">in the engine's order</div>
         </div>
+        {hasStopLine && (
+          <div className="tile">
+            <div className="label">Above the engine's stop line</div>
+            <div className="value">
+              {proposals.length - below.length} <span className="of">of {proposals.length} proposals</span>
+            </div>
+            <div className="sub">
+              {below.length === 0
+                ? "No proposal is below the stop line."
+                : `${plural(below.length, "proposal")} below it: the engine would not spend a request on ${below.length === 1 ? "it" : "them"}.`}
+              {below.length > 0 && hasExpectedPersons && ` Expected persons below the line add up to ${fmtNum(leftUnasked, 2)}.`}
+            </div>
+          </div>
+        )}
       </div>
 
       {proposals.length === 0 ? (
@@ -125,8 +191,13 @@ export function NextRequests() {
                   Proposed next: <span className="mono">{first.request.transaction_id}</span>
                 </>
               }
-              hint={first.request.follow_up ? "first in the engine's order · follow-up: the case has documents and is not proven yet" : "first in the engine's order"}
-              actions={<RefChip id={first.request.transaction_id} />}
+              hint="first in the engine's order"
+              actions={
+                <span className="chips">
+                  <Tags request={first.request} />
+                  <RefChip id={first.request.transaction_id} />
+                </span>
+              }
             >
               <div className="grid halves">
                 <dl className="facts">
@@ -140,10 +211,22 @@ export function NextRequests() {
                   <dd>
                     <GainFormula request={first.request} />
                   </dd>
+                  {first.request.probability !== undefined && (
+                    <>
+                      <dt>Suspicion of the case</dt>
+                      <dd className="num">{fmtPct(first.request.probability)}</dd>
+                    </>
+                  )}
                   {first.request.flagged_amount !== undefined && (
                     <>
                       <dt>Flagged amount</dt>
                       <dd className="num">{fmtAmount(first.request.flagged_amount)} (sum of the case's flagged ledger entries)</dd>
+                    </>
+                  )}
+                  {familyText(first.request) !== null && (
+                    <>
+                      <dt>Similar cases</dt>
+                      <dd>{familyText(first.request)}</dd>
                     </>
                   )}
                   <dt>Cost</dt>
@@ -168,7 +251,7 @@ export function NextRequests() {
             title="All proposals"
             hint={
               hasFactors
-                ? "as the run file states them; expected gain = suspicion × damage weight, gain per cost = gain / cost"
+                ? "as the run file states them; under each expected gain the factors it is made of; gain per cost = gain / cost"
                 : "expected gain and cost as the run file states them; gain per cost = gain / cost"
             }
           >
@@ -180,8 +263,7 @@ export function NextRequests() {
                     <th>Transaction ID</th>
                     <th>Why</th>
                     <th>Expected before</th>
-                    {hasFactors && <th className="r">Suspicion</th>}
-                    {hasFactors && <th className="r">Damage weight</th>}
+                    {hasSuspicion && <th className="r">Suspicion</th>}
                     {hasAmount && <th className="r">Flagged amount</th>}
                     <th className="r">Expected gain</th>
                     <th className="r">Cost</th>
@@ -190,44 +272,55 @@ export function NextRequests() {
                   </tr>
                 </thead>
                 <tbody>
-                  {proposals.map(({ request, index, linked }) => (
-                    <tr key={index}>
-                      <td className="r">{index + 1}</td>
-                      <td>
-                        <RefChip id={request.transaction_id} />
-                        {request.follow_up && (
-                          <div>
-                            <span className="tag strong" title="The case already has documents and is not proven yet.">
-                              follow-up
-                            </span>
-                          </div>
-                        )}
-                        {counted.has(request.transaction_id) && <div className="small">already counted</div>}
-                        {!linked && <div className="small muted">no step in the event log</div>}
-                      </td>
-                      <td>{request.reason}</td>
-                      <td>{request.expected}</td>
-                      {hasFactors && <td className="r">{request.probability === undefined ? "" : fmtPct(request.probability)}</td>}
-                      {hasFactors && <td className="r">{request.damage_weight === undefined ? "" : fmtNum(request.damage_weight)}</td>}
-                      {hasAmount && <td className="r">{request.flagged_amount === undefined ? "" : fmtAmount(request.flagged_amount)}</td>}
-                      <td className="r">
-                        {fmtNum(request.expected_gain)}
-                        {gainCheck(request)?.matches === false && (
-                          <div>
-                            <Check ok={false}>not suspicion × weight</Check>
-                          </div>
-                        )}
-                      </td>
-                      <td className="r">{fmtNum(request.cost)}</td>
-                      <td className="r">{gainPerCost(request)}</td>
-                      <td>
-                        <Moves request={request} />
-                      </td>
-                    </tr>
-                  ))}
+                  {proposals.slice(0, shown).map(({ request, index, linked }) => {
+                    const check = gainCheck(request);
+                    const family = familyText(request);
+                    return (
+                      <tr key={index}>
+                        <td className="r">{index + 1}</td>
+                        <td>
+                          <RefChip id={request.transaction_id} />
+                          {(request.follow_up || request.below_stop_line) && (
+                            <div className="chips" style={{ display: "flex", marginTop: 3 }}>
+                              <Tags request={request} />
+                            </div>
+                          )}
+                          {counted.has(request.transaction_id) && <div className="small">already counted</div>}
+                          {!linked && <div className="small muted">no step in the event log</div>}
+                        </td>
+                        <td>
+                          {request.reason}
+                          {family !== null && <div className="small muted">{family}</div>}
+                        </td>
+                        <td>{request.expected}</td>
+                        {hasSuspicion && <td className="r">{request.probability === undefined ? "" : fmtPct(request.probability)}</td>}
+                        {hasAmount && <td className="r">{request.flagged_amount === undefined ? "" : fmtAmount(request.flagged_amount)}</td>}
+                        <td className="r">
+                          {fmtNum(request.expected_gain)}
+                          {check !== null && (
+                            <div className="small muted">
+                              {check.matches ? `= ${factorsText(request, false)}` : `factors give ${fmtNum(check.product)}`}
+                            </div>
+                          )}
+                        </td>
+                        <td className="r">{fmtNum(request.cost)}</td>
+                        <td className="r">{gainPerCost(request)}</td>
+                        <td>
+                          <Moves request={request} />
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
+            {more}
+            {hasFactors && (
+              <p className="small muted" style={{ marginTop: 8 }}>
+                Factors under an expected gain read (expected persons + optimism bonus) × damage weight, or suspicion × damage
+                weight where the run file gives only those two.
+              </p>
+            )}
           </Card>
         </>
       )}

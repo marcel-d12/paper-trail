@@ -1029,7 +1029,13 @@
    "probability": 0.8571,
    "flagged_amount": 7500.0,
    "damage_weight": 0.7,
-   "follow_up": true
+   "follow_up": true,
+   "expected_persons": 0.8571,
+   "optimism_bonus": 0.0,
+   "below_stop_line": false,
+   "family": "credit note after year end",
+   "family_evidence": "untested",
+   "answers_held": 1
   },
   {
    "transaction_id": "TX-C9",
@@ -1044,7 +1050,13 @@
    ],
    "probability": 0.25,
    "flagged_amount": 300.0,
-   "damage_weight": 1.0
+   "damage_weight": 1.0,
+   "expected_persons": 0.125,
+   "optimism_bonus": 0.125,
+   "below_stop_line": true,
+   "family": "posting after lock date",
+   "family_evidence": "1 confirmed, 0 cleared",
+   "answers_held": 1
   },
   {
    "transaction_id": "TX-FREE",

@@ -166,10 +166,14 @@ describe("App on the edge run", () => {
     const next = screen.getByRole("tabpanel");
     expect(within(next).getByText("not defined (cost 0)")).toBeTruthy();
     // Optional fields of the contract: the expected gain as the product the run file says it is.
-    expect(within(next).getByText("0.6 = suspicion 0.8571 × damage weight 0.7")).toBeTruthy();
-    expect(within(next).getByText("follow-up")).toBeTruthy();
+    expect(within(next).getByText("0.6 = (expected persons 0.8571 + optimism bonus 0) × damage weight 0.7")).toBeTruthy();
+    expect(within(next).getByText("= (0.125 + 0.125) × 1")).toBeTruthy();
+    expect(within(next).getAllByText("follow-up").length).toBe(2);
+    expect(within(next).getAllByText("below the stop line").length).toBe(1);
+    expect(within(next).getByText(/1 proposal below it: the engine would not spend a request on it\. Expected persons below the line add up to 0\.13\./)).toBeTruthy();
+    expect(within(next).getByText(/answers on this kind so far: 1 confirmed, 0 cleared/)).toBeTruthy();
     expect(within(next).getByText("7,500.00")).toBeTruthy();
-    expect(within(next).queryByText(/not the expected gain in the run file/)).toBeNull();
+    expect(within(next).queryByText(/do not reproduce this score/)).toBeNull();
 
     fireEvent.click(tab("Cleared and errors"));
     const cleared = screen.getByRole("tabpanel");

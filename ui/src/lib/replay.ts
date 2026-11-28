@@ -35,6 +35,8 @@ export interface ReplayRatio {
   ratio: number | null;
   signal_id: string | null;
   evidence_id: string | null;
+  /** `refs` of the probability_changed event: what it cites (a signal, evidence, or the request behind it). */
+  refs: string[];
   /** Probability before and after, as the event states them. Null for a link no event names. */
   from: number | null;
   to: number | null;
@@ -376,6 +378,7 @@ function fold(
           ratio: match ? match.ratio : null,
           signal_id: match ? match.signal_id : null,
           evidence_id: match ? match.evidence_id : null,
+          refs: [...event.refs],
           from,
           to,
           seq: event.seq,
@@ -603,7 +606,7 @@ export function linksOutsideLog(run: Run, state: ReplayState): ReplayLink[] {
       user_id: final.user_id,
       prior_odds: final.suspicion.prior_odds,
       prior_probability: final.suspicion.prior_odds / (1 + final.suspicion.prior_odds),
-      ratios: final.suspicion.likelihood_ratios.map((r) => ({ ...r, from: null, to: null, seq: null, step: null })),
+      ratios: final.suspicion.likelihood_ratios.map((r) => ({ ...r, refs: [], from: null, to: null, seq: null, step: null })),
       posterior_probability: final.suspicion.posterior_probability,
       proof_level: final.proof_level,
       proof_evidence_ids: final.proof_evidence_ids,

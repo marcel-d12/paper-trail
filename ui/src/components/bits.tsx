@@ -1,6 +1,6 @@
 // Small shared pieces: status badge, proof pips, source citation, ID chips, checks.
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useApp } from "../app-context";
 import { SOURCE_TYPE_LABEL, STATUS_HINT, STATUS_LABEL, fmtPct, label, proofLabel } from "../lib/format";
 import { firstStep } from "../lib/view";
@@ -200,6 +200,31 @@ export function StepLink({ id }: { id: string }) {
       from step {step}
     </button>
   );
+}
+
+/**
+ * Shows a long list in portions: `shown` items now, and a line with a button for the next portion.
+ * `what` names the items in the plural ("proposals").
+ */
+export function useShowMore(total: number, what: string, initial = 50, step = 200): { shown: number; more: ReactNode } {
+  const [limit, setLimit] = useState(initial);
+  const shown = Math.min(limit, total);
+  const more =
+    total > initial ? (
+      <p className="small muted" style={{ margin: "8px 0 0" }}>
+        {shown} of {total} {what} are listed.{" "}
+        {shown < total ? (
+          <button type="button" className="linkish" onClick={() => setLimit(limit + step)}>
+            Show {Math.min(step, total - shown)} more
+          </button>
+        ) : (
+          <button type="button" className="linkish" onClick={() => setLimit(initial)}>
+            Show fewer
+          </button>
+        )}
+      </p>
+    ) : null;
+  return { shown, more };
 }
 
 export function Empty({ children }: { children: ReactNode }) {

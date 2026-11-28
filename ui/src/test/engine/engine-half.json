@@ -1,0 +1,651 @@
+{
+ "contract_version": "0",
+ "dataset": {
+  "name": "t",
+  "synthetic": true,
+  "generated_at": "2026-01-01T10:00:00+0100"
+ },
+ "materiality": null,
+ "thresholds": {
+  "accuse_min_probability": 0.9,
+  "accuse_min_proof_level": 3
+ },
+ "persons": [
+  {
+   "person_id": "U1",
+   "name": "Example Person One",
+   "employee_number": "1001",
+   "role": "Clerk",
+   "department": "Finance",
+   "source": {
+    "source_type": "free_file",
+    "id": "staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "2"
+    },
+    "quote": "U1,1001,Example Person One,Clerk,Finance"
+   }
+  },
+  {
+   "person_id": "U2",
+   "name": "Example Person Two",
+   "employee_number": "1002",
+   "role": "Clerk",
+   "department": "Finance",
+   "source": {
+    "source_type": "free_file",
+    "id": "staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "3"
+    },
+    "quote": "U2,1002,Example Person Two,Clerk,Finance"
+   }
+  }
+ ],
+ "users": [
+  {
+   "user_id": "U1",
+   "person_id": "U1",
+   "mapping_source": {
+    "source_type": "free_file",
+    "id": "staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "2"
+    },
+    "quote": "U1,1001,Example Person One,Clerk,Finance"
+   },
+   "keyboard_proof_needed": "The system login record or a signed approval form for the posting time."
+  },
+  {
+   "user_id": "U2",
+   "person_id": "U2",
+   "mapping_source": {
+    "source_type": "free_file",
+    "id": "staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "3"
+    },
+    "quote": "U2,1002,Example Person Two,Clerk,Finance"
+   },
+   "keyboard_proof_needed": "The system login record or a signed approval form for the posting time."
+  }
+ ],
+ "cases": [
+  {
+   "case_id": "C-001",
+   "title": "Vendor Eight (supplier): duplicate payment",
+   "kind": "cash_out",
+   "queue": "fraud_candidate",
+   "summary": "3 open and 0 exonerated signal(s) from 1 rule(s). Showing 2 of 3. Named on the ledger lines; may only be doing their job: Example Person Two. [duplicate_payment] Paid twice.",
+   "amount": {
+    "currency": "EUR",
+    "net": 2700.0,
+    "vat": 0.0,
+    "gross": 2700.0,
+    "expression": "sum of the flagged entries, each counted once (debit side of the entry)",
+    "terms": [
+     {
+      "label": "TX-2026-0000010 (duplicate_payment)",
+      "amount": 900.0,
+      "sign": 1,
+      "source": {
+       "source_type": "ledger",
+       "id": "raw/ledger.csv",
+       "transaction_id": "TX-2026-0000010",
+       "locator": {
+        "unit": "line",
+        "value": "10"
+       },
+       "quote": "TX-2026-0000010,1,line text,U2"
+      }
+     },
+     {
+      "label": "TX-2026-0000011 (duplicate_payment)",
+      "amount": 900.0,
+      "sign": 1,
+      "source": {
+       "source_type": "ledger",
+       "id": "raw/ledger.csv",
+       "transaction_id": "TX-2026-0000011",
+       "locator": {
+        "unit": "line",
+        "value": "11"
+       },
+       "quote": "TX-2026-0000011,1,line text,U2"
+      }
+     },
+     {
+      "label": "TX-2026-0000012 (duplicate_payment)",
+      "amount": 900.0,
+      "sign": 1,
+      "source": {
+       "source_type": "ledger",
+       "id": "raw/ledger.csv",
+       "transaction_id": "TX-2026-0000012",
+       "locator": {
+        "unit": "line",
+        "value": "12"
+       },
+       "quote": "TX-2026-0000012,1,line text,U2"
+      }
+     }
+    ]
+   },
+   "materiality_ratio": null,
+   "standard_refs": [
+    {
+     "standard": "ISA 240",
+     "url": null
+    }
+   ]
+  },
+  {
+   "case_id": "C-002",
+   "title": "Vendor Nine (supplier): self approval",
+   "kind": "control_breach",
+   "queue": "fraud_candidate",
+   "summary": "2 open and 0 exonerated signal(s) from 1 rule(s). Named on the ledger lines; may only be doing their job: Example Person One. [self_approval] Same person prepared and approved.",
+   "amount": {
+    "currency": "EUR",
+    "net": 15.0,
+    "vat": 0.0,
+    "gross": 15.0,
+    "expression": "sum of the flagged entries, each counted once (debit side of the entry)",
+    "terms": [
+     {
+      "label": "TX-2026-0000001 (self_approval)",
+      "amount": 10.0,
+      "sign": 1,
+      "source": {
+       "source_type": "ledger",
+       "id": "raw/ledger.csv",
+       "transaction_id": "TX-2026-0000001",
+       "locator": {
+        "unit": "line",
+        "value": "3"
+       },
+       "quote": "TX-2026-0000001,1,line text,U1"
+      }
+     },
+     {
+      "label": "TX-2026-0000002 (self_approval)",
+      "amount": 5.0,
+      "sign": 1,
+      "source": {
+       "source_type": "ledger",
+       "id": "raw/ledger.csv",
+       "transaction_id": "TX-2026-0000002",
+       "locator": {
+        "unit": "line",
+        "value": "4"
+       },
+       "quote": "TX-2026-0000002,1,line text,U1"
+      }
+     }
+    ]
+   },
+   "materiality_ratio": null,
+   "standard_refs": [
+    {
+     "standard": "ISA 240 (override)",
+     "url": null
+    },
+    {
+     "standard": "ISA 315 (duties)",
+     "url": null
+    }
+   ]
+  }
+ ],
+ "signals": [
+  {
+   "signal_id": "S-00001",
+   "case_id": "C-001",
+   "rule": "21_duplicate_payment",
+   "statement": "21_duplicate_payment on TX-2026-0000010",
+   "user_ids": [
+    "U2"
+   ],
+   "sources": [
+    {
+     "source_type": "ledger",
+     "id": "raw/ledger.csv",
+     "transaction_id": "TX-2026-0000010",
+     "locator": {
+      "unit": "line",
+      "value": "10"
+     },
+     "quote": "TX-2026-0000010,1,line text,U2"
+    }
+   ],
+   "exoneration_test": {
+    "name": "A refund exists.",
+    "result": "innocent_explanation_refuted",
+    "reason": "no refund or correction found",
+    "sources": []
+   }
+  },
+  {
+   "signal_id": "S-00002",
+   "case_id": "C-001",
+   "rule": "21_duplicate_payment",
+   "statement": "21_duplicate_payment on TX-2026-0000011",
+   "user_ids": [
+    "U2"
+   ],
+   "sources": [
+    {
+     "source_type": "ledger",
+     "id": "raw/ledger.csv",
+     "transaction_id": "TX-2026-0000011",
+     "locator": {
+      "unit": "line",
+      "value": "11"
+     },
+     "quote": "TX-2026-0000011,1,line text,U2"
+    }
+   ],
+   "exoneration_test": {
+    "name": "A refund exists.",
+    "result": "innocent_explanation_refuted",
+    "reason": "no refund or correction found",
+    "sources": []
+   }
+  },
+  {
+   "signal_id": "S-00003",
+   "case_id": "C-002",
+   "rule": "10_self_approval",
+   "statement": "10_self_approval on TX-2026-0000001",
+   "user_ids": [
+    "U1"
+   ],
+   "sources": [
+    {
+     "source_type": "ledger",
+     "id": "raw/ledger.csv",
+     "transaction_id": "TX-2026-0000001",
+     "locator": {
+      "unit": "line",
+      "value": "3"
+     },
+     "quote": "TX-2026-0000001,1,line text,U1"
+    }
+   ],
+   "exoneration_test": {
+    "name": "A delegation covers the date.",
+    "result": "innocent_explanation_refuted",
+    "reason": "no delegation covers the posting date",
+    "sources": []
+   }
+  },
+  {
+   "signal_id": "S-00004",
+   "case_id": "C-002",
+   "rule": "10_self_approval",
+   "statement": "10_self_approval on TX-2026-0000002",
+   "user_ids": [
+    "U1"
+   ],
+   "sources": [
+    {
+     "source_type": "ledger",
+     "id": "raw/ledger.csv",
+     "transaction_id": "TX-2026-0000002",
+     "locator": {
+      "unit": "line",
+      "value": "4"
+     },
+     "quote": "TX-2026-0000002,1,line text,U1"
+    }
+   ],
+   "exoneration_test": {
+    "name": "A delegation covers the date.",
+    "result": "innocent_explanation_refuted",
+    "reason": "no delegation covers the posting date",
+    "sources": []
+   }
+  }
+ ],
+ "evidence": [
+  {
+   "evidence_id": "E-00001",
+   "case_id": "C-001",
+   "kind": "ledger_line",
+   "statement": "21_duplicate_payment on TX-2026-0000010",
+   "points_to_user_id": "U2",
+   "source": {
+    "source_type": "ledger",
+    "id": "raw/ledger.csv",
+    "transaction_id": "TX-2026-0000010",
+    "locator": {
+     "unit": "line",
+     "value": "10"
+    },
+    "quote": "TX-2026-0000010,1,line text,U2"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00002",
+   "case_id": "C-002",
+   "kind": "ledger_line",
+   "statement": "10_self_approval on TX-2026-0000001",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "ledger",
+    "id": "raw/ledger.csv",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "3"
+    },
+    "quote": "TX-2026-0000001,1,line text,U1"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00003",
+   "case_id": "C-002",
+   "kind": "requested_document",
+   "statement": "Journal voucher names Example Person One under 'Entered by'.",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-1",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "2"
+    },
+    "quote": "Entered by,Example Person One (U1)"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  }
+ ],
+ "person_case_links": [
+  {
+   "person_id": "U2",
+   "case_id": "C-001",
+   "user_id": "U2",
+   "suspicion": {
+    "prior_odds": 0.05,
+    "likelihood_ratios": [
+     {
+      "name": "duplicate_payment",
+      "ratio": 5.0,
+      "signal_id": "S-00001",
+      "evidence_id": null
+     },
+     {
+      "name": "pattern_repeats",
+      "ratio": 2.0,
+      "signal_id": null,
+      "evidence_id": null
+     }
+    ],
+    "posterior_probability": 0.333333
+   },
+   "proof_level": 0,
+   "proof_evidence_ids": [],
+   "status": "candidate",
+   "cleared_reason": null,
+   "auditor_decision": null
+  },
+  {
+   "person_id": "U1",
+   "case_id": "C-002",
+   "user_id": "U1",
+   "suspicion": {
+    "prior_odds": 0.05,
+    "likelihood_ratios": [
+     {
+      "name": "self_approval",
+      "ratio": 8.0,
+      "signal_id": "S-00003",
+      "evidence_id": null
+     },
+     {
+      "name": "document_names_person_in_routine_role",
+      "ratio": 0.5,
+      "signal_id": null,
+      "evidence_id": "E-00003"
+     }
+    ],
+    "posterior_probability": 0.166667
+   },
+   "proof_level": 2,
+   "proof_evidence_ids": [
+    "E-00003"
+   ],
+   "status": "candidate",
+   "cleared_reason": null,
+   "auditor_decision": null,
+   "proof_steps": [
+    {
+     "level": 2,
+     "statement": "A document points at the person: the documents name Example Person One under 'Entered by'.",
+     "evidence_ids": [
+      "E-00003"
+     ],
+     "signal_ids": []
+    }
+   ],
+   "proof_note": "Example Person One is named only in a routine role: on the lines, and may only be doing their job. Capped at level 2."
+  }
+ ],
+ "relations": [],
+ "request_ledger": [
+  {
+   "ts": "2026-01-01T10:00:00+0100",
+   "case": "t",
+   "event": "sent",
+   "transaction_id": "TX-2026-0000001",
+   "reason": "r",
+   "expected": null
+  },
+  {
+   "ts": "2026-01-01T10:00:00+0100",
+   "case": "t",
+   "event": "received",
+   "transaction_id": "TX-2026-0000001",
+   "empty": false
+  }
+ ],
+ "request_cap": 5,
+ "next_requests": [
+  {
+   "transaction_id": "TX-2026-0000002",
+   "reason": "C-002 Vendor Nine: follow-up, proof level 2 of 3 after 1 request(s). 10_self_approval on TX-2026-0000002",
+   "expected": "the approval record",
+   "expected_gain": 0.1667,
+   "cost": 1.0,
+   "moves_person_ids": [
+    "U1"
+   ],
+   "probability": 0.166667,
+   "flagged_amount": 15.0,
+   "damage_weight": 1.0,
+   "expected_persons": 0.166667,
+   "optimism_bonus": 0.0,
+   "below_stop_line": false,
+   "family": "self approval",
+   "family_evidence": "0 confirmed, 0 cleared, 1 inconclusive",
+   "answers_held": 1,
+   "follow_up": true
+  },
+  {
+   "transaction_id": "TX-2026-0000010",
+   "reason": "C-001 Vendor Eight: 21_duplicate_payment on TX-2026-0000010",
+   "expected": "who overrode the duplicate check",
+   "expected_gain": 0.4387,
+   "cost": 1.0,
+   "moves_person_ids": [
+    "U2"
+   ],
+   "probability": 0.333333,
+   "flagged_amount": 2700.0,
+   "damage_weight": 1.0,
+   "expected_persons": 0.333333,
+   "optimism_bonus": 0.105409,
+   "below_stop_line": false,
+   "family": "duplicate payment, repeating",
+   "family_evidence": "untested",
+   "answers_held": 0
+  }
+ ],
+ "events": [
+  {
+   "seq": 0,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "signal_found",
+   "person_id": "U2",
+   "case_id": "C-001",
+   "refs": [
+    "S-00001",
+    "S-00002",
+    "E-00001"
+   ],
+   "summary": "3 signal(s) on Vendor Eight name Example Person Two (on the ledger lines; may only be doing their job).",
+   "data": {}
+  },
+  {
+   "seq": 1,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "probability_changed",
+   "person_id": "U2",
+   "case_id": "C-001",
+   "refs": [
+    "S-00001"
+   ],
+   "summary": "duplicate_payment (x5): 4.8% to 20.0%.",
+   "data": {
+    "likelihood_ratio": "duplicate_payment",
+    "from": 0.047619,
+    "to": 0.2
+   }
+  },
+  {
+   "seq": 2,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "probability_changed",
+   "person_id": "U2",
+   "case_id": "C-001",
+   "refs": [],
+   "summary": "pattern_repeats (x2): 20.0% to 33.3%.",
+   "data": {
+    "likelihood_ratio": "pattern_repeats",
+    "from": 0.2,
+    "to": 0.333333
+   }
+  },
+  {
+   "seq": 3,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "signal_found",
+   "person_id": "U1",
+   "case_id": "C-002",
+   "refs": [
+    "S-00003",
+    "S-00004",
+    "E-00002"
+   ],
+   "summary": "2 signal(s) on Vendor Nine name Example Person One (on the ledger lines; may only be doing their job).",
+   "data": {}
+  },
+  {
+   "seq": 4,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "probability_changed",
+   "person_id": "U1",
+   "case_id": "C-002",
+   "refs": [
+    "S-00003"
+   ],
+   "summary": "self_approval (x8): 4.8% to 28.6%.",
+   "data": {
+    "likelihood_ratio": "self_approval",
+    "from": 0.047619,
+    "to": 0.285714
+   }
+  },
+  {
+   "seq": 5,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "request_made",
+   "person_id": null,
+   "case_id": "C-002",
+   "refs": [
+    "TX-2026-0000001"
+   ],
+   "summary": "Requested TX-2026-0000001: r",
+   "data": {
+    "cost": 1
+   }
+  },
+  {
+   "seq": 6,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "document_read",
+   "person_id": null,
+   "case_id": "C-002",
+   "refs": [
+    "TX-2026-0000001",
+    "E-00003"
+   ],
+   "summary": "1 document(s) behind TX-2026-0000001 read by code: 2 fact(s), 1 of them carry a conclusion; 0 document(s) unreadable by code.",
+   "data": {}
+  },
+  {
+   "seq": 7,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "probability_changed",
+   "person_id": "U1",
+   "case_id": "C-002",
+   "refs": [
+    "E-00003"
+   ],
+   "summary": "document_names_person_in_routine_role (x0.5): 28.6% to 16.7%.",
+   "data": {
+    "likelihood_ratio": "document_names_person_in_routine_role",
+    "from": 0.285714,
+    "to": 0.166667
+   }
+  },
+  {
+   "seq": 8,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "U1",
+   "case_id": "C-002",
+   "refs": [
+    "E-00003"
+   ],
+   "summary": "Proof level 0 to 2: A document points at the person: the documents name Example Person One under 'Entered by'.",
+   "data": {
+    "from": 0,
+    "to": 2
+   }
+  }
+ ]
+}

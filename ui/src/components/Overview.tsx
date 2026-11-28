@@ -165,6 +165,14 @@ function NextRequestTeaser() {
         <dt>Gain, cost</dt>
         <dd>
           expected gain <GainFormula request={r} /> for cost <span className="num">{fmtNum(r.cost)}</span>
+          {r.below_stop_line && (
+            <>
+              {" "}
+              <span className="tag strong" title="Expected persons are below the engine's stop value.">
+                below the stop line
+              </span>
+            </>
+          )}
         </dd>
         <dt>Would move</dt>
         <dd>

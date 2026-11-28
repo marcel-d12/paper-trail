@@ -6,7 +6,7 @@ import { useApp } from "../app-context";
 import { KIND_LABEL, fmtAmount, humanize, label } from "../lib/format";
 import { caseVisible, linksOfCase, signalsOfCase } from "../lib/view";
 import type { Case } from "../types";
-import { Card, Empty, PersonLink, ProofPips, RefChips, StatusBadge, StepLink, Suspicion, SourceList } from "./bits";
+import { Card, Empty, PersonLink, ProofPips, RefChips, StatusBadge, StepLink, Suspicion, SourceList, useShowMore } from "./bits";
 import { ExonerationResultLabel } from "./CaseFile";
 
 function CaseTests({ c }: { c: Case }) {
@@ -128,6 +128,8 @@ export function ClearedView() {
   );
   const errors = visibleCases.filter((c) => c.queue === "error_no_benefit");
   const hiddenCleared = view.run.cases.filter((c) => c.queue === "cleared").length - cleared.filter((c) => c.queue === "cleared").length;
+  const clearedList = useShowMore(cleared.length, "cleared cases", 30, 100);
+  const errorList = useShowMore(errors.length, "cases in the error queue", 30, 100);
 
   return (
     <div>
@@ -145,9 +147,10 @@ export function ClearedView() {
         </Empty>
       ) : (
         <div className="stack">
-          {cleared.map((c) => (
+          {cleared.slice(0, clearedList.shown).map((c) => (
             <CaseCard key={c.case_id} c={c} mode="cleared" />
           ))}
+          {clearedList.more}
         </div>
       )}
 
@@ -162,9 +165,10 @@ export function ClearedView() {
         <Empty>No case is in the error queue at this step of the replay.</Empty>
       ) : (
         <div className="stack">
-          {errors.map((c) => (
+          {errors.slice(0, errorList.shown).map((c) => (
             <CaseCard key={c.case_id} c={c} mode="error" />
           ))}
+          {errorList.more}
         </div>
       )}
     </div>

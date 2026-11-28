@@ -1,0 +1,508 @@
+{
+ "contract_version": "0",
+ "dataset": {
+  "name": "t",
+  "synthetic": true,
+  "generated_at": "2026-01-01T10:00:00+0100"
+ },
+ "materiality": null,
+ "thresholds": {
+  "accuse_min_probability": 0.9,
+  "accuse_min_proof_level": 3
+ },
+ "persons": [
+  {
+   "person_id": "U1",
+   "name": "Example Person One",
+   "employee_number": "1001",
+   "role": "Clerk",
+   "department": "Finance",
+   "source": {
+    "source_type": "free_file",
+    "id": "staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "2"
+    },
+    "quote": "U1,1001,Example Person One,Clerk,Finance"
+   }
+  },
+  {
+   "person_id": "U2",
+   "name": "Example Person Two",
+   "employee_number": "1002",
+   "role": "Clerk",
+   "department": "Finance",
+   "source": {
+    "source_type": "free_file",
+    "id": "staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "3"
+    },
+    "quote": "U2,1002,Example Person Two,Clerk,Finance"
+   }
+  }
+ ],
+ "users": [
+  {
+   "user_id": "U1",
+   "person_id": "U1",
+   "mapping_source": {
+    "source_type": "free_file",
+    "id": "staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "2"
+    },
+    "quote": "U1,1001,Example Person One,Clerk,Finance"
+   },
+   "keyboard_proof_needed": "The system login record or a signed approval form for the posting time."
+  },
+  {
+   "user_id": "U2",
+   "person_id": "U2",
+   "mapping_source": {
+    "source_type": "free_file",
+    "id": "staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "3"
+    },
+    "quote": "U2,1002,Example Person Two,Clerk,Finance"
+   },
+   "keyboard_proof_needed": "The system login record or a signed approval form for the posting time."
+  }
+ ],
+ "cases": [
+  {
+   "case_id": "C-001",
+   "title": "Vendor Nine (supplier): fast payment",
+   "kind": "control_breach",
+   "queue": "fraud_candidate",
+   "summary": "1 open and 0 exonerated signal(s) from 1 rule(s). Named on the ledger lines; may only be doing their job: Example Person One. [fast_payment]",
+   "amount": {
+    "currency": "EUR",
+    "net": 50.0,
+    "vat": 0.0,
+    "gross": 50.0,
+    "expression": "sum of the flagged entries, each counted once (debit side of the entry)",
+    "terms": [
+     {
+      "label": "TX-2026-0000001 (fast_payment)",
+      "amount": 50.0,
+      "sign": 1,
+      "source": {
+       "source_type": "ledger",
+       "id": "raw/ledger.csv",
+       "transaction_id": "TX-2026-0000001",
+       "locator": {
+        "unit": "line",
+        "value": "3"
+       },
+       "quote": "TX-2026-0000001,1,line text,U1"
+      }
+     }
+    ]
+   },
+   "materiality_ratio": null,
+   "standard_refs": []
+  }
+ ],
+ "signals": [
+  {
+   "signal_id": "S-00001",
+   "case_id": "C-001",
+   "rule": "20_fast_payment",
+   "statement": "20_fast_payment on TX-2026-0000001",
+   "user_ids": [
+    "U1"
+   ],
+   "sources": [
+    {
+     "source_type": "ledger",
+     "id": "raw/ledger.csv",
+     "transaction_id": "TX-2026-0000001",
+     "locator": {
+      "unit": "line",
+      "value": "3"
+     },
+     "quote": "TX-2026-0000001,1,line text,U1"
+    }
+   ],
+   "exoneration_test": {
+    "name": "exoneration test",
+    "result": "innocent_explanation_refuted",
+    "reason": "faster than the supplier norm",
+    "sources": []
+   }
+  }
+ ],
+ "evidence": [
+  {
+   "evidence_id": "E-00001",
+   "case_id": "C-001",
+   "kind": "ledger_line",
+   "statement": "20_fast_payment on TX-2026-0000001",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "ledger",
+    "id": "raw/ledger.csv",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "3"
+    },
+    "quote": "TX-2026-0000001,1,line text,U1"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00002",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Company registry extract carries the name Example Person Two under 'Members' / 'Name'; the staff records list one employee of exactly this name.",
+   "points_to_user_id": "U2",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-1",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "4"
+    },
+    "quote": "Example Person Two"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00003",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Register of disclosed outside interests: 'Filed on' holds no entry ('None recorded').",
+   "points_to_user_id": null,
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-2",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "5"
+    },
+    "quote": "None recorded,-,-"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00004",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Register of disclosed outside interests, filtered on U2: no entry is on file for Example Person Two.",
+   "points_to_user_id": "U2",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-2",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "5"
+    },
+    "quote": "None recorded,-,-"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  }
+ ],
+ "person_case_links": [
+  {
+   "person_id": "U1",
+   "case_id": "C-001",
+   "user_id": "U1",
+   "suspicion": {
+    "prior_odds": 0.05,
+    "likelihood_ratios": [
+     {
+      "name": "fast_payment",
+      "ratio": 2.0,
+      "signal_id": "S-00001",
+      "evidence_id": null
+     },
+     {
+      "name": "documents_do_not_name_person",
+      "ratio": 0.3,
+      "signal_id": null,
+      "evidence_id": null
+     }
+    ],
+    "posterior_probability": 0.029126
+   },
+   "proof_level": 0,
+   "proof_evidence_ids": [],
+   "status": "candidate",
+   "cleared_reason": null,
+   "auditor_decision": null,
+   "proof_steps": []
+  },
+  {
+   "person_id": "U2",
+   "case_id": "C-001",
+   "user_id": "U2",
+   "suspicion": {
+    "prior_odds": 0.05,
+    "likelihood_ratios": [
+     {
+      "name": "fast_payment",
+      "ratio": 2.0,
+      "signal_id": "S-00001",
+      "evidence_id": null
+     },
+     {
+      "name": "document_links_counterparty_to_person",
+      "ratio": 30.0,
+      "signal_id": null,
+      "evidence_id": "E-00002"
+     }
+    ],
+    "posterior_probability": 0.75
+   },
+   "proof_level": 4,
+   "proof_evidence_ids": [
+    "E-00002",
+    "E-00004"
+   ],
+   "status": "candidate",
+   "cleared_reason": null,
+   "auditor_decision": null,
+   "proof_steps": [
+    {
+     "level": 2,
+     "statement": "A document points at the person: a document ties the counterparty to Example Person Two.",
+     "evidence_ids": [
+      "E-00002"
+     ],
+     "signal_ids": []
+    },
+    {
+     "level": 3,
+     "statement": "The innocent explanation is refuted: no interest was disclosed although the counterparty is tied to the person.",
+     "evidence_ids": [
+      "E-00004"
+     ],
+     "signal_ids": []
+    },
+    {
+     "level": 4,
+     "statement": "Two independent sources agree: the tie between counterparty and person and the register.",
+     "evidence_ids": [
+      "E-00002",
+      "E-00004"
+     ],
+     "signal_ids": []
+    }
+   ]
+  }
+ ],
+ "relations": [],
+ "request_ledger": [
+  {
+   "ts": "2026-01-01T10:00:00+0100",
+   "case": "t",
+   "event": "sent",
+   "transaction_id": "TX-2026-0000001",
+   "reason": "r",
+   "expected": null
+  },
+  {
+   "ts": "2026-01-01T10:00:00+0100",
+   "case": "t",
+   "event": "received",
+   "transaction_id": "TX-2026-0000001",
+   "empty": false
+  }
+ ],
+ "request_cap": 5,
+ "next_requests": [],
+ "events": [
+  {
+   "seq": 0,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "signal_found",
+   "person_id": "U1",
+   "case_id": "C-001",
+   "refs": [
+    "S-00001",
+    "E-00001"
+   ],
+   "summary": "1 signal(s) on Vendor Nine name Example Person One (on the ledger lines; may only be doing their job).",
+   "data": {}
+  },
+  {
+   "seq": 1,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "probability_changed",
+   "person_id": "U1",
+   "case_id": "C-001",
+   "refs": [
+    "S-00001"
+   ],
+   "summary": "fast_payment (x2): 4.8% to 9.1%.",
+   "data": {
+    "likelihood_ratio": "fast_payment",
+    "from": 0.047619,
+    "to": 0.090909
+   }
+  },
+  {
+   "seq": 2,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "request_made",
+   "person_id": null,
+   "case_id": "C-001",
+   "refs": [
+    "TX-2026-0000001"
+   ],
+   "summary": "Requested TX-2026-0000001: r",
+   "data": {
+    "cost": 1
+   }
+  },
+  {
+   "seq": 3,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "document_read",
+   "person_id": null,
+   "case_id": "C-001",
+   "refs": [
+    "TX-2026-0000001",
+    "E-00002",
+    "E-00003",
+    "E-00004"
+   ],
+   "summary": "2 document(s) behind TX-2026-0000001 read by code: 3 fact(s), 3 of them carry a conclusion; 0 document(s) unreadable by code.",
+   "data": {}
+  },
+  {
+   "seq": 4,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "probability_changed",
+   "person_id": "U1",
+   "case_id": "C-001",
+   "refs": [],
+   "summary": "documents_do_not_name_person (x0.3): 9.1% to 2.9%.",
+   "data": {
+    "likelihood_ratio": "documents_do_not_name_person",
+    "from": 0.090909,
+    "to": 0.029126
+   }
+  },
+  {
+   "seq": 5,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "document_read",
+   "person_id": "U2",
+   "case_id": "C-001",
+   "refs": [
+    "TX-2026-0000001"
+   ],
+   "summary": "The documents behind TX-2026-0000001 name Example Person Two, who is not on the ledger lines of this case.",
+   "data": {}
+  },
+  {
+   "seq": 6,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "probability_changed",
+   "person_id": "U2",
+   "case_id": "C-001",
+   "refs": [
+    "S-00001"
+   ],
+   "summary": "fast_payment (x2): 4.8% to 9.1%.",
+   "data": {
+    "likelihood_ratio": "fast_payment",
+    "from": 0.047619,
+    "to": 0.090909
+   }
+  },
+  {
+   "seq": 7,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "probability_changed",
+   "person_id": "U2",
+   "case_id": "C-001",
+   "refs": [
+    "E-00002"
+   ],
+   "summary": "document_links_counterparty_to_person (x30): 9.1% to 75.0%.",
+   "data": {
+    "likelihood_ratio": "document_links_counterparty_to_person",
+    "from": 0.090909,
+    "to": 0.75
+   }
+  },
+  {
+   "seq": 8,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "U2",
+   "case_id": "C-001",
+   "refs": [
+    "E-00002"
+   ],
+   "summary": "Proof level 0 to 2: A document points at the person: a document ties the counterparty to Example Person Two.",
+   "data": {
+    "from": 0,
+    "to": 2
+   }
+  },
+  {
+   "seq": 9,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "U2",
+   "case_id": "C-001",
+   "refs": [
+    "E-00004"
+   ],
+   "summary": "Proof level 2 to 3: The innocent explanation is refuted: no interest was disclosed although the counterparty is tied to the person.",
+   "data": {
+    "from": 2,
+    "to": 3
+   }
+  },
+  {
+   "seq": 10,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "U2",
+   "case_id": "C-001",
+   "refs": [
+    "E-00002",
+    "E-00004"
+   ],
+   "summary": "Proof level 3 to 4: Two independent sources agree: the tie between counterparty and person and the register.",
+   "data": {
+    "from": 3,
+    "to": 4
+   }
+  }
+ ]
+}

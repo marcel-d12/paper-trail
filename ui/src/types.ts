@@ -226,7 +226,10 @@ export interface NextRequest {
   transaction_id: string;
   reason: string;
   expected: string;
-  /** The ranking score; where `probability` and `damage_weight` are given, it is their product. */
+  /**
+   * The ranking score. Where the run file gives the factors: (expected_persons + optimism_bonus) ×
+   * damage_weight, or probability × damage_weight in files written before `expected_persons` existed.
+   */
   expected_gain: number;
   cost: number;
   moves_person_ids: string[];
@@ -238,6 +241,18 @@ export interface NextRequest {
   damage_weight?: number;
   /** True when the case already has documents and is not yet proven. */
   follow_up?: boolean;
+  /** Persons one more request is expected to find in this case; the stop rule looks at this number. */
+  expected_persons?: number;
+  /** Added to `expected_persons` while the kind of case has no answer yet. */
+  optimism_bonus?: number;
+  /** True when `expected_persons` is below the engine's stop value. */
+  below_stop_line?: boolean;
+  /** The kind of case; answers to one case move the other open cases of its family. */
+  family?: string;
+  /** What answered requests have shown about the family so far. */
+  family_evidence?: string;
+  /** Answered requests this case already has. */
+  answers_held?: number;
 }
 
 export type EventType =

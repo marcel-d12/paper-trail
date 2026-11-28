@@ -55,17 +55,27 @@ export function suspicionCalc(link: ReplayLink): SuspicionCalc {
 }
 
 export interface GainCheck {
-  /** probability × damage_weight, recomputed. */
+  /** Which of the contract's two formulas the run file gives the factors for. */
+  formula: "expected_persons" | "probability";
+  /** (expected_persons + optimism_bonus) × damage_weight, or probability × damage_weight, recomputed. */
   product: number;
   /** Whether it equals the run file's expected_gain within rounding. */
   matches: boolean;
 }
 
-/** Null if the run file does not give both factors of the expected gain. */
+/** Null if the run file does not give the factors of the expected gain. */
 export function gainCheck(request: NextRequest): GainCheck | null {
-  if (request.probability === undefined || request.damage_weight === undefined) return null;
-  const product = request.probability * request.damage_weight;
-  return { product, matches: Math.abs(product - request.expected_gain) <= 0.005 };
+  const weight = request.damage_weight;
+  if (weight === undefined) return null;
+  if (request.expected_persons !== undefined) {
+    const product = (request.expected_persons + (request.optimism_bonus ?? 0)) * weight;
+    return { formula: "expected_persons", product, matches: Math.abs(product - request.expected_gain) <= 0.005 };
+  }
+  if (request.probability !== undefined) {
+    const product = request.probability * weight;
+    return { formula: "probability", product, matches: Math.abs(product - request.expected_gain) <= 0.005 };
+  }
+  return null;
 }
 
 /** Half a cent: amounts are compared the way the contract's own test compares them. */
