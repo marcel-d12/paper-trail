@@ -495,6 +495,9 @@ class Cockpit:
             if not self.refresh():
                 raise Refused(500, f"The run file could not be rebuilt: {self.refresh_info.get('error')}")
             while len(steps) < number:
+                if not self.switches["cortea"]:  # the auditor's brake: switching the interface off ends the budget
+                    stopped = "interface switched off"
+                    break
                 if self.client.remaining() <= 0:
                     stopped = "cap reached"
                     break

@@ -309,6 +309,21 @@ def test_budget_stops_at_the_cap(tmp_path, monkeypatch, serve):
     assert app.client.transport.sent_ids == [EIGHT[0]]
 
 
+def test_switching_the_interface_off_ends_a_running_budget(tmp_path, monkeypatch, serve):
+    app = layer_b_app(tmp_path, monkeypatch, config={**DOC_CONFIG, "layer_b": {"stop_below_expected_persons_per_unit": 0.0}})
+    base = switched_on(app, serve)
+    original = app.client.transport.fetch_documents
+
+    def fetch_then_brake(transaction_ids):
+        app.switches["cortea"] = False            # what a click on the switch does while the budget is running
+        return original(transaction_ids)
+
+    app.client.transport.fetch_documents = fetch_then_brake
+    status, report = call(base, BUDGET_PATH, {"units": 4}, token=app.session_token)
+    assert status == 200 and report["stopped_because"] == "interface switched off" and report["units_used"] == 1
+    assert app.client.transport.sent_ids == [EIGHT[0]]
+
+
 def test_budget_is_refused_without_token_switch_number_or_pin(tmp_path, monkeypatch, serve):
     app = layer_b_app(tmp_path, monkeypatch)
     base = serve(app)

@@ -199,3 +199,36 @@ def test_the_curve_counts_persons_and_cases_per_request_and_invents_no_baseline(
                            "leaderboard_count": 1, "counted_cases": ["t"]}]
     _, notes = build(signals, [proving_answer()], voided)
     assert [p["requests"] for p in notes["curve"]["points"]] == [0, 1]
+
+
+def test_cached_inputs_rebuild_the_run_file_offline_and_say_when_they_are_stale(tmp_path):
+    import json
+
+    import pytest
+
+    from engine import export as exporter
+
+    folder = tmp_path / "t"
+    folder.mkdir()
+    with pytest.raises(FileNotFoundError, match="once with the database"):
+        exporter.load_inputs(folder)
+    doc = signals_doc()
+    (folder / "signals.json").write_text(json.dumps(doc), encoding="utf-8")
+    exporter.save_inputs(folder, {"staff": staff(), "relations": [], "currency": "EUR", "warnings": [],
+                                  "exoneration_quotes": {("delegations.csv", 3): "Person A (U0),Person Two (U2),2026-01-01,2026-01-31,close"}})
+    loaded = exporter.load_inputs(folder)
+    assert loaded["staff"] == staff() and loaded["warnings"] == [] and loaded["currency"] == "EUR"
+    assert loaded["exoneration_quotes"] == {("delegations.csv", 3): "Person A (U0),Person Two (U2),2026-01-01,2026-01-31,close"}
+
+    out = exporter.export(folder, ledger_path=tmp_path / "ledger.jsonl", cache_dir=tmp_path / "cache", offline=True,
+                          out_dir=tmp_path / "out", config=DOC_CONFIG)
+    assert out["notes"]["offline"] is True and {"stop", "families", "curve"} <= set(out["notes"])
+    written = json.loads((tmp_path / "out" / "run.json").read_text())
+    assert validate(written) == [] and not (folder / "run.json").exists()                 # written where it was told to
+    cleared = next(s for s in written["signals"] if s["exoneration_test"]["result"] == "innocent_explanation_holds")
+    assert cleared["exoneration_test"]["sources"][0]["quote"].startswith("Person A (U0)")  # the cached register line is cited
+    assert not list((tmp_path / "out").glob("*.tmp"))
+
+    doc["signals"] = doc["signals"][:2]                                                    # the rules ran again
+    (folder / "signals.json").write_text(json.dumps(doc), encoding="utf-8")
+    assert any("older signals file" in w for w in exporter.load_inputs(folder)["warnings"])

@@ -77,7 +77,8 @@ rebuilt files to `data/<dataset>/mock/` and never touches the real run file.
 
 Budget mode is the second degree of autonomy: the auditor types a number of units (at most the configured
 maximum) and confirms; the cockpit then sends the top entry, reads the answer, re-ranks and repeats until the
-budget is used, the stop line is reached, the cap is hit or something fails, and reports every step. It has the
+budget is used, the stop line is reached, the cap is hit or something fails, and reports every step. Switching the
+interface off while it runs ends it after the current request. It has the
 same fence as a single send (session token, interface switch, PIN in live mode), it is refused in read-only mode,
 and it requests documents only: no accusation is ever sent by the cockpit.
 
