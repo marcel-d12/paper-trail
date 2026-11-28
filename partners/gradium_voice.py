@@ -59,6 +59,7 @@ MAX_QUESTION_BYTES = 4 * 1024 * 1024   # a question, not a recording (about 85 s
 CHUNK = 3840                           # bytes per audio message: 80 ms of 24 kHz 16-bit mono
 CONTENT_TYPES = {"wav": "audio/wav", "pcm": "audio/pcm", "opus": "audio/ogg"}
 SUFFIXES = {"wav": ".wav", "pcm": ".pcm", "opus": ".ogg"}
+MAGIC = {"wav": b"RIFF", "opus": b"OggS"}   # how a file of that format begins (raw PCM has no header)
 LANGUAGES = ("en", "fr", "es", "pt", "de", "any")
 
 
@@ -156,6 +157,8 @@ class RealtimeTransport:
                     message = json.loads(socket.recv())
                 except EOFError:
                     return False
+                except ValueError:  # not JSON: nothing this protocol knows
+                    continue
                 if not isinstance(message, dict):
                     continue
                 received.append(message)
@@ -312,6 +315,8 @@ class GradiumVoice:
         audio = b"".join(chunks)
         if not audio:
             return not_available(PARTNER, "Gradium sent no audio")
+        if not audio.startswith(MAGIC.get(output_format, b"")):  # e.g. an error page with status 200: never cache that as audio
+            return not_available(PARTNER, f"Gradium's answer is not {output_format} audio")
         self.cache.put_bytes(key, SUFFIXES[output_format], audio)
         self.cache.put(key, {"kind": "tts", "setup": setup, "text": text, "bytes": len(audio), "at": timestamp()})
         return {**answer, "audio": audio, "cached": False}

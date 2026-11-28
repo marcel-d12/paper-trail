@@ -155,10 +155,17 @@ def test_failures_degrade_and_are_not_cached(tmp_path, key, answer, expected):
 
 
 def test_speech_failures_degrade_and_are_not_cached(tmp_path, key):
-    voice, _ = over_http(tmp_path, reply(500, b"error from server 1008: Session is too long, please upgrade your plan."))
+    voice, _ = over_http(tmp_path, reply(500, b"error from server 1008: Session is too long, please upgrade your plan."),
+                         reply(200, b"<html>gateway error</html>"))
     answer = voice.speak("Hello.", approved_by_marcel=True)
     assert answer["status"] == "not_available" and "Session is too long" in answer["reason"]
+    assert voice.speak("Hello.", approved_by_marcel=True)["reason"] == "Gradium's answer is not wav audio"
     assert not (tmp_path / "gradium").exists()
+
+
+def test_realtime_ignores_frames_that_are_not_json(tmp_path, key):
+    socket = FakeSocket({"type": "ready"}, "not json", "[1, 2]", {"type": "text", "text": "Hello"}, {"type": "end_of_stream"})
+    assert realtime(tmp_path, socket).transcribe(QUESTION, approved_by_marcel=True)["text"] == "Hello"
 
 
 def test_disabled_without_key_or_when_switched_off(tmp_path, monkeypatch):
