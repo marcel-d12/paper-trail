@@ -263,7 +263,7 @@ function render() {
   $("badge-note").textContent = live ? "Confirmed sends are real, counted requests."
     : readonly ? "The real request ledger and the real documents. This server cannot send anything."
     : "Nothing leaves this machine. Sends go to a mock with its own ledger.";
-  $("prelim").innerHTML = s.preliminary ? '<span class="warn">All likelihood ratios are preliminary and uncalibrated.</span>' : "";
+  $("prelim").innerHTML = s.preliminary ? '<span class="warn">Likelihood ratios are counted on one practice company where a count exists and are first guesses elsewhere.</span>' : "";
 
   // 1 interfaces
   const c = s.interfaces.cortea, l = s.interfaces.llm, ch = s.interfaces.clickhouse;
