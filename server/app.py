@@ -50,6 +50,7 @@ from engine import priority
 from engine.config import load_config, request_cap
 from engine.env import env
 from sampling.client import HOST_FILE, PLACEHOLDER_SUFFIX, LiveTransport, MockTransport, SampleClient
+from server import sources
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PAGE = Path(__file__).resolve().parent / "cockpit.html"
@@ -552,15 +553,35 @@ def make_handler(app: Cockpit):
         def log_message(self, fmt: str, *args: Any) -> None:  # keep the terminal for the PIN and real events
             return
 
-        def _send(self, status: int, body: Any, content_type: str = "application/json") -> None:
+        def _send(self, status: int, body: Any, content_type: str = "application/json", headers: dict[str, str] | None = None) -> None:
             raw = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
-            self.send_header("Content-Type", content_type + "; charset=utf-8")
+            textual = content_type.startswith("text/") or content_type in ("application/json", "image/svg+xml")
+            self.send_header("Content-Type", content_type + ("; charset=utf-8" if textual else ""))
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(raw)
+
+        def _source(self, path: str) -> None:
+            """The original behind a citation, the cited passage marked (read-only; see ``server.sources``)."""
+            params = sources.parse(self.path.split("?", 1)[1] if "?" in self.path else "")
+            where = {"dataset_dir": app.dataset_dir, "cache_dir": app.client.cache_dir}
+            try:
+                if path == "/source":
+                    return self._send(200, sources.page(params, run=app.run_file(), **where).encode("utf-8"), "text/html")
+                if path == "/source/raw":
+                    return self._send(200, sources.raw_document(params, **where).encode("utf-8"), "text/html",
+                                      {"Content-Security-Policy": sources.RAW_CSP})
+                raw, media = sources.media_file(params, **where)
+                return self._send(200, raw, media)
+            except sources.NotFound as error:
+                return self._send(404, {"error": str(error)})
+            except (OSError, ValueError) as error:   # an unreadable file is reported, never guessed at
+                return self._send(404, {"error": f"The source could not be shown: {type(error).__name__}"})
 
         def _local(self) -> bool:
             """Refuse requests addressed to any name but this machine (DNS rebinding)."""
@@ -579,6 +600,8 @@ def make_handler(app: Cockpit):
             if path in ("/run.json", "/ui/run.json"):  # the UI asks for the run file next to its own page
                 run = app.run_file()
                 return self._send(200, run) if run else self._send(404, {"error": "No run file yet."})
+            if path in ("/source", "/source/raw", "/source/file"):
+                return self._source(path)
             if path == "/ui":
                 self.send_response(302)
                 self.send_header("Location", "/ui/")
