@@ -51,9 +51,32 @@ export function StatusGlyph({ status, size = 14 }: { status: LinkStatus; size?: 
   );
 }
 
+/**
+ * The mark: a trail of three steps that ends at a document. Drawn in the current text colour, the
+ * steps in the accent of the band it sits on.
+ */
+export function BrandMark({ size = 30 }: { size?: number }) {
+  return (
+    <svg className="brandmark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+      <circle className="trail" cx="3.4" cy="28.4" r="2.1" />
+      <circle className="trail" cx="8" cy="24.3" r="2.1" />
+      <circle className="trail" cx="12.6" cy="20.2" r="2.1" />
+      <path
+        d="M17.5 4h6.6L29 8.9v13.6a1.5 1.5 0 0 1-1.5 1.5h-10a1.5 1.5 0 0 1-1.5-1.5v-17A1.5 1.5 0 0 1 17.5 4z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path d="M24 4.3V9h4.7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+      <path d="M19.6 14h5.6M19.6 18.2h3.6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function StatusBadge({ status, title }: { status: LinkStatus; title?: string }) {
   return (
-    <span className="badge" title={title ?? STATUS_HINT[status]}>
+    <span className={`badge status-${status}`} title={title ?? STATUS_HINT[status]}>
       <StatusGlyph status={status} />
       {STATUS_LABEL[status]}
     </span>
@@ -61,7 +84,7 @@ export function StatusBadge({ status, title }: { status: LinkStatus; title?: str
 }
 
 /** Proof level as a number and four pips; the pips are ink, not hue. */
-export function ProofPips({ level, compact = false }: { level: number; compact?: boolean }) {
+export function ProofPips({ level, compact = false, words = false }: { level: number; compact?: boolean; words?: boolean }) {
   return (
     <span className="proof" title={`Proof level ${level} of 4: ${proofLabel(level)}`}>
       <span className="num">{compact ? `${level}/4` : `Proof ${level}/4`}</span>
@@ -70,6 +93,7 @@ export function ProofPips({ level, compact = false }: { level: number; compact?:
           <span key={i} className={i <= level ? "pip on" : "pip"} />
         ))}
       </span>
+      {words && <span className="words">{proofLabel(level)}</span>}
     </span>
   );
 }

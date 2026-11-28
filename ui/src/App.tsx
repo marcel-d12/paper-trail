@@ -14,6 +14,7 @@ import { ReplayBar } from "./components/ReplayBar";
 import { ReportView } from "./components/ReportView";
 import { RequestLedger } from "./components/RequestLedger";
 import { SourcePanel } from "./components/SourcePanel";
+import { BrandMark } from "./components/bits";
 import { loadSessionDecisions, saveSessionDecisions, type SessionDecisions, type SessionVerdict } from "./lib/decisions";
 import { fmtTs, nowStamp, plural } from "./lib/format";
 import { fetchRun, parseRunText, runUrlFromQuery } from "./lib/load";
@@ -56,6 +57,21 @@ function initialTheme(): Theme {
   if (stored === "light" || stored === "dark") return stored;
   const prefersDark = typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches;
   return prefersDark ? "dark" : "light";
+}
+
+type Accent = "amber" | "green";
+
+function initialAccent(): Accent {
+  // `?accent=green` or `?accent=amber` wins; otherwise the look chosen last time.
+  const fromQuery = new URLSearchParams(window.location.search).get("accent");
+  if (fromQuery === "amber" || fromQuery === "green") return fromQuery;
+  return readStored("paper-trail:accent") === "green" ? "green" : "amber";
+}
+
+/** `?person=<person ID>&case=<case ID>` opens that case file directly, e.g. for a recording. */
+function initialSelection(): { personId: string | null; caseId: string | null } {
+  const query = new URLSearchParams(window.location.search);
+  return { personId: query.get("person"), caseId: query.get("case") };
 }
 
 function initialTab(): TabId {
@@ -123,8 +139,12 @@ export function App({ initialRun }: { initialRun?: Run }) {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [tab, setTab] = useState<TabId>(initialTab);
-  const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
-  const [focusCase, setFocusCase] = useState<{ caseId: string; nonce: number } | null>(null);
+  const [selectedPersonId, setSelectedPersonId] = useState<string | null>(() => initialSelection().personId);
+  const [focusCase, setFocusCase] = useState<{ caseId: string; nonce: number } | null>(() => {
+    const { personId, caseId } = initialSelection();
+    return personId !== null && caseId !== null ? { caseId, nonce: 0 } : null;
+  });
+  const [accent, setAccent] = useState<Accent>(initialAccent);
   const [panel, setPanel] = useState<PanelTarget[]>([]);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [auditor, setAuditor] = useState<string>(() => readStored("paper-trail:auditor") ?? "");
@@ -132,14 +152,16 @@ export function App({ initialRun }: { initialRun?: Run }) {
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const adoptRun = useCallback((next: Run, name: string) => {
+  const adoptRun = useCallback((next: Run, name: string, keepSelection = false) => {
     setRun(next);
     setFileName(name);
     setLoadErrors(null);
     setStep(next.events.length);
     setPlaying(false);
-    setSelectedPersonId(null);
-    setFocusCase(null);
+    if (!keepSelection) {
+      setSelectedPersonId(null);
+      setFocusCase(null);
+    }
     setPanel([]);
     setSession(loadSessionDecisions(next));
   }, []);
@@ -152,7 +174,7 @@ export function App({ initialRun }: { initialRun?: Run }) {
     void fetchRun(url).then((result) => {
       if (cancelled) return;
       setLoading(false);
-      if (result.ok) adoptRun(result.run, url.replace(/^\.\//, ""));
+      if (result.ok) adoptRun(result.run, url.replace(/^\.\//, ""), true);
       else setLoadErrors(result.errors);
     });
     return () => {
@@ -201,6 +223,11 @@ export function App({ initialRun }: { initialRun?: Run }) {
     document.documentElement.dataset.theme = theme;
     writeStored("paper-trail:theme", theme);
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.accent = accent;
+    writeStored("paper-trail:accent", accent);
+  }, [accent]);
 
   useEffect(() => {
     if (run) saveSessionDecisions(run, session);
@@ -297,7 +324,9 @@ export function App({ initialRun }: { initialRun?: Run }) {
   if (!view || !context || !run) {
     return (
       <div className="start">
-        <h1>Paper Trail</h1>
+        <h1 className="start-brand">
+          <BrandMark size={34} /> Paper Trail
+        </h1>
         <p>AI supports. Auditors decide.</p>
         {loading ? (
           <p>Loading the run file …</p>
@@ -343,6 +372,7 @@ export function App({ initialRun }: { initialRun?: Run }) {
         <header className="topbar">
           <div className="topbar-inner">
             <div className="brand">
+              <BrandMark />
               <h1>Paper Trail</h1>
               <span className="motto">AI supports. Auditors decide.</span>
             </div>
@@ -370,6 +400,15 @@ export function App({ initialRun }: { initialRun?: Run }) {
                 />
               </label>
               {fileControls}
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setAccent(accent === "green" ? "amber" : "green")}
+                aria-label={`Switch to the ${accent === "green" ? "amber" : "green"} accent`}
+                title="Two looks: amber or green accent"
+              >
+                {accent === "green" ? "Amber accent" : "Green accent"}
+              </button>
               <button
                 type="button"
                 className="btn"

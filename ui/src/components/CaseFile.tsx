@@ -18,7 +18,9 @@ import {
   fmtTs,
   humanize,
   label,
+  proofLabel,
 } from "../lib/format";
+import { suspicionCalc } from "../lib/calc";
 import { personOfUser } from "../lib/model";
 import type { ReplayLink } from "../lib/replay";
 import { evidenceOfCase, firstStep, linksOfPerson, personsWithLinks, personsWithoutLinks, signalsOfCase } from "../lib/view";
@@ -33,6 +35,7 @@ import {
   SourceCite,
   SourceList,
   StatusBadge,
+  StatusGlyph,
   StepLink,
   Suspicion,
 } from "./bits";
@@ -220,46 +223,278 @@ function EvidenceItem({ evidence, link }: { evidence: Evidence; link: ReplayLink
   );
 }
 
-function ProofLadder({ link }: { link: ReplayLink }) {
+/** How many source quotes a proof step shows before the rest is folded into ID chips. */
+const STEP_QUOTES = 3;
+
+/**
+ * From the conclusion to the source: one node per proof step with the quotes it rests on. A cleared
+ * link shows its clearing first and just as prominently; levels not reached are drawn open.
+ */
+function ProofChain({ link }: { link: ReplayLink }) {
   const { view } = useApp();
   const min = view.run.thresholds.accuse_min_proof_level;
+  const steps = [...link.proof_steps].sort((x, y) => x.level - y.level);
+  const cleared = link.status === "cleared";
+  // What a clearing rests on: the refs the engine names, else the exoneration tests of the case that hold.
+  const clearingSignals = (
+    link.cleared_refs.length > 0
+      ? link.cleared_refs.map((id) => view.index.signals.get(id) ?? null).filter((x): x is Signal => x !== null)
+      : signalsOfCase(view, link.case_id).filter((signal) => signal.exoneration_test.result === "innocent_explanation_holds")
+  ).slice(0, 2);
+  const clearingEvidence = link.cleared_refs
+    .map((id) => view.index.evidence.get(id) ?? null)
+    .filter((x): x is Evidence => x !== null)
+    .slice(0, STEP_QUOTES);
+  const nextLevel = PROOF_LEVELS.find((p) => p.level === link.proof_level + 1);
   return (
     <div>
-      <ol className="ladder" aria-label={`Proof level ${link.proof_level} of 4`}>
-        {[...PROOF_LEVELS].reverse().map(({ level, long }) => {
-          const steps = link.proof_steps.filter((s) => s.level === level);
-          return (
-            <li
-              key={level}
-              className={`${level <= link.proof_level ? "reached" : ""}${level === link.proof_level ? " current" : ""}${level === min - 1 ? " threshold" : ""}`}
-            >
-              <span aria-hidden="true">{level === link.proof_level ? "▶" : level < link.proof_level ? "✓" : ""}</span>
-              <span className="num">{level}</span>
-              <span>
-                {long}
-                {level === min && <span className="muted"> (accusation threshold: this level or higher)</span>}
-                {level === link.proof_level && <span className="sr-only"> (current level)</span>}
-                {steps.map((step, i) => (
-                  <span key={i} className="proof-step">
-                    <span className="muted">Reached because: </span>
-                    {step.statement} <RefChips ids={[...step.evidence_ids, ...step.signal_ids]} />
-                  </span>
+      <ol className="proofchain" aria-label={cleared ? "Why this person is cleared" : `Proof level ${link.proof_level} of 4, step by step`}>
+        {cleared && (
+          <li>
+            <span className="lvl cleared" aria-hidden="true">
+              ✓
+            </span>
+            <div className="lvl-name">Cleared</div>
+            <div className="lvl-statement">{link.cleared_reason ?? "No reason is stated in the run file."}</div>
+            {link.cleared_refs.length > 0 && (
+              <div className="kv-inline" style={{ marginTop: 4 }}>
+                <span>
+                  Based on <RefChips ids={link.cleared_refs} />
+                </span>
+              </div>
+            )}
+            {clearingEvidence.length > 0 && (
+              <div className="cites">
+                {clearingEvidence.map((item) => (
+                  <SourceCite key={item.evidence_id} source={item.source} />
                 ))}
+              </div>
+            )}
+            {clearingSignals.map((signal) => (
+              <div key={signal.signal_id} style={{ marginTop: 8 }}>
+                <div className="small muted">
+                  Exoneration test of <span className="mono">{signal.signal_id}</span>: {humanize(signal.exoneration_test.name)}
+                </div>
+                <SourceList sources={signal.exoneration_test.sources} />
+              </div>
+            ))}
+          </li>
+        )}
+        {steps.map((step, i) => {
+          const items = step.evidence_ids.map((id) => view.index.evidence.get(id) ?? null).filter((x): x is Evidence => x !== null);
+          const quoted = items.slice(0, STEP_QUOTES);
+          const rest = [...items.slice(STEP_QUOTES).map((item) => item.evidence_id), ...step.signal_ids];
+          return (
+            <li key={i}>
+              <span className="lvl" aria-hidden="true">
+                {step.level}
               </span>
+              <div className="lvl-name">
+                Level {step.level} · {proofLabel(step.level)}
+                {step.level === min && " · accusation threshold"}
+              </div>
+              <div className="lvl-statement">
+                <span className="muted">Reached because: </span>
+                {step.statement}
+              </div>
+              {quoted.length > 0 && (
+                <div className="cites">
+                  {quoted.map((item) => (
+                    <SourceCite key={item.evidence_id} source={item.source} />
+                  ))}
+                </div>
+              )}
+              {rest.length > 0 && (
+                <div className="kv-inline" style={{ marginTop: 6 }}>
+                  <span>
+                    {items.length > STEP_QUOTES ? "Further sources: " : "Based on "}
+                    <RefChips ids={rest} />
+                  </span>
+                </div>
+              )}
             </li>
           );
         })}
+        {!cleared && steps.length === 0 && (
+          <li>
+            <span className="lvl" aria-hidden="true">
+              {link.proof_level}
+            </span>
+            <div className="lvl-name">
+              Level {link.proof_level} · {proofLabel(link.proof_level)}
+            </div>
+            <div className="lvl-open">
+              {link.proof_level === 0
+                ? "A rule flagged entries this person appears on. That alone proves nothing: the person may only be doing their job."
+                : "The run file states this level without its steps."}
+            </div>
+            {link.proof_evidence_ids.length > 0 && (
+              <div className="kv-inline" style={{ marginTop: 6 }}>
+                <span>
+                  Evidence cited for this level: <RefChips ids={link.proof_evidence_ids} />
+                </span>
+              </div>
+            )}
+          </li>
+        )}
+        {!cleared && nextLevel && (
+          <li>
+            <span className="lvl open" aria-hidden="true">
+              {nextLevel.level}
+            </span>
+            <div className="lvl-name">
+              Level {nextLevel.level} · not reached{nextLevel.level <= min ? " · needed before an accusation" : ""}
+            </div>
+            <div className="lvl-open">{nextLevel.long}</div>
+          </li>
+        )}
       </ol>
       {link.proof_note !== null && (
-        <p className="small" style={{ marginTop: 6 }}>
+        <p className="small" style={{ marginTop: 10 }}>
           <span className="muted">Engine's remark on this level: </span>
           {link.proof_note}
         </p>
       )}
-      <div className="kv-inline" style={{ marginTop: 8 }}>
-        <span>
-          Evidence cited for this level: <RefChips ids={link.proof_evidence_ids} />
+    </div>
+  );
+}
+
+/** The named factors of the suspicion in one line; the table below it shows every step. */
+function FactorLine({ link }: { link: ReplayLink }) {
+  const calc = suspicionCalc(link);
+  return (
+    <div className="factor-line" aria-label="Suspicion as named factors">
+      <span className="factor">
+        prior odds <span className="f-val">{fmtNum(calc.prior_odds, 6)}</span>
+      </span>
+      {calc.rows.map((row, i) => (
+        <span key={i} className="factor-pair">
+          <span className="factor-op" aria-hidden="true">
+            ×
+          </span>
+          <span className="factor">
+            {humanize(row.ratio.name)} <span className="f-val">{row.ratio.ratio === null ? "?" : fmtNum(row.ratio.ratio, 6)}</span>
+          </span>
         </span>
+      ))}
+      <span className="factor-pair">
+        <span className="factor-op" aria-hidden="true">
+          →
+        </span>
+        <span className="factor result">
+          suspicion <span className="f-val">{fmtPct(calc.engine_probability)}</span>
+        </span>
+      </span>
+    </div>
+  );
+}
+
+/** What an accusation would cite, assembled from the run file. Read only: nothing is sent from here. */
+function AccusationDraft({ link }: { link: ReplayLink }) {
+  const { view } = useApp();
+  const person = view.index.persons.get(link.person_id) ?? null;
+  const entries = [
+    ...new Set(
+      signalsOfCase(view, link.case_id)
+        .flatMap((signal) => signal.sources.map((source) => source.transaction_id))
+        .filter((id): id is string => id !== null),
+    ),
+  ];
+  const documents = [
+    ...new Set(
+      link.proof_evidence_ids
+        .map((id) => view.index.evidence.get(id) ?? null)
+        .filter((x): x is Evidence => x !== null && x.source.source_type === "requested_document")
+        .map((item) => item.source.id),
+    ),
+  ];
+  const shownEntries = entries.slice(0, 8);
+  return (
+    <div className="draft" role="group" aria-label="Draft of the accusation, read only">
+      <div className="draft-head">
+        <span className="tag strong">Draft · read only</span>
+        <strong>What an accusation would cite</strong>
+      </div>
+      <dl className="facts">
+        <dt>Person</dt>
+        <dd>
+          {person ? `${person.name}, employee number ${person.employee_number}` : `${link.person_id} (no staff record in the run file)`}
+        </dd>
+        <dt>Ledger entries</dt>
+        <dd>
+          {entries.length === 0 ? (
+            <span className="muted">none cited in the run file</span>
+          ) : (
+            <>
+              <RefChips ids={shownEntries} />
+              {entries.length > shownEntries.length && <span className="small muted"> and {entries.length - shownEntries.length} more</span>}
+            </>
+          )}
+        </dd>
+        <dt>Documents</dt>
+        <dd>
+          {documents.length === 0 ? (
+            <span className="muted">no requested document among the cited evidence</span>
+          ) : (
+            <span className="chips">
+              {documents.map((id) => (
+                <span key={id} className="chip static">
+                  {id}
+                </span>
+              ))}
+            </span>
+          )}
+        </dd>
+        <dt>Reasoning</dt>
+        <dd>
+          the {link.proof_steps.length === 0 ? "evidence chain" : `${link.proof_steps.length} proof steps`} above, each with its verbatim
+          quote
+        </dd>
+      </dl>
+      <p className="small muted" style={{ marginTop: 8 }}>
+        Assembled from this run file. Nothing is sent from this screen: sending an accusation is the auditor's own step.
+      </p>
+    </div>
+  );
+}
+
+/** The conclusion in one line, with the status glyph: proven, cleared, or suspicion only. */
+function Verdict({ link }: { link: ReplayLink }) {
+  const { view } = useApp();
+  const p = link.posterior_probability;
+  const min = view.run.thresholds;
+  let title: string;
+  let text: string;
+  switch (link.status) {
+    case "ready_to_accuse":
+      title = `Proven to level ${link.proof_level} of 4: ${proofLabel(link.proof_level)}`;
+      text = `Suspicion ${fmtPct(p)} and proof level ${link.proof_level} meet both thresholds (${fmtPct(min.accuse_min_probability)}, level ${min.accuse_min_proof_level}). Whether to accuse is the auditor's decision.`;
+      break;
+    case "accused":
+      title = `An accusation is recorded: proof level ${link.proof_level} of 4`;
+      text = `Suspicion ${fmtPct(p)}. The steps below show what the accusation rests on.`;
+      break;
+    case "cleared":
+      title = "Checked and cleared";
+      text = "The innocent explanation holds. The clearing and its source are the first step below.";
+      break;
+    case "candidate":
+      title =
+        link.proof_level === 0
+          ? "Suspicion only: no document points at this person"
+          : `Not proven: proof level ${link.proof_level} of 4, ${proofLabel(link.proof_level)}`;
+      text = `Suspicion ${fmtPct(p)}. An accusation needs at least ${fmtPct(min.accuse_min_probability)} and proof level ${min.accuse_min_proof_level}; a name on a ledger line is not enough.`;
+      break;
+  }
+  return (
+    <div className={`verdict ${link.status}`}>
+      <span className="v-glyph">
+        <StatusGlyph status={link.status} size={26} />
+      </span>
+      <div>
+        <div className="v-kicker">Conclusion</div>
+        <div className="v-title">{title}</div>
+        <p className="v-text">{text}</p>
       </div>
     </div>
   );
@@ -284,14 +519,7 @@ function proposalText(link: ReplayLink, minP: number, minLevel: number): ReactNo
     case "cleared":
       return (
         <>
-          <strong>The engine cleared this person:</strong> {link.cleared_reason ?? "no reason in the run file"}
-          {link.cleared_refs.length > 0 && (
-            <>
-              {" "}
-              <span className="small muted">Based on </span>
-              <RefChips ids={link.cleared_refs} />
-            </>
-          )}
+          <strong>The engine cleared this person.</strong> The reason and its source are the first step of the chain above.
         </>
       );
     case "candidate": {
@@ -336,7 +564,7 @@ function LinkSection({ link }: { link: ReplayLink }) {
         <span className="badge">
           Suspicion <Suspicion p={link.posterior_probability} />
         </span>
-        <ProofPips level={link.proof_level} />
+        <ProofPips level={link.proof_level} words />
       </div>
 
       {!link.in_event_log && (
@@ -349,8 +577,10 @@ function LinkSection({ link }: { link: ReplayLink }) {
         </div>
       )}
 
+      <Verdict link={link} />
+
       {c && (
-        <p style={{ marginBottom: 12, maxWidth: "95ch" }}>
+        <p style={{ marginBottom: 16, maxWidth: "95ch" }}>
           {c.summary}{" "}
           <span className="small muted">
             (Engine summary under user ID <span className="mono">{link.user_id ?? "unknown"}</span>; it carries no citation of
@@ -359,7 +589,24 @@ function LinkSection({ link }: { link: ReplayLink }) {
         </p>
       )}
 
-      <div className="decision-box">
+      <div className="grid chain-grid">
+        <div>
+          <h4 className="sub-title">{link.status === "cleared" ? "From the clearing to its source" : "From the conclusion to the source"}</h4>
+          <ProofChain link={link} />
+          {link.status === "ready_to_accuse" && (
+            <div style={{ marginTop: 18 }}>
+              <AccusationDraft link={link} />
+            </div>
+          )}
+        </div>
+        <div>
+          <h4 className="sub-title">Suspicion: open calculation</h4>
+          <FactorLine link={link} />
+          <SuspicionCalculation link={link} />
+        </div>
+      </div>
+
+      <div className="decision-box" style={{ marginTop: 20 }}>
         <div className="who">Auditor's decision</div>
         <p style={{ marginTop: 4 }}>{proposalText(link, run.thresholds.accuse_min_probability, run.thresholds.accuse_min_proof_level)}</p>
         <DecisionControls
@@ -381,41 +628,14 @@ function LinkSection({ link }: { link: ReplayLink }) {
         )}
       </div>
 
-      <div className="grid halves" style={{ marginTop: 16 }}>
+      <div className="grid two" style={{ marginTop: 22 }}>
         <div>
-          <h4 className="sub-title">
-            Evidence chain · {signals.length} signal{signals.length === 1 ? "" : "s"}, {evidence.length} evidence item
-            {evidence.length === 1 ? "" : "s"}
-          </h4>
-          {chain.length === 0 ? (
-            <p className="small muted">Nothing is recorded for this case at this step of the replay.</p>
-          ) : (
-            <ol className="chain">
-              {chain.map((item) =>
-                item.kind === "signal" ? (
-                  <SignalItem key={item.signal.signal_id} signal={item.signal} linkUserId={link.user_id} />
-                ) : (
-                  <EvidenceItem key={item.evidence.evidence_id} evidence={item.evidence} link={link} />
-                ),
-              )}
-            </ol>
-          )}
+          <h4 className="sub-title">Amount of the case</h4>
+          {c ? <AmountFormula c={c} /> : <p className="small muted">The case is not in the run file.</p>}
         </div>
         <div>
-          <div className="block">
-            <h4 className="sub-title">Suspicion: open calculation</h4>
-            <SuspicionCalculation link={link} />
-          </div>
-          <div className="block">
-            <h4 className="sub-title">Proof level {link.proof_level} of 4</h4>
-            <ProofLadder link={link} />
-          </div>
-          <div className="block">
-            <h4 className="sub-title">Amount of the case</h4>
-            {c ? <AmountFormula c={c} /> : <p className="small muted">The case is not in the run file.</p>}
-          </div>
           {c && c.standard_refs.length > 0 && (
-            <div className="block">
+            <>
               <h4 className="sub-title">Standards</h4>
               <ul style={{ margin: 0, paddingLeft: 18 }}>
                 {c.standard_refs.map((ref, i) => (
@@ -432,9 +652,29 @@ function LinkSection({ link }: { link: ReplayLink }) {
                   </li>
                 ))}
               </ul>
-            </div>
+            </>
           )}
         </div>
+      </div>
+
+      <div className="block" style={{ marginTop: 20 }}>
+        <h4 className="sub-title">
+          Everything recorded for this case · {signals.length} signal{signals.length === 1 ? "" : "s"}, {evidence.length} evidence item
+          {evidence.length === 1 ? "" : "s"}
+        </h4>
+        {chain.length === 0 ? (
+          <p className="small muted">Nothing is recorded for this case at this step of the replay.</p>
+        ) : (
+          <ol className="chain">
+            {chain.map((item) =>
+              item.kind === "signal" ? (
+                <SignalItem key={item.signal.signal_id} signal={item.signal} linkUserId={link.user_id} />
+              ) : (
+                <EvidenceItem key={item.evidence.evidence_id} evidence={item.evidence} link={link} />
+              ),
+            )}
+          </ol>
+        )}
       </div>
 
       {timeline.length > 0 && (
@@ -533,12 +773,13 @@ function PersonHeader({ person, personId }: { person: Person | null; personId: s
       {moving.length > 0 && (
         <p className="small" style={{ marginTop: 10 }}>
           <span className="muted">Proposed requests that would move this person: </span>
-          {moving.map((n, i) => (
+          {moving.slice(0, 3).map((n, i) => (
             <span key={n.index}>
               {i > 0 && ", "}
               <span className="mono">{n.request.transaction_id}</span> (expected gain {fmtNum(n.request.expected_gain)})
             </span>
           ))}
+          {moving.length > 3 && <span className="muted"> and {moving.length - 3} more</span>}
           {" · "}
           <button type="button" className="linkish" onClick={() => goToTab("next")}>
             next request and why

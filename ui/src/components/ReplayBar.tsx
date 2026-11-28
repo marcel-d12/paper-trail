@@ -49,7 +49,7 @@ export function ReplayBar({
         </button>
         <label className="small muted" style={{ marginLeft: 6 }}>
           <span className="sr-only">Replay speed</span>
-          <select value={speed} onChange={(e) => onSpeedChange(Number(e.target.value))} aria-label="Replay speed" style={{ padding: "4px 4px", border: "1px solid var(--line-strong)", borderRadius: 6, background: "var(--surface)" }}>
+          <select className="replay-speed" value={speed} onChange={(e) => onSpeedChange(Number(e.target.value))} aria-label="Replay speed">
             <option value={0.5}>0.5×</option>
             <option value={1}>1×</option>
             <option value={2}>2×</option>

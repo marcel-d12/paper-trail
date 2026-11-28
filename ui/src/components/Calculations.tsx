@@ -22,8 +22,10 @@ export function SuspicionCalculation({ link }: { link: ReplayLink }) {
       <div className="formula" aria-label="Product of the odds">
         {calc.expression}
       </div>
-      <div className="table-wrap" style={{ marginTop: 8 }}>
-        <table className="data">
+      <details className="more calc-details" style={{ marginTop: 8 }}>
+        <summary>Factor by factor: ratio, odds, probability and the step in the engine log</summary>
+        <div className="table-wrap">
+        <table className="data tight">
           <thead>
             <tr>
               <th>Factor</th>
@@ -72,7 +74,8 @@ export function SuspicionCalculation({ link }: { link: ReplayLink }) {
             </tr>
           </tbody>
         </table>
-      </div>
+        </div>
+      </details>
       <div style={{ display: "grid", gap: 3, marginTop: 8 }}>
         <Check ok={calc.matches}>
           {calc.matches === null

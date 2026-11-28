@@ -1,0 +1,7 @@
+Fonts bundled with the Paper Trail UI so that it works offline (no CDN):
+
+- Inter (variable), copyright The Inter Project Authors, SIL Open Font License 1.1
+- Space Grotesk (variable), copyright The Space Grotesk Project Authors, SIL Open Font License 1.1
+
+The files were copied unchanged from the npm packages @fontsource-variable/inter and
+@fontsource-variable/space-grotesk (latin and latin-ext subsets); the licence texts are in those packages.

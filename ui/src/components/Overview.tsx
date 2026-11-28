@@ -211,42 +211,82 @@ export function Overview() {
     (e) => linkedCases.has(e.case_id) && view.state.visible.has(e.evidence_id) && evidenceDecision(session, view.state, e.evidence_id) === null,
   ).length;
 
+  // The three numbers the page opens on. A person is proven when both thresholds are met (ready to
+  // accuse or accused); a case is cleared when every link in it is cleared.
+  const proven = new Set(view.links.filter((l) => l.status === "ready_to_accuse" || l.status === "accused").map((l) => l.person_id)).size;
+  const linksByCase = new Map<string, ReplayLink[]>();
+  for (const link of view.links) {
+    const list = linksByCase.get(link.case_id);
+    if (list) list.push(link);
+    else linksByCase.set(link.case_id, [link]);
+  }
+  const clearedCases = [...linksByCase.values()].filter((list) => list.every((l) => l.status === "cleared"));
+  const clearedWithoutReason = clearedCases.filter((list) => list.some((l) => l.cleared_reason === null)).length;
+  const usedShare = budget.cap > 0 ? Math.min(100, (budget.counted.length / budget.cap) * 100) : 0;
+
   return (
     <div>
-      <div className="view-head">
-        <h2>Overview</h2>
-        <p>
-          The engine proposes, with its sources and its calculation. A person is ready to accuse only if suspicion is at
-          least {fmtPct(run.thresholds.accuse_min_probability)} and the proof level is at least{" "}
-          {run.thresholds.accuse_min_proof_level} ({proofLabel(run.thresholds.accuse_min_proof_level)}). Whether to accuse
-          is the auditor's decision.
-        </p>
-      </div>
+      <h2 className="sr-only">Overview</h2>
+      <section className="hero" aria-label="The state of the investigation">
+        <div className="hero-eyebrow">
+          The investigation at step {view.state.step} of {view.state.total}
+        </div>
+        <div className="hero-stats">
+          <div className="hero-stat">
+            <div className="figure-big">
+              {proven}
+              <span className="of">of {personsLinked}</span>
+            </div>
+            <div className="what">{proven === 1 ? "person proven" : "persons proven"}</div>
+            <div className="detail">
+              of the persons with a finding. Proven means suspicion of at least {fmtPct(run.thresholds.accuse_min_probability)} and
+              proof level {run.thresholds.accuse_min_proof_level} or higher ({proofLabel(run.thresholds.accuse_min_proof_level)}).
+            </div>
+          </div>
+          <div className="hero-stat">
+            <div className="figure-big">
+              {budget.counted.length}
+              <span className="of">of {budget.cap}</span>
+            </div>
+            <div className="what">{budget.counted.length === 1 ? "unit used" : "units used"}</div>
+            <div className="meter" role="img" aria-label={`${budget.counted.length} of ${budget.cap} requests used`}>
+              <span style={{ width: `${usedShare}%` }} />
+            </div>
+            <div className="detail">
+              {budget.sent} sent − {budget.voided} voided; every document request costs one unit.{" "}
+              <button type="button" className="linkish" onClick={() => goToTab("ledger")}>
+                Request ledger
+              </button>
+            </div>
+          </div>
+          <div className="hero-stat">
+            <div className="figure-big">{clearedCases.length}</div>
+            <div className="what">{clearedCases.length === 1 ? "case cleared" : "cases cleared"}</div>
+            <div className="detail">
+              {clearedWithoutReason === 0
+                ? "checked and set aside, each with its reason."
+                : `checked and set aside; ${clearedWithoutReason} without a stated reason.`}{" "}
+              <button type="button" className="linkish" onClick={() => goToTab("cleared")}>
+                Cleared and errors
+              </button>
+            </div>
+          </div>
+        </div>
+        <div className="hero-gates">
+          <span className="gate-pill">
+            <span className="n">1</span> spend a request
+          </span>
+          <span className="gate-pill">
+            <span className="n">2</span> accuse a person
+          </span>
+          <span>
+            The auditor decides at these two gates. <strong>Everything else is prepared with its sources and its calculation.</strong>
+          </span>
+        </div>
+      </section>
 
       <div className="tiles">
-        <div className="tile">
-          <div className="label">Persons with a finding</div>
-          <div className="value">
-            {personsLinked} <span className="of">of {run.persons.length} in the staff records</span>
-          </div>
-          <div className="sub">{plural(view.links.length, "person-case link")} at this step</div>
-        </div>
-        <div className="tile">
-          <div className="label">Status of the links</div>
-          <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "1px 10px", marginTop: 4 }}>
-            {TILE_STATUSES.map((status) => (
-              <span key={status} style={{ display: "contents" }}>
-                <strong className="num" style={{ textAlign: "right" }}>
-                  {counts[status]}
-                </strong>
-                <span className="badge" style={{ fontWeight: 500 }}>
-                  <StatusGlyph status={status} /> {STATUS_LABEL[status]}
-                </span>
-              </span>
-            ))}
-          </div>
-        </div>
-        <div className="tile" style={{ borderColor: "var(--ink)" }}>
+        <div className="tile attention">
           <div className="label">Waiting for the auditor's decision</div>
           <div className="value">
             {awaiting.length} <span className="of">ready to accuse, undecided</span>
@@ -264,18 +304,22 @@ export function Overview() {
           </div>
         </div>
         <div className="tile">
-          <div className="label">Document requests counted</div>
-          <div className="value">
-            {budget.counted.length} <span className="of">of cap {budget.cap}</span>
-          </div>
-          <div className="meter" role="img" aria-label={`${budget.counted.length} of ${budget.cap} requests used`}>
-            <span style={{ width: `${budget.cap > 0 ? Math.min(100, (budget.counted.length / budget.cap) * 100) : 0}%` }} />
+          <div className="label">Status of the links</div>
+          <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "3px 10px", marginTop: 6 }}>
+            {TILE_STATUSES.map((status) => (
+              <span key={status} style={{ display: "contents" }}>
+                <strong className="num" style={{ textAlign: "right" }}>
+                  {counts[status]}
+                </strong>
+                <span className="badge plain" style={{ fontWeight: 500 }}>
+                  <StatusGlyph status={status} /> {STATUS_LABEL[status]}
+                </span>
+              </span>
+            ))}
           </div>
           <div className="sub">
-            {budget.sent} sent − {budget.voided} voided ·{" "}
-            <button type="button" className="linkish" onClick={() => goToTab("ledger")}>
-              request ledger
-            </button>
+            {plural(view.links.length, "person-case link")} at this step, {personsLinked} of {run.persons.length} persons in the staff
+            records
           </div>
         </div>
         <div className="tile">
