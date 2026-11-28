@@ -1113,3 +1113,41 @@ def test_a_tie_without_an_act_and_an_act_without_a_tie_stay_at_level_two():
     actor = proof.assess("U3", facts, rules=["pay_far_above_peers"], subject_user="U1", person_name="Example Person Three")
     assert row(actor, "payroll_gap")["outcome"] == proof.UNDECIDED and actor["level"] == 2
     assert actor["explanation"]["follow_up"] == "personnel_file"
+
+
+def test_the_queue_asks_for_the_personnel_file_of_whoever_created_the_record_and_that_file_proves_the_case():
+    pay_docs = {"payslip.csv": PAYSLIP, "holder.csv": PAY_HOLDER.format(holder="Outside Person", address="9 Far Street; Elsewhere"),
+                "history.csv": RECORD_HISTORY.format(who="Example Person Two (U2)", field="record", new="created")}
+    entries = (PAY_ENTRY, "TX-2026-0000311", "TX-2026-0000312")
+    pays = [{**signal("56_pay_far_above_peers", tid, "U4", "employee 1001", amount=5000.0, line=i), "subject_type": "employee"}
+            for i, tid in enumerate(entries, start=2)]
+    doc = signals_doc()
+    doc["signals"] = pays
+    config = {**CONFIG, "likelihood_ratios": {**CONFIG["likelihood_ratios"], "56_pay_far_above_peers": 10}}
+    sent_of = lambda *ids: [{"ts": "t", "case": "t", "event": "sent", "transaction_id": t, "reason": "r", "expected": None} for t in ids]
+    build = lambda answers, ledger: build_run(dataset="t", signals_doc=doc, config=config, staff=people(), relations=[], request_ledger=ledger,
+                                              currency="EUR", generated_at="2026-01-01T10:00:00+0100", synthetic=True, answers=answers)
+    follow = [{"entry_number": FILE_ENTRY, "user_id": "U2", "kind": "personnel_file", "memo": "Payroll 2026-01 employee 1002"}]
+
+    # the payroll answer alone: another holder and who created the record. The creator's own payroll entry is asked next.
+    held = {**answer(PAY_ENTRY, pay_docs, memo="Payroll 2026-01 employee 1001"), "follow_up_entries": follow}
+    run, notes = build([held], sent_of(PAY_ENTRY))
+    assert validate(run) == []
+    first = run["next_requests"][0]
+    assert first["transaction_id"] == FILE_ENTRY and first["follow_up_kind"] == "personnel_file" and "Example Person Two" in first["reason"]
+    creator = next(l for l in run["person_case_links"] if l["person_id"] == "U2")
+    assert creator["proof_level"] == 2 and creator["status"] == "candidate" and notes["accusation_drafts"] == []
+
+    # with the creator's personnel file: the holder is his partner. He is ready; the paid employee and the name on the lines are not.
+    file_text = FILE_OF_TWO.format(contact="Outside Person", address="1 Other Way; Otherton")
+    with_ties = {**held, "facts": [f.as_dict() for f in ghost(file_of_two=file_text) if f.transaction_id == PAY_ENTRY]}
+    file_answer = answer(FILE_ENTRY, {"personnel.html": file_text}, memo="Payroll 2026-01 employee 1002")
+    run, notes = build([with_ties, file_answer], sent_of(PAY_ENTRY, FILE_ENTRY))
+    assert validate(run) == []
+    by_person = {l["person_id"]: l for l in run["person_case_links"]}
+    assert by_person["U2"]["proof_level"] == 4 and by_person["U2"]["status"] == "ready_to_accuse"
+    assert all(l["proof_level"] <= 2 and l["status"] != "ready_to_accuse" for person, l in by_person.items() if person != "U2")
+    draft, = notes["accusation_drafts"]
+    assert draft["person_id"] == "U2" and sorted(draft["transaction_ids"]) == sorted(entries)      # all pay entries of that employee
+    assert all(r["transaction_id"] != FILE_ENTRY for r in run["next_requests"])
+
