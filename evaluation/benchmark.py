@@ -509,7 +509,9 @@ def markdown(results: list[dict], seeds: int) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Benchmark the pipeline on synthetic companies.")
-    parser.add_argument("datasets", nargs="+", type=Path)
+    parser.add_argument("datasets", nargs="*", type=Path)
+    parser.add_argument("--render", nargs="+", type=Path, metavar="JSON",
+                        help="write the report from stored full results (several runs are joined) instead of running anything")
     parser.add_argument("--no-prepare", action="store_true", help="reuse signals.json and the cached exporter inputs")
     parser.add_argument("--no-load", action="store_true", help="prepare, but do not load into ClickHouse again")
     parser.add_argument("--seeds", type=int, default=10)
@@ -517,6 +519,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=HERE / "RESULTS.md")
     parser.add_argument("--json", type=Path, help="full results (default: benchmark_results.json next to the first dataset, outside version control)")
     args = parser.parse_args(argv)
+    if args.render:
+        results = [company for path in args.render for company in json.loads(path.read_text(encoding="utf-8"))]
+        results.sort(key=lambda r: r["dataset"])
+        args.out.write_text(markdown(results, args.seeds), encoding="utf-8")
+        print(f"written: {args.out} from {len(args.render)} stored run(s), {len(results)} companies")
+        return 0
+    if not args.datasets:
+        parser.error("give at least one dataset folder, or --render with stored results")
     config = load_config()
     strategies = {s for s in args.only.split(",") if s}
     results = []
