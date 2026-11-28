@@ -521,7 +521,7 @@ def confirm_against_second_read(fields: list[dict], lines: list[str]) -> dict[in
     return out
 
 
-MIN_EDGE_STRENGTH = 80   # preliminary; see evaluation_vision/RESULTS.md for the pictures it was set on
+MIN_EDGE_STRENGTH = 65   # between the blurred test pictures (47 to 58) and the least sharp real photo of the practice case (74, legible by eye); see evaluation_vision/RESULTS.md
 
 
 def picture_quality(content: bytes, mime: str) -> dict:

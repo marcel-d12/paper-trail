@@ -60,8 +60,11 @@ Marcel approved that these documents may be sent to Google Gemini for reading. R
 ## What was built against that
 
 1. **Sharpness gate, by code, before anything is sent.** `picture_quality` measures the edge strength of the
-   grey picture (99.9th percentile of the absolute Laplacian). Below 80 the document is reported unreadable and no
-   request is made. With the gate on: clean, mild, medium and cut pictures pass (15 + 5 of 20), all hard pictures
+   grey picture (99.9th percentile of the absolute Laplacian). Below 65 the document is reported unreadable and no
+   request is made (first set to 80; lowered on 28 Nov evening, because the three real photographed receipts of the
+   practice case measure 74, 102 and 111 and the one at 74 is plainly legible by eye, while the blurred test
+   pictures on which the model invented values measure 47 to 58). A finding that rests on a value read from a
+   photograph is looked at by a person before any accusation. With the gate on: clean, mild, medium and cut pictures pass (15 + 5 of 20), all hard pictures
    are refused (6 of 6, including one that was never sent). The threshold rests on these 30 pictures and is
    preliminary; PDFs without a text layer are not measured.
 2. **A name must fit its ID.** A value of the form "Name (ID)" read by a model counts only if the staff records
