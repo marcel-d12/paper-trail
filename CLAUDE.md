@@ -186,6 +186,9 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
   attachments automatically; outgoing mails as drafts, (A) the case file to the responsible auditor for sign-off
   and (B) the document request to the client. Every outgoing mail is reviewed by a human first, B included,
   because every request costs units.
+- **Gemini may read documents of the final from Sunday 09:00** (photos and scans that code cannot read; decided
+  Sun 29 Nov 00:35). The batch is still started by hand (`engine.vision_batch data/final --approved-by-marcel`) and
+  lists what it sends. No other provider receives documents of the final.
 - Benchmark the tool against baselines (accuse the name on the ledger lines; random sampling; monetary unit
   sampling) on synthetic companies with known truth and on the practice case. No other team's repository is used.
 
