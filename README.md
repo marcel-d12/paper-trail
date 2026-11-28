@@ -18,6 +18,33 @@ documents as possible. Built at BIG BERLIN HACK (28–29 November 2026, Berlin) 
   synthetic fixture (all names, IDs and amounts invented).
 - `ledger/`: the request ledger (data, committed; documents themselves are not committed).
 
+## UI
+
+`ui/` is the auditor's front end: React, TypeScript and Vite, no backend. It reads one run file in data contract v0
+and makes no other request: system fonts, no CDN, nothing sent anywhere. The default run is `ui/public/run.json`, a
+copy of the synthetic fixture; another run is loaded with the file picker, by dropping it on the page, or with
+`?run=<name>.json` for a file placed next to the page.
+
+- The state on every view is the engine's event log replayed up to a chosen step (`ui/src/lib/replay.ts`, a pure
+  function with tests). At the last step it must equal `person_case_links`; where it does not, every view says so.
+- Views: overview (suspicion against proof level with both accusation thresholds, person network, persons found
+  against requests), case file per person (evidence chain, exoneration tests, the open probability calculation, the
+  amount formula, accept or reject by the auditor), next request and why, request ledger with the cap, event log,
+  checked and cleared with a separate error queue, report export (HTML, Markdown, decisions as JSON).
+- Every statement opens its source (file or document ID, locator, verbatim quote) in a panel that also lists where
+  else that source is cited. No number is made up in the UI: figures come from the run file, and the arithmetic an
+  auditor would redo (odds times ratios, sum of the cited ledger lines) is shown next to them and compared.
+- The auditor's decisions stay in the browser, can be exported, and never change an engine figure. The UI cannot
+  send a request or an accusation.
+
+```bash
+cd ui
+npm install
+npm run dev      # http://127.0.0.1:5173
+npm test         # replay, calculations, and every view rendered on synthetic runs
+npm run build    # static files in ui/dist; `npm run preview` or any static file server shows them offline
+```
+
 ## Setup
 
 ```bash

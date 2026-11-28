@@ -17,7 +17,7 @@ import { SourcePanel } from "./components/SourcePanel";
 import { loadSessionDecisions, saveSessionDecisions, type SessionDecisions, type SessionVerdict } from "./lib/decisions";
 import { fmtTs, nowStamp, plural } from "./lib/format";
 import { fetchRun, parseRunText, runUrlFromQuery } from "./lib/load";
-import { buildView, personsWithLinks, requestBudget } from "./lib/view";
+import { buildView, caseVisible, personsWithLinks, requestBudget } from "./lib/view";
 import type { RelationTargetType, Run, Source } from "./types";
 
 const TABS: { id: TabId; label: string }[] = [
@@ -325,7 +325,9 @@ export function App({ initialRun }: { initialRun?: Run }) {
   }
 
   const budget = requestBudget(view);
-  const clearedCount = view.links.filter((l) => l.status === "cleared").length + run.cases.filter((c) => c.queue === "error_no_benefit").length;
+  const clearedCount =
+    view.links.filter((l) => l.status === "cleared").length +
+    run.cases.filter((c) => c.queue === "error_no_benefit" && caseVisible(view, c)).length;
   const counts: Partial<Record<TabId, string>> = {
     cases: String(personsWithLinks(view).length),
     next: String(view.state.next_requests.length),
