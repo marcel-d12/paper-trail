@@ -1818,3 +1818,57 @@ def test_two_lines_without_a_receipt_are_not_one_receipt_claimed_twice():
     assert "same_receipt_claimed_twice" in codes(twice)
     assert is_receipt_reference("R-78") and is_receipt_reference("2026/0041") and not is_receipt_reference("no receipt required")
     assert not is_receipt_reference("") and not is_receipt_reference(None) and not is_receipt_reference("receipt lost, see note 3")
+
+
+def test_ten_payees_cleared_on_three_documents_do_not_pull_a_proven_person_on_the_ledger_lines_below_the_threshold():
+    """A clearing that concerns the siblings lowers the cases nobody has read; whoever a tie and an act prove in a case
+    with documents of its own stays ready, also with a weak rule (ratio 0.5) and ten harmless payees read before."""
+    from tests.test_lessons import HOME, PAYEE_DOCS
+    def stored(tid, texts, entries, extra=()):
+        documents = [(f"d-{tid}-{i}", read_bytes(text.encode(), name)) for i, (name, text) in enumerate(texts.items(), start=1)]
+        context = Context(people(), entries, entry_pattern_from("TX-2026-0000001"))
+        facts = answer_facts(documents, tid, context, extra=list(extra))
+        return documents, {"transaction_id": tid, "status": "ready", "unavailable": [],
+                           "entry": {"memo": "Wire payment", "document_number": "", "source": "General", "posting_date": "01/20/2026"},
+                           "documents": [{"document_id": i, "filename": d.filename, "content_type": d.content_type, "read_status": d.status,
+                                          "title": d.title, "fields": len(d.fields)} for i, d in documents],
+                           "facts": [f.as_dict() for f in facts]}
+    harmless, signals = [], []
+    for n in range(1, 11):
+        tid, payee = f"TX-2026-00002{n:02d}", f"Harmless Payee {n:02d}"
+        texts = {"journal_voucher-1.csv": WIRE_VOUCHER.replace("Example Person One (U1)", "Example Person Three (U3)")
+                                                      .replace("Example Person Two (U2)", "Example Person Four (U4)"),
+                 "bank_statement-1.csv": WIRE_STATEMENT.format(counterparty=payee).replace("Harmless Capital", payee),
+                 "payee_setup-1.csv": WIRE_SETUP.format(address="9867 Foundry Street; Eastmere", first="TX-2026-0000003",
+                                                        entered="None recorded").replace("Harmless Capital", payee),
+                 "registry_extract-1.html": WIRE_REGISTRY.replace("Harmless Capital", payee)}
+        harmless.append(stored(tid, texts, WIRE_ENTRIES)[1])
+        signals.append(signal("12_payee_not_in_master", tid, "U3", payee, amount=500.0 + n, line=10 + n))
+    # the proven one: the payee's owner is a household member of U2, who approved the wire and stands on the ledger lines
+    proven_tid, file_tid = "TX-2026-0000301", "TX-2026-0000302"
+    proven_documents = [(f"d-{proven_tid}-{i}", read_bytes(text.encode(), name)) for i, (name, text) in enumerate(PAYEE_DOCS.items(), start=1)]
+    file_documents = [(f"d-{file_tid}-1", read_bytes(HOME.encode(), "personnel.html"))]
+    ties = entity_ties([(proven_tid, proven_documents), (file_tid, file_documents)], Context(people(), {}, entry_pattern_from(proven_tid)))
+    proven = stored(proven_tid, PAYEE_DOCS, {}, extra=ties[proven_tid])[1]
+    file_answer = stored(file_tid, {"personnel.html": HOME}, {})[1]
+    signals.append(signal("12_payee_not_in_master", proven_tid, "U2", "Vendor Nine", amount=900.0, line=40))
+    signals.append(signal("12_payee_not_in_master", "TX-2026-0000401", "U3", "Unread Payee", amount=450.0, line=41))
+    doc = signals_doc()
+    doc["signals"] = signals
+    config = {**CONFIG, "likelihood_ratios": {**CONFIG["likelihood_ratios"], "12_payee_not_in_master": 0.5}}
+    answers = harmless + [proven, file_answer]
+    ledger = [{"ts": "t", "case": "t", "event": "sent", "transaction_id": a["transaction_id"], "reason": "r", "expected": None} for a in answers]
+    run, notes = build_run(dataset="t", signals_doc=doc, config=config, staff=people(), relations=[], request_ledger=ledger,
+                           currency="EUR", generated_at="2026-01-01T10:00:00+0100", synthetic=True, answers=answers)
+    assert validate(run) == []
+    family = next(f for f in notes["families"] if f["confirmed"])
+    assert family["evidence"] == "1 confirmed, 10 cleared" and family["cleared_for_own_reason"] == 0
+    tied = next(l for l in run["person_case_links"] if l["person_id"] == "U2" and l["proof_level"] >= 3)
+    assert tied["status"] == "ready_to_accuse" and tied["suspicion"]["posterior_probability"] >= 0.9
+    assert not any(r["name"].startswith("family_evidence") and r["ratio"] < 1 for r in tied["suspicion"]["likelihood_ratios"])
+    assert [d["person_id"] for d in notes["accusation_drafts"]] == ["U2"]
+    # the payee nobody has read carries the ten clearings
+    unread = next(c["case_id"] for c in run["cases"] if c["title"].startswith("Unread Payee"))
+    lowered = [r["ratio"] for l in run["person_case_links"] if l["case_id"] == unread for r in l["suspicion"]["likelihood_ratios"]
+               if r["name"].startswith("family_evidence") and r["ratio"] < 1]
+    assert len(lowered) == 10

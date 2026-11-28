@@ -784,8 +784,11 @@ def build_run(
                     if (other_id == case_id or not other["is_open"] or other["family"] != info["family"]
                             or other["outcome"] in (priority.CONFIRMED, priority.CLEARED)):
                         continue
-                    if nothing_found and case_answers.get(other_id):
-                        continue          # a case with documents of its own is judged by them, not by what its siblings lacked
+                    if ratio < 1 and case_answers.get(other_id):
+                        # What a sibling lacked, or what cleared a sibling, is a reason to ask an unread case later or not
+                        # at all. A case with documents of its own is judged by them: ten harmless look-alikes read first
+                        # must not pull whoever a tie and an act then prove below the threshold.
+                        continue
                     other["family_ratios"].append(named)
                     for link in other["links"]:
                         if link["status"] != "candidate":
