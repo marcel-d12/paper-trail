@@ -28,7 +28,12 @@ from typing import Any
 BREACH_CODES = {"approval_route_override", "prepared_and_approved_by_same_person", "approval_recorded_by_preparer",
                 "approval_set_by_preparer", "payroll_record_changed_after_leave", "payment_to_other_account",
                 # an active bypass of a control by a named person is not a routine role:
-                "duplicate_check_overridden", "payee_account_entered_by_preparer"}
+                "duplicate_check_overridden", "payee_account_entered_by_preparer",
+                # the requester accepted the delivery of their own goods order and the stores log holds no entry:
+                "own_order_accepted_without_stores_log",
+                # an invoice was released for billing over a hold (the release record and the change history tell one act):
+                "billing_release_overridden", "release_hold_lifted"}
+RELEASE_CODES = {"billing_release_overridden", "release_hold_lifted"}
 SELF_APPROVAL_CODES = {"prepared_and_approved_by_same_person", "approval_recorded_by_preparer", "approval_set_by_preparer"}
 DECLARED, DECLARED_LATE = "interest_disclosed", "interest_disclosed_late"
 NOT_DECLARED = {"no_disclosure_on_file", "no_disclosure_in_register"}
@@ -37,11 +42,22 @@ RETURN_CODES = {"rehire_recorded", "unpaid_leave_recorded", "resignation_withdra
 PHANTOM_CODES = {"no_manager_recorded", "no_time_records", "no_time_record_for_pay_period", "pay_account_held_by_other",
                  "pay_account_shared_with_other_employee"}
 PRESENT_CODES = {"manager_recorded", "time_record_for_pay_period", "payment_to_employees_own_account"}
-PAYROLL_RULES = {"payroll_gap", "pay_after_final_pay", "headcount_control_total"}
+PAYROLL_RULES = {"payroll_gap", "pay_after_final_pay", "headcount_control_total", "payroll_without_reporting_line"}
+# "paid early" as an exception (rule 20) and "paid within days as a rule" (rules 25 and 26) ask the same question
+EARLY_PAYMENT_RULES = {"fast_payment", "supplier_paid_within_days", "new_supplier_paid_within_days"}
+SHIPMENT_RULES = {"sale_not_shipped_or_unpaid", "year_end_outlier_invoice"}
+PERIOD_END_RULES = {"year_end_outlier_invoice"}
+CREDIT_RULES = {"credit_after_year_end"}
+STOCK_RULES = {"inventory_adjustment", "stock_write_up"}
+# Kinds of case that have no row yet: no answered case shows what their documents look like. They stay undecided
+# with that said, rather than being decided by an invented test.
+NO_ROW_YET = {"split_orders_cluster": "split_orders", "expense_moved_to_fixed_assets": "costs_to_fixed_assets"}
 EXONERATING_CODES = {DECLARED, "later_adjustment_recorded", "contract_on_file", "related_party_disclosed", "paid_on_contract_terms"} | RETURN_CODES
 RECEIPT_CODES = {"claim_exceeds_receipt", "same_receipt_claimed_twice", "amount_exceeds_policy_rate"}
 BREACH_SOURCE = {"duplicate_check_overridden": "the override records", "payee_account_entered_by_preparer": "the payee setup record",
-                 "payroll_record_changed_after_leave": "the change records", "payment_to_other_account": "the payment records"}
+                 "payroll_record_changed_after_leave": "the change records", "payment_to_other_account": "the payment records",
+                 "own_order_accepted_without_stores_log": "the goods receipt and the stores log",
+                 "billing_release_overridden": "the release records", "release_hold_lifted": "the release records"}
 LEVEL_NAMES = ["anomaly only", "control breach documented", "a document names the person",
                "innocent explanation refuted", "two independent sources agree"]
 
@@ -61,10 +77,16 @@ HOLDS, REFUTED, UNDECIDED = "holds", "refuted", "undecided"
 EXPLANATIONS: list[dict[str, str]] = [
     {"key": "self_approval", "situation": "the same person prepared and approved an entry",
      "innocent": "a written delegation covers the posting date",
-     "holds": "the delegation register covers the date",
+     "holds": "the delegation register covers the date, and no document records that this person approved their own entry "
+              "outside the workflow",
      "refuted": "no delegation covers the date and a document records an approval route outside the workflow",
-     "undecided": "no delegation covers the date, but no document shows an approval outside the workflow",
-     "follow_up": "any"},
+     "undecided": "no delegation covers the date, but no document shows an approval outside the workflow; or a delegation covers "
+                  "the date while the documents record that the delegate approved their own entry with the route 'override'",
+     "follow_up": "any",
+     "probe_if_correct": "a delegation does not cover a payment the delegate prepared themselves and approved outside the workflow: "
+                         "the row may go to 'refuted' on an override even where the register holds a delegation",
+     "probe_if_wrong": "a delegation that covers the date makes the self-approval legitimate here, override or not: look for a tie "
+                       "between the payee and an employee instead"},
     {"key": "interest", "situation": "an employee is tied to the counterparty (owner, partner, shareholder, officer, account, address, household)",
      "innocent": "the interest was declared before the counterparty was taken on",
      "holds": "the register of disclosed interests carries a declaration by that employee for that counterparty, filed on or "
@@ -80,6 +102,20 @@ EXPLANATIONS: list[dict[str, str]] = [
      "follow_up": "none",
      "probe_if_correct": "an early payment against long terms, requested and received by one person, is enough here to hold that person responsible",
      "probe_if_wrong": "the people on the order and the receipt only did their job: look for an undeclared tie between the supplier and an employee"},
+    {"key": "goods_past_stores", "situation": "goods were ordered and accepted by the same person, paid, and never booked through the stores",
+     "innocent": "the goods did arrive: the stores booked them in (or the order was for services, which the stores never see) and "
+                 "the contract terms explain when it was paid; or the person's interest in the supplier is declared",
+     "holds": "the stores log carries the delivery, or the order is for services, and the stated terms explain the payment date; or "
+              "the register of disclosed interests carries the person's declaration for this supplier",
+     "refuted": "the requester accepted the delivery of their own goods order, the stores log holds no entry for it, and at least one "
+                "more fact on another document points the same way: the same person pressed accounts payable to pay this supplier, "
+                "the stores asked that person where its deliveries are received, the same person took the supplier on, or a document "
+                "ties the person to the supplier's owner",
+     "undecided": "only the bypass is documented (a control breach by that person, level 2), or only the surrounding facts without "
+                  "it: pressing for a payment or having taken the supplier on is no breach while the stores book the goods in",
+     "follow_up": "any",
+     "probe_if_correct": "accepting one's own goods order past the stores is enough by itself to hold the requester responsible",
+     "probe_if_wrong": "the bypass alone is a control breach, not the scheme: it needs the mails, the onboarding or a tie to the owner"},
     {"key": "duplicate_payment", "situation": "an invoice was entered or paid twice",
      "innocent": "the duplicate was a slip and was caught: a refund, credit or correction is recorded",
      "holds": "the ledger or the voucher records a refund, credit or later adjustment",
@@ -96,8 +132,10 @@ EXPLANATIONS: list[dict[str, str]] = [
     {"key": "expense_claims", "situation": "an employee's expense claims stand out",
      "innocent": "the claims are what was spent, or the overclaim was repaid",
      "holds": "a repayment or later adjustment is recorded",
-     "refuted": "a document shows a claim above its receipt, one receipt claimed twice, or an amount above a rate in a policy record",
-     "undecided": "an allowance or claim without a receipt just under the second-approval threshold is suspicion, not proof",
+     "refuted": "a document shows a claim line above the total of its receipt (the receipt is another document, matched by merchant "
+                "and date), one receipt claimed twice, or an amount above a rate in a policy record",
+     "undecided": "an allowance or claim without a receipt just under the second-approval threshold is suspicion, not proof; lines "
+                  "that equal their receipts speak for those claims and decide nothing about the others",
      "follow_up": "none",
      "probe_if_correct": "claims without receipt just under the second-approval threshold are the scheme itself: the claimant is "
                          "responsible without a receipt mismatch",
@@ -114,6 +152,48 @@ EXPLANATIONS: list[dict[str, str]] = [
                          "without a proven tie to the payee",
      "probe_if_wrong": "the preparer is on the lines only: the tie between the payee and an employee must be shown, or another "
                        "person stands behind it"},
+    {"key": "sale_without_shipment", "situation": "an invoice went out although nothing was shipped, or a sale stands out at the period end",
+     "innocent": "the sale is real: the goods were dispatched, or a contract in force allows billing before delivery",
+     "holds": "the dispatch log carries a delivery note for the order, or the customer's contract file holds a contract of a type "
+              "that allows billing before delivery (advance billing, bill and hold, milestone) whose term covers the invoice date",
+     "refuted": "the order is for goods, the dispatch log holds no delivery, no contract covers the invoice date (an expired contract "
+                "does not), and a document names who overrode the billing release: that person carries it",
+     "undecided": "nothing was dispatched but nobody is named as having overridden the release; or the goods were dispatched and "
+                  "the invoice stands at the period end or carried the representative's target alone (a lead, never proof): the "
+                  "customer's credit notes and returns of the following period would decide",
+     "follow_up": "any",
+     "probe_if_correct": "nothing dispatched and no contract in force is enough to hold the person on the release record responsible, "
+                         "also where the release was not formally overridden",
+     "probe_if_wrong": "the person who released the invoice is on the lines only: look for who asked for it (the representative "
+                       "whose target it served)"},
+    {"key": "credit_note", "situation": "a sale was credited back, after the period end or in an unusual size",
+     "innocent": "an ordinary credit: the goods came back, or the credit changes nothing for anybody's incentive",
+     "holds": "the credit note gives a return as its reason and the ledger books the goods back into stock in the same entry; or "
+              "the representative's incentive statement shows the target met even without the invoices credited after the period, "
+              "with no clawback due",
+     "refuted": "never by the credit note alone: the invoice it reverses decides (see 'sale_without_shipment')",
+     "undecided": "the reason is not a return, or the ledger shows no goods coming back, and no incentive statement settles it; or "
+                  "the target was met only with the invoices credited afterwards (a lead on the representative, never proof)",
+     "follow_up": "any"},
+    {"key": "stock_count", "situation": "book stock was adjusted to a physical count, or written up",
+     "innocent": "an ordinary count difference: mis-picks, scrap or timing",
+     "holds": "the free data documents the scrapping or the difference (the rule's own test)",
+     "refuted": "not decided from the count sheet: it shows which item carries the variance and who counted, not who took or added stock",
+     "undecided": "the count sheet names the item that carries the variance and the person who counted; the movements of that item "
+                  "between the two counts (who booked receipts, issues and transfers) would decide",
+     "follow_up": "none"},
+    {"key": "split_orders", "situation": "several orders or invoices of one supplier lie just under an approval limit",
+     "innocent": "separate needs, each rightly approved at its own level",
+     "holds": "no row yet: no answered case shows what the documents of an innocent split look like",
+     "refuted": "no row yet: no answered case shows what the documents of a deliberate split look like",
+     "undecided": "always, until a case of this kind has been answered: no test is invented for it",
+     "follow_up": "any"},
+    {"key": "costs_to_fixed_assets", "situation": "expenses were moved to fixed assets by journal",
+     "innocent": "the spending is an investment: an approved investment request covers it",
+     "holds": "no row yet: no answered case shows what the documents of a rightful capitalisation look like",
+     "refuted": "no row yet: no answered case shows what the documents of a wrongful one look like",
+     "undecided": "always, until a case of this kind has been answered: no test is invented for it",
+     "follow_up": "any"},
     {"key": "payroll_gap", "situation": "pay starts again after a break, continues after a final pay, or exceeds the stated headcount",
      "innocent": "the employee came back: a rehire, an unpaid leave or a withdrawn resignation is recorded",
      "holds": "the personnel file records the rehire, the leave or the withdrawal, and none of the three marks of a phantom is documented",
@@ -125,10 +205,22 @@ EXPLANATIONS: list[dict[str, str]] = [
 ]
 for _row in EXPLANATIONS:
     # A cleared case says something about its siblings only when the reason is of a kind that applies to them too.
-    # Every clearing in this table rests on a detail of the one counterparty or employee (its declaration, its
+    # Almost every clearing in this table rests on a detail of the one counterparty or employee (its declaration, its
     # contract terms, its rehire), so it clears that case and tells nothing about the next one.
     _row.setdefault("clearing_scope", "case")
 EXPLANATION_BY_KEY = {row["key"]: row for row in EXPLANATIONS}
+# The exception, measured on the practice case: every supplier flagged for being paid within days AS A RULE that was
+# asked about (three of three) had short contractual terms. For that family the clearing is the usual explanation and
+# does lower the siblings. A supplier paid early against its own longer norm (rule 20) is a different family: there
+# the one case asked showed goods accepted past the stores, and a clearing by terms says nothing about the next.
+EXPLANATION_BY_KEY["early_payment"]["clears_family_of"] = "supplier_paid_within_days"
+
+
+def clearing_scope(key: str, family: str | None) -> str:
+    """'family' when a clearing under this row lowers the other open cases of that family, else 'case'."""
+    row = EXPLANATION_BY_KEY[key]
+    rule = re.sub(r"^\d+_", "", (family or "").split("+")[0])
+    return "family" if rule and rule in row.get("clears_family_of", "").split(",") else row.get("clearing_scope", "case")
 
 
 def explanation_table() -> list[dict[str, str]]:
@@ -190,14 +282,35 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     decided: list[dict] = []
 
     def decide(key: str, outcome: str, why: str, used: list[Any] | None = None, source: str | None = None,
-               free_rule: str | None = None) -> None:
+               free_rule: str | None = None, sources: dict[str, list[Any]] | None = None, blocks: bool = False) -> None:
+        """``sources`` names further sources a refutation rests on (for level 4); ``blocks`` marks an undecided row that
+        rests on a documented breach by this very person: no other row may clear them while it stands."""
         decided.append({"key": key, "outcome": outcome, "why": why, "used": list(used or []), "source": source,
-                        "free_rule": free_rule, "follow_up": EXPLANATION_BY_KEY[key]["follow_up"]})
+                        "free_rule": free_rule, "follow_up": EXPLANATION_BY_KEY[key]["follow_up"],
+                        "sources": {name: list(fs) for name, fs in (sources or {}).items() if fs}, "blocks": blocks})
+
+    said = lambda fs, limit=2: "; ".join(dict.fromkeys(_get(f, "statement") for f in fs[:limit]))
+    about_entry = lambda f: bool((_get(f, "detail") or {}).get("about"))
+    mine_or_nobody = lambda fs: [f for f in fs if _get(f, "person_id") in (None, user_id)]
 
     if "self_approval" in rules or with_code(SELF_APPROVAL_CODES, my_breaches):
         override = with_code({"approval_route_override"}, my_breaches)
         check = free.get("self_approval")
-        if check == HOLDS:
+        if check == HOLDS and override:
+            # A delegation makes an approval by the delegate legitimate. It does not obviously cover a payment the delegate
+            # prepared and then approved outside the workflow. Say exactly what is documented and leave it open.
+            entered = with_code({"payee_account_entered_by_preparer"}, mine) or with_code({"payee_account_entered_by"}, mine)
+            missing = with_code({"agreement_referred_to_not_on_file", "approved_without_agreement"})
+            told = [f"{who} prepared the entry and approved it themselves, with the approval route recorded as 'override' (outside the workflow)"]
+            if entered:
+                told.append(f"{who} entered the payee's account themselves")
+            if missing:
+                told.append("no agreement is among the documents behind the entry" if code(missing[0]) == "agreement_referred_to_not_on_file"
+                            else "nothing shown to the approver was a contract, an agreement, an order or an invoice")
+            decide("self_approval", UNDECIDED, "a written delegation covers the posting date (free register), but the documents record "
+                   "more than a delegated approval: " + "; ".join(told) + ". Whether the delegation covers that is not decided",
+                   override + entered[:1] + missing[:1], blocks=True)
+        elif check == HOLDS:
             decide("self_approval", HOLDS, "a written delegation covers the posting date (free register)", free_rule="self_approval")
         elif check == REFUTED and override:
             decide("self_approval", REFUTED, "no written delegation covers the posting date (the whole register was checked) and the "
@@ -218,7 +331,7 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         else:
             decide("interest", UNDECIDED, EXPLANATION_BY_KEY["interest"]["undecided"])
 
-    if "fast_payment" in rules:
+    if rules & EARLY_PAYMENT_RULES:
         on_terms = with_code({"paid_on_contract_terms"})
         early = with_code({"paid_well_before_terms"})
         if on_terms:
@@ -226,6 +339,47 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         else:
             decide("early_payment", UNDECIDED, (_get(early[0], "statement") + " That alone shows neither who caused it nor who benefits.")
                    if early else EXPLANATION_BY_KEY["early_payment"]["undecided"])
+
+    # ---- goods ordered and accepted by the same person: did they pass the stores?
+    bypass = with_code({"own_order_accepted_without_stores_log"}, my_breaches)
+    own_order = with_code({"order_accepted_by_requester"}, mine)
+    if bypass or own_order:
+        pressed = [f for f in with_code({"payment_priority_requested"}, mine) if about_entry(f)]
+        asked = [f for f in with_code({"stores_ask_where_delivery_is"}, mine) if about_entry(f)]
+        took_on = with_code({"counterparty_onboarded_by"}, mine)
+        admitted = with_code({"receipts_signed_by_sender"}, mine)       # the same act as the acceptance, in the person's own words
+        declared = [f for f in with_code({DECLARED}, mine) if not with_code({DECLARED_LATE}, mine)]
+        logged = with_code({"stores_log_entry_recorded", "no_stores_log_for_services"})
+        on_terms = with_code({"paid_on_contract_terms"})
+        further = {"the correspondence": pressed + asked, "the supplier's onboarding record": took_on,
+                   "the tie between counterparty and person": identity}
+        if declared:
+            decide("goods_past_stores", HOLDS, _get(declared[0], "statement"), declared, "the register")
+        elif bypass and any(further.values()):
+            points = []
+            if pressed:
+                points.append(f"{who} asked accounts payable {len(pressed)} time(s) to pay this supplier ahead of the others")
+            if asked:
+                points.append(f"the stores asked {who} where this supplier's deliveries are received, because none was booked through them")
+            if took_on:
+                points.append(f"{who} took the supplier on")
+            if identity:
+                points.append(f"a document ties {who} to the supplier")
+            decide("goods_past_stores", REFUTED,
+                   f"{who} requested the goods order and accepted its delivery themselves while the stores log holds no entry for it"
+                   + (f" ({who} writes that they signed the receipts themselves)" if admitted else "") + "; and " + "; ".join(points),
+                   bypass + admitted[:1] + pressed[:2] + asked[:1] + took_on[:1], sources=further)
+        elif bypass:
+            decide("goods_past_stores", UNDECIDED,
+                   f"{who} accepted the delivery of their own goods order and the stores log holds no entry: a control breach by "
+                   f"{who}. No second fact on another document points the same way yet (pressing for the payment, a question from "
+                   "the stores, having taken the supplier on, a tie to the owner)", bypass, blocks=True)
+        elif logged and on_terms:
+            decide("goods_past_stores", HOLDS, said(logged, 1) + " " + said(on_terms, 1), logged[:1] + on_terms[:1], "the stores log")
+        else:
+            decide("goods_past_stores", UNDECIDED, f"{who} requested the order and accepted its delivery; "
+                   + ("the stores booked it in, but the stated terms do not explain the payment date" if logged
+                      else "what the stores saw of it is not on the documents"))
 
     if "duplicate_payment" in rules:
         adjusted = with_code({"later_adjustment_recorded"})
@@ -252,17 +406,30 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
             decide("duplicate_payment", UNDECIDED, "no refund is recorded and the money went to the supplier's own account; "
                    "nothing shows that this person overrode the duplicate check")
 
-    if "expense_claims" in rules:
+    receipts = mine_or_nobody(with_code(RECEIPT_CODES))       # a fact that names the claimant counts for the claimant only
+    if "expense_claims" in rules or any(is_mine(f) for f in receipts):
         repaid = with_code({"later_adjustment_recorded", "repayment_recorded"})
-        receipts = with_code(RECEIPT_CODES)
-        claimant = is_subject or any("claimant" in str(_get(f, "label")).lower() for f in mine)
+        claimant = is_subject or any("claimant" in str(_get(f, "label")).lower() for f in mine) or any(is_mine(f) for f in receipts)
         if repaid or free.get("expense_claims") == HOLDS:
             decide("expense_claims", HOLDS, _get(repaid[0], "statement") if repaid else "a repayment of the overclaim is recorded in the ledger",
                    repaid, "the receipts")
         elif receipts and claimant:
-            decide("expense_claims", REFUTED, "; ".join(dict.fromkeys(_get(f, "statement") for f in receipts[:3])), receipts, "the receipts")
+            # every claim with a mismatch is a document of its own; a query from accounts payable is another
+            per_claim: dict[str, list[Any]] = {}
+            for f in receipts:
+                claim = (_get(f, "detail") or {}).get("claim") or _get(f, "document_id")
+                per_claim.setdefault(f"the receipt of claim {claim}", []).append(f)
+            queried = with_code({"receipt_total_differs_from_claim"}, mine)
+            decide("expense_claims", REFUTED, said(receipts, 3), receipts + queried[:1],
+                   sources={**per_claim, "the query of accounts payable": queried})
         else:
-            decide("expense_claims", UNDECIDED, EXPLANATION_BY_KEY["expense_claims"]["undecided"])
+            equal = mine_or_nobody(with_code({"claim_line_matches_receipt"}))
+            bare = mine_or_nobody(with_code({"claim_line_without_receipt"}))
+            why = EXPLANATION_BY_KEY["expense_claims"]["undecided"].split(";")[0]
+            if equal:
+                why = (f"{len(equal)} claim line(s) equal their receipts, which speaks for those claims; "
+                       + (f"{len(bare)} line(s) carry no receipt; " if bare else "") + why)
+            decide("expense_claims", UNDECIDED, why, equal[:3] + bare[:3])
 
     if "payee_not_in_master" in rules:
         covered = with_code({"contract_on_file", "related_party_disclosed"})
@@ -274,6 +441,69 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
                    identity, "the tie between counterparty and person")
         else:
             decide("payee_not_in_master", UNDECIDED, EXPLANATION_BY_KEY["payee_not_in_master"]["undecided"])
+
+    # ---- an invoice without a shipment, or a sale that stands out at the period end
+    released = with_code(RELEASE_CODES)
+    shipped, not_shipped = with_code({"dispatch_recorded"}), with_code({"no_dispatch_recorded"})
+    if rules & SHIPMENT_RULES or released or shipped or not_shipped:
+        goods_not_shipped = [f for f in not_shipped if "good" in str((_get(f, "detail") or {}).get("order_type") or "")]
+        covering = [f for f in with_code({"contract_covers_date"}) if (_get(f, "detail") or {}).get("advance_billing")]
+        lapsed = with_code({"contract_not_in_force"})
+        my_release = with_code(RELEASE_CODES, my_breaches)
+        lead = with_code({"target_met_only_through_this_invoice"}, mine)
+        if shipped and (lead or rules & PERIOD_END_RULES):
+            decide("sale_without_shipment", UNDECIDED, said(shipped, 1) + (" " + said(lead, 1) if lead else "")
+                   + " The customer's credit notes and returns of the following period would decide", shipped[:1] + lead[:1])
+        elif shipped:
+            decide("sale_without_shipment", HOLDS, said(shipped, 1), shipped[:1], "the dispatch log")
+        elif covering:
+            decide("sale_without_shipment", HOLDS, said(covering, 1), covering[:1], "the contract file")
+        elif goods_not_shipped and my_release:
+            decide("sale_without_shipment", REFUTED,
+                   f"{who} overrode the billing release although the dispatch log holds no delivery for the order and "
+                   + ("the only contract on file does not cover the invoice date: " + said(lapsed, 1) if lapsed
+                      else "no contract that allows billing before delivery covers the invoice date"),
+                   my_release + goods_not_shipped[:1] + lapsed[:1])
+        elif goods_not_shipped and released:
+            names = ", ".join(sorted({str(_opt(f, "person_name") or "another person") for f in released}))
+            decide("sale_without_shipment", UNDECIDED, f"nothing was dispatched and no contract covers the invoice date; the billing "
+                   f"release was overridden by {names}, not by {who}", goods_not_shipped[:1])
+        elif goods_not_shipped:
+            decide("sale_without_shipment", UNDECIDED, "nothing was dispatched for this goods order, but no document names who "
+                   "released the invoice", goods_not_shipped[:1])
+        else:
+            decide("sale_without_shipment", UNDECIDED, "no dispatch log is among the documents, or the order type is not stated: "
+                   "whether the goods left is not on file")
+
+    # ---- a credit note: a return, or a credit that changes nobody's incentive
+    credits = with_code({"credit_note_is_return", "credit_note_reason"})
+    if rules & CREDIT_RULES or credits:
+        returned = with_code({"credit_note_is_return"})
+        harmless = with_code({"target_met_without_credited_invoices"})
+        needed = with_code({"target_met_only_with_credited_invoices"})
+        if needed:
+            decide("credit_note", UNDECIDED, said(needed, 1), needed[:1])
+        elif returned or harmless:
+            decide("credit_note", HOLDS, said(returned[:1] + harmless[:1]), returned[:1] + harmless[:1], "the credit note")
+        else:
+            decide("credit_note", UNDECIDED, (said(credits, 1) + " " if credits else "") + "Neither a return into stock nor an "
+                   "incentive statement settles it")
+
+    # ---- a stock count: which item carries the variance, who counted; never decided from the sheet
+    variance = with_code({"stock_count_variance"})
+    if rules & STOCK_RULES or variance:
+        if all(free.get(rule) == HOLDS for rule in rules & STOCK_RULES) and rules & STOCK_RULES:
+            decide("stock_count", HOLDS, "the free data documents the difference (the rule's own test)")
+        elif variance:
+            decide("stock_count", UNDECIDED, said(variance, 1) + " The movements of that item between the two counts (who booked "
+                   "receipts, issues and transfers) would decide", variance[:1])
+        else:
+            decide("stock_count", UNDECIDED, EXPLANATION_BY_KEY["stock_count"]["undecided"])
+
+    for rule, key in NO_ROW_YET.items():
+        if rule in rules:
+            decide(key, UNDECIDED, "this kind of case has no row in the table yet (" + EXPLANATION_BY_KEY[key]["situation"]
+                   + "): no answered case shows what its documents look like, so nothing is decided from them")
 
     if rules & PAYROLL_RULES:
         back = with_code(RETURN_CODES)
@@ -299,6 +529,10 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
 
     refuted = [d for d in decided if d["outcome"] == REFUTED]
     holding = [d for d in decided if d["outcome"] == HOLDS]
+    # an undecided row that rests on this person's own documented breach is not cleared away by another row
+    blocked = any(d["outcome"] == UNDECIDED and d["blocks"] for d in decided)
+    if blocked:
+        holding = []
     outcome = REFUTED if refuted else HOLDS if holding else UNDECIDED if decided else None
 
     # ---- the steps ------------------------------------------------------------------------------------------------
@@ -351,6 +585,8 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     for d in refuted:
         if d["source"]:
             sources.setdefault(d["source"], set()).update(resting_on(d["used"]))
+        for name, rests in d["sources"].items():
+            sources.setdefault(name, set()).update(resting_on(rests))
     distinct = {frozenset(doc for doc, _ in rests) for rests in sources.values() if rests}
     if level == 3 and len(sources) >= 2 and len(distinct) >= 2:
         level = 4
@@ -377,6 +613,9 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         note = f"The innocent explanation holds for {who}: {holding[0]['why']}"
     elif capped:
         note = f"{who} is named only in a routine role: on the lines, and may only be doing their job. Capped at level 2."
+        open_rows = list(dict.fromkeys(d["why"] for d in decided if d["outcome"] == UNDECIDED))
+        if open_rows:
+            note += " The case itself is undecided: " + "; ".join(open_rows) + "."
     elif level == 2 and outcome == UNDECIDED:
         note = "Undecided, so no higher than level 2: " + "; ".join(dict.fromkeys(d["why"] for d in decided)) + "."
     hints = [d["follow_up"] for d in decided if d["outcome"] == UNDECIDED]

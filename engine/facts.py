@@ -16,7 +16,8 @@ from __future__ import annotations
 import csv
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -55,6 +56,43 @@ LEAVING_WORDS = ("terminat", "resign", "leaver", "dismiss", "end of contract")
 OWNER_TABLE_WORDS = ("member", "shareholder", "partner", "owner", "director", "officer", "manager", "proprietor", "signator",
                      "beneficial")
 HOUSEHOLD_WORDS = ("household", "emergency contact", "next of kin", "dependant", "dependent", "spouse", "partner")
+DISPATCH_WORDS = ("delivery note", "dispatch", "shipped on")
+GOODS_WORDS = ("good", "material", "stock", "part", "equipment")
+SERVICE_WORDS = ("service",)
+# contract types under which an invoice may rightly go out before the goods do
+ADVANCE_BILLING_WORDS = ("advance", "bill_and_hold", "bill and hold", "prepay", "pre-pay", "milestone", "deposit", "subscription")
+REFERENCE_KEYS = ("no", "no.", "number", "purchase order", "supplier invoice", "customer invoice", "invoice", "sales order",
+                  "payment reference", "claim", "voucher", "order")
+DOCUMENT_NUMBER = re.compile(r"^[A-Za-z]{0,6}-?\d{3,}(?:-\d+)*$")
+
+# Messages are classified by fixed patterns on their text. No model reads a mail. Each weighted pattern names what the
+# sentence is and whom it points at: the sender (who asks) or the addressee (who is asked). Everything else carries no
+# weight; the routine patterns only give such a message a readable name.
+MESSAGE_PATTERNS: list[tuple[str, str, str, re.Pattern]] = [
+    ("payment_priority_requested", "sender", "asks to pay a supplier, an order or an invoice ahead of the others",
+     re.compile(r"\b(?:prioriti[sz]e|expedite|fast[- ]?track|speed up|rush|bring (?:the payment |it )?forward|"
+                r"ahead of (?:the )?(?:others|schedule|terms|due date)|"
+                r"pay (?:it|this|them|this one|the invoice) (?:today|now|immediately|first|at once|early))\b", re.I)),
+    ("stores_ask_where_delivery_is", "addressee", "the stores ask where a delivery is, because nothing was booked through them",
+     re.compile(r"\bno deliver(?:y|ies)\b[^.?!]*\b(?:booked|logged|recorded|received|seen)\b|"
+                r"\bnot (?:been )?(?:booked|logged|recorded|received) (?:through|in|by|at) (?:the )?(?:stores|warehouse|goods[- ]in)\b|"
+                r"\bwhere (?:is|are) (?:it|they|the (?:goods|deliver(?:y|ies))) (?:being )?received\b", re.I)),
+    ("receipts_signed_by_sender", "sender", "the sender says they signed for the delivery themselves",
+     re.compile(r"\bI (?:have )?(?:signed|accepted|received|booked in|confirmed)\b[^.?!]*\b(?:myself|personally)\b|"
+                r"\b(?:signed|accepted) (?:for )?(?:the |all )?(?:receipts?|deliver(?:y|ies)|goods) myself\b", re.I)),
+    ("receipt_total_differs_from_claim", "addressee", "accounts payable ask about a receipt total that differs from the amount claimed",
+     re.compile(r"\breceipt (?:total|amount)s? (?:differs?|is different|does not match|do not match|is lower|is less)\b[^.?!]*\bclaim", re.I)),
+]
+ROUTINE_PATTERNS: list[tuple[str, re.Pattern]] = [
+    ("claim approved", re.compile(r"\bis approved and will be (?:reimbursed|paid)\b", re.I)),
+    ("payment status", re.compile(r"\bwhen\b[^.?!]*\bwill be paid\b|\bwhich run is it in\b", re.I)),
+    ("receipt confirmation requested", re.compile(r"\bplease confirm\b[^.?!]*\bwere received\b", re.I)),
+    ("leaver notice", re.compile(r"\bleaves on\b|\bprocess final pay\b", re.I)),
+    ("bank details notice", re.compile(r"\bbank details have changed\b", re.I)),
+    ("delegation notice", re.compile(r"\bmy delegation\b", re.I)),
+    ("amounts confirmed by the claimant", re.compile(r"\bamounts? (?:are|is) as submitted\b", re.I)),
+]
+WEIGHTED_MESSAGES = {code for code, _, _, _ in MESSAGE_PATTERNS}
 
 
 def parse_any_date(text: str | None) -> date | None:
@@ -73,6 +111,75 @@ def parse_any_date(text: str | None) -> date | None:
 
 def norm_text(text: str | None) -> str:
     return " ".join((text or "").lower().split())
+
+
+AMOUNT = re.compile(r"\s*(?:[A-Za-z]{3}\s*|[$\u20ac\u00a3]\s*)?(?P<number>\(?-?[\d.,' ]*\d\)?-?)\s*(?:[A-Za-z]{3})?\s*")
+
+
+def amount_of(text: str | None) -> Decimal | None:
+    """An amount as it is printed, with or without a currency ('USD 395.63', '395.63 USD', '$395.63'); else None."""
+    found = AMOUNT.fullmatch(text or "")
+    return parse_decimal(found.group("number").replace("'", "")) if found else None
+
+
+def money(value: Decimal) -> str:
+    return f"{value:,.2f}"
+
+
+def labelled(document: Document, *labels: str) -> Field | None:
+    """The first value printed under one of the labels: a pair or a cell, or a text line that starts with the label.
+
+    The text layer of a PDF and the transcript of a photo give lines, not pairs: 'Total USD 400.84' is the label
+    'Total' with the value 'USD 400.84'. The quote stays the whole printed line.
+    """
+    want = [norm_key(label) for label in labels]
+    for f in document.fields:
+        if f.kind in ("pair", "cell") and norm_key(f.key) in want:
+            return f
+    for f in document.fields:
+        if f.kind != "text":
+            continue
+        low = f.value.lower()
+        for label in want:
+            if low.startswith(label) and len(f.value) > len(label) and f.value[len(label)] in " :.\t":
+                value = f.value[len(label):].lstrip(" :.\t")
+                if value:
+                    return Field(key=f.value[:len(label)], value=value, line=f.line, kind="pair", unit=f.unit, locator=f.locator,
+                                 quote=f.quote or f.value, section=f.section, parts=[value], verification=f.verification)
+    return None
+
+
+def period_bounds(text: str | None) -> tuple[date, date] | None:
+    """First and last day of a period written as 2025-Q4, 2025-11 or 2025; None when it is none of these."""
+    text = (text or "").strip()
+    quarter = re.fullmatch(r"(\d{4})[- ]?Q([1-4])", text, flags=re.I)
+    if quarter:
+        year, first_month = int(quarter.group(1)), 3 * int(quarter.group(2)) - 2
+        last = date(year + (first_month + 2) // 12, (first_month + 2) % 12 + 1, 1) - timedelta(days=1)
+        return date(year, first_month, 1), last
+    month = re.fullmatch(r"(\d{4})-(\d{2})", text)
+    if month and 1 <= int(month.group(2)) <= 12:
+        year, number = int(month.group(1)), int(month.group(2))
+        return date(year, number, 1), date(year + number // 12, number % 12 + 1, 1) - timedelta(days=1)
+    if re.fullmatch(r"\d{4}", text):
+        return date(int(text), 1, 1), date(int(text), 12, 31)
+    return None
+
+
+def classify_message(subject: str | None, texts: list[str]) -> tuple[str, str | None, str, int]:
+    """(code, whom it points at, what it is, index of the paragraph that says it) for one message.
+
+    The weighted patterns are tried on every paragraph first; then the routine ones, which only name the message.
+    """
+    for code, points_at, what, pattern in MESSAGE_PATTERNS:
+        for index, text in enumerate(texts):
+            if pattern.search(text):
+                return code, points_at, what, index
+    said = " ".join([subject or ""] + texts)
+    for name, pattern in ROUTINE_PATTERNS:
+        if pattern.search(said):
+            return "routine_message", None, name, 0
+    return "message", None, "not one of the documented patterns", 0
 
 
 @dataclass
@@ -261,6 +368,14 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
         if ("payment terms" in key or key.startswith("terms")) and (days := _days(value)) is not None:
             add("register", "payment_terms_stated", f, f"{title} states payment terms of {days} days ('{f.key}': {value}).",
                 REGISTER, days=days)
+        if "onboarded by" in key and user and named:
+            add("register", "counterparty_onboarded_by", f,
+                f"{title}: {ctx.name_of(user)} took this counterparty on ('{f.key}').", REFERENCE, user)
+        if "release" in key and "overrid" in key and user and named:
+            order = document.get("sales order") or document.get("journal entry")
+            add("control", "billing_release_overridden", f,
+                f"{title}: the billing release{' of ' + order.value if order else ''} was overridden by {ctx.name_of(user)}.",
+                CONTROL, user, record=order.value if order else None)
 
     # ---- who did what on this one document
     prepared, approved, recorded = roles.get("prepared by"), roles.get("approved by"), roles.get("approval recorded by")
@@ -292,6 +407,12 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
             if any(w in empty_heading for w in TIME_WORDS) or any(w in empty_heading for w in HOUR_WORDS):
                 add("control", "no_time_records", first_cell, f"{title}: no time record is on file ('None recorded').", PERSONNEL,
                     table=number)
+            if any(w in empty_heading for w in DISPATCH_WORDS):
+                kind_of_order = document.get("order type") or document.get("category")
+                add("weakness", "no_dispatch_recorded", first_cell,
+                    f"{title}: no delivery is recorded for this order ('None recorded')"
+                    f"{' (order type: ' + kind_of_order.value + ')' if kind_of_order else ''}.", CONTROL, table=number,
+                    order_type=norm_text(kind_of_order.value) if kind_of_order else None)
             filtered = document.get("filter")
             user = ctx.person(filtered.value) if filtered else None
             if is_disclosure and user:
@@ -307,9 +428,66 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
             if columns and "adjustment" in columns[0] or "adjustment" in norm_text(first_cell.section if first_cell else ""):
                 add("register", "later_adjustment_recorded", lead, f"{title}: a later adjustment is recorded ({said(real[0])}).",
                     REGISTER, table=number)
+            column = lambda *words, without=(): next((k for k in first if all(w in norm_key(k) for w in words)
+                                                      and not any(x in norm_key(k) for x in without)), None)
+            cell = lambda r, k: r[k].value.strip() if k and k in r and r[k].value.strip() not in ("-", "") and not _is_none(r[k].value) else None
             if any(w in f"{norm_text(title)} {heading}" for w in ("contract", "agreement")) and any(
                     w in c for c in columns for w in ("contract", "agreement", "reference")):
-                add("register", "contract_on_file", lead, f"{title}: an agreement is on file ({said(real[0])}).", REGISTER, table=number)
+                type_col, start_col = column("type"), column("start") or column("valid from")
+                end_col = column("term", "end") or column("end") or column("valid to") or column("expir")
+                for r in real:
+                    start, end = parse_any_date(cell(r, start_col)), parse_any_date(cell(r, end_col))
+                    add("register", "contract_on_file", next(iter(r.values())), f"{title}: an agreement is on file ({said(r)}).", REGISTER,
+                        table=number, contract_type=cell(r, type_col), reference=next(iter(r.values())).value,
+                        term_start=start.isoformat() if start else None, term_end=end.isoformat() if end else None)
+            note_col = column("delivery note")
+            if note_col:
+                shipped_col = column("shipped")
+                for r in real:
+                    if cell(r, note_col):
+                        add("register", "dispatch_recorded", r[note_col],
+                            f"{title}: delivery note {r[note_col].value} is recorded"
+                            f"{', shipped on ' + cell(r, shipped_col) if cell(r, shipped_col) else ''}.", REGISTER,
+                            delivery_note=r[note_col].value, shipped_on=cell(r, shipped_col))
+            target_col = column("target")
+            booked_col = next((k for k in first if norm_key(k) == "booked"), None) or column("booked", without=("prior",))
+            if target_col and booked_col:
+                credited_col, clawback_col, period_col = column("credited after"), column("clawback due"), column("period", without=("clawback",))
+                for r in real:
+                    target, booked = amount_of(cell(r, target_col)), amount_of(cell(r, booked_col))
+                    if target is None or booked is None:
+                        continue
+                    credited, clawback = amount_of(cell(r, credited_col)), amount_of(cell(r, clawback_col))
+                    who = _owner_of(document, ctx)
+                    add("register", "incentive_statement", r[booked_col],
+                        f"{title}{' of ' + ctx.name_of(who) if who else ''}, period {cell(r, period_col) or 'not stated'}: target "
+                        f"{money(target)}, booked {money(booked)}, so the target is {'met by' if booked >= target else 'missed by'} "
+                        f"{money(abs(booked - target))}"
+                        f"{'; credited after the period ' + money(credited) if credited is not None else ''}"
+                        f"{'; clawback due ' + money(clawback) if clawback is not None else ''}.", REGISTER, who,
+                        period=cell(r, period_col), target=str(target), booked=str(booked), margin=str(booked - target),
+                        credited_after=str(credited) if credited is not None else None,
+                        clawback_due=str(clawback) if clawback is not None else None,
+                        target_locator=r[target_col].locator, target_quote=r[target_col].quote or r[target_col].value)
+            variance_col = column("variance")
+            item_col = next((k for k in first if norm_key(k) in ("item", "item no", "item no.", "item number", "sku", "part", "article")), None)
+            if variance_col and item_col and any(w in f"{norm_text(title)} {' '.join(columns)}" for w in ("count", "book quantity")):
+                moved = [(r, v) for r, v in ((r, amount_of(cell(r, variance_col))) for r in real) if v]
+                if moved:
+                    top_row, top = max(moved, key=lambda rv: abs(rv[1]))
+                    net_field = labelled(document, "net variance", "total variance")
+                    net = amount_of(net_field.value) if net_field else None
+                    if net is None:
+                        net = sum(v for _, v in moved)
+                    counter = roles.get("counted by")
+                    described = column("description")
+                    item = f"{top_row[item_col].value}{' (' + cell(top_row, described) + ')' if cell(top_row, described) else ''}"
+                    add("weakness", "stock_count_variance", top_row[variance_col],
+                        f"{title}: {len(moved)} of {len(real)} counted line(s) carry a variance; item {item} carries {money(top)} of the "
+                        f"net variance {money(net)}"
+                        f"{'; counted by ' + ctx.name_of(counter[0]) if counter else ''}.", CONTROL,
+                        item=top_row[item_col].value, item_variance=str(top), net_variance=str(net), lines_with_variance=len(moved),
+                        lines=len(real), counted_by=counter[0] if counter else None)
             if any(w in heading for w in ("hr action", "personnel action")):
                 for r in real:
                     text = norm_text(" ".join(c.value for c in r.values()))
@@ -392,6 +570,12 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
             if "approv" in what.value.lower() and new.value.lower().startswith("approv"):
                 add("control", "approval_set_by", new,
                     f"{title}: {who.value} set '{what.value}' to '{new.value}'.", CONTROL, user, changed_at=changed_at)
+            elif any(w in what.value.lower() for w in ("hold", "release")) and new.value.lower().startswith("releas"):
+                old_value = next((v.value for k, v in cells.items() if k.startswith("old")), None)
+                add("control", "release_hold_lifted", new,
+                    f"{title}: {who.value} set '{what.value}' from '{old_value or 'unknown'}' to '{new.value}'"
+                    f"{' on ' + cells['record'].value if 'record' in cells else ''}.", CONTROL, user, changed_at=changed_at,
+                    record=cells["record"].value if "record" in cells else None, old_value=old_value)
             elif "dup" in what.value.lower() and "overrid" in new.value.lower():
                 add("control", "duplicate_check_overridden", new,
                     f"{title}: {who.value} set '{what.value}' to '{new.value}'"
@@ -403,20 +587,28 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                     f"{title}: {who.value} set '{what.value}' to '{new.value}' on a {record_type} record.", CONTROL, user,
                     changed_at=changed_at, record=cells["record"].value if "record" in cells else None)
 
-    # ---- messages: sender, addressee and text stay together
-    message: dict[str, Field] = {}
+    # ---- messages: sender, addressee, date and the verbatim sentence stay together; fixed patterns say what it is
+    message: dict[str, Any] = {}
 
     def close_message() -> None:
-        sender = message.get("from")
-        text = message.get("text")
-        if sender and text:
-            named = PERSON_VALUE.match(sender.value)
-            user = ctx.person(named.group("token")) if named else None
-            add("message", "message", text,
+        sender, texts = message.get("from"), message.get("texts") or []
+        if sender and texts:
+            subject = message["subject"].value if "subject" in message else None
+            code, points_at, what, index = classify_message(subject, [t.value for t in texts])
+            text = texts[index]
+            users = {}
+            for side in ("from", "to"):
+                named = PERSON_VALUE.match(message[side].value) if side in message else None
+                users[side] = ctx.person(named.group("token")) if named else None
+            person = users["to"] if points_at == "addressee" else users["from"]
+            weighted = code in WEIGHTED_MESSAGES
+            add("message", code, text,
                 f"{title}: message from {sender.value} to {message['to'].value if 'to' in message else 'unknown'}"
-                f"{' on ' + message['sent'].value if 'sent' in message else ''}: \"{text.value}\"", CORRESPONDENCE, user,
-                to=message["to"].value if "to" in message else None, sent=message["sent"].value if "sent" in message else None,
-                subject=message["subject"].value if "subject" in message else None)
+                f"{' on ' + message['sent'].value if 'sent' in message else ''}: \"{text.value}\" "
+                f"({what}{'' if weighted else '; no weight'}).", CORRESPONDENCE, person,
+                sender=users["from"], addressee=users["to"], to=message["to"].value if "to" in message else None,
+                sent=message["sent"].value if "sent" in message else None, subject=subject, what=what, weighted=weighted,
+                said=" ".join([subject or ""] + [t.value for t in texts]))
         message.clear()
 
     for f in document.fields:
@@ -426,8 +618,8 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
             message["from"] = f
         elif f.kind == "pair" and key in MESSAGE_KEYS and message:
             message[key] = f
-        elif f.kind == "text" and message and "text" not in message:
-            message["text"] = f
+        elif f.kind == "text" and message:
+            message.setdefault("texts", []).append(f)
     close_message()
     return facts
 
@@ -568,6 +760,11 @@ def answer_facts(documents: Iterable[tuple[str, Document]], transaction_id: str,
             fact.statement += " The account is keyed under this same name: the holder is the named payee."
 
     facts.extend(cross_checks(documents, facts, transaction_id, ctx, paid_into))
+    facts.extend(receiving_checks(documents, transaction_id, ctx))
+    relate_messages(documents, facts, ctx)
+    facts.extend(claim_receipt_checks(documents, transaction_id, ctx))
+    facts.extend(sales_checks(documents, facts, transaction_id, ctx))
+    facts.extend(agreement_check(documents, facts, transaction_id, ctx))
     facts.extend(unconfirmed_facts(everything, transaction_id, ctx))
     return facts
 
@@ -830,6 +1027,377 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
                                          f"in full ({total} entr{'y' if total == 1 else 'ies'}): it holds no declaration by {who} for {about}.",
                                          None, user, rows_searched=total))
     return out
+
+
+# ---- cross-checks of the second round: receiving, messages, claims against receipts, sales, agreements ------------
+
+def _fact(ctx: Context, transaction_id: str, document_id: str, document: Document, f: Field, kind: str, code: str,
+          statement: str, family: str, person: str | None = None, **detail: Any) -> Fact:
+    return Fact(type=kind, code=code, label=f.key, value=f.value, statement=statement, family=family, person_id=person,
+                person_name=ctx.name_of(person), document_id=document_id, filename=document.filename,
+                document_title=document.title or document.filename, transaction_id=transaction_id, detail=detail, **_source(f))
+
+
+def _cited(transaction_id: str, document_id: str, document: Document, f: Field, statement: str) -> dict:
+    return {"source_type": "requested_document", "id": document_id, "transaction_id": transaction_id, "unit": f.unit,
+            "locator": f.locator, "quote": f.quote or f.value, "statement": statement}
+
+
+def _person_under(document: Document, ctx: Context, *keys: str) -> tuple[str, Field] | None:
+    """The employee named under one of these labels (name with an ID the staff records know), with the field."""
+    for f in document.fields:
+        if f.kind in ("pair", "cell") and norm_key(f.key) in keys:
+            named = PERSON_VALUE.match(f.value)
+            user = ctx.person(named.group("token")) if named else None
+            if user:
+                return user, f
+    return None
+
+
+def kind_of_order(value: str | None) -> str | None:
+    """'goods', 'services' or None (not stated, or neither word)."""
+    text = norm_text(value)
+    if any(w in text for w in SERVICE_WORDS):
+        return "services"
+    return "goods" if any(w in text for w in GOODS_WORDS) else None
+
+
+def receiving_checks(documents: list[tuple[str, Document]], transaction_id: str, ctx: Context) -> list[Fact]:
+    """Who ordered, who accepted the delivery, and what the stores log says about it.
+
+    For goods the three-way match rests on the stores: somebody other than the requester books the delivery in. A
+    requester who accepts the delivery of their own goods order while the stores log holds no entry has bypassed that
+    match, and the documents say so by name. Services are not booked through the stores, so an empty log says nothing
+    there; an order whose category is not stated is not judged.
+    """
+    out: list[Fact] = []
+
+    def order_number(document: Document) -> str | None:
+        own = document.get("purchase order") or document.get("order")
+        if own is None and "order" in norm_text(document.title):
+            own = document.get("no.") or document.get("no") or document.get("number")
+        return norm_text(own.value) if own else None
+
+    orders, receipts = [], []
+    for document_id, document in documents:
+        if document.status != READ:
+            continue
+        requested = _person_under(document, ctx, "requested by", "requester", "ordered by")
+        accepted = _person_under(document, ctx, "accepted by", "received by", "goods accepted by")
+        if requested:
+            orders.append((document_id, document, requested, order_number(document)))
+        if accepted:
+            log = next((f for f in document.fields if f.kind in ("pair", "cell") and "stores log" in norm_key(f.key)), None)
+            receipts.append((document_id, document, accepted, order_number(document), log))
+    for document_id, document, (acceptor, accepted_field), number, log in receipts:
+        title = document.title or document.filename
+        matching = [o for o in orders if o[3] and number and o[3] == number]
+        if not matching and len(orders) == 1 and not (orders[0][3] and number):
+            matching = orders
+        category = document.get("category") or document.get("order type") or next(
+            (c for c in (o[1].get("category") or o[1].get("order type") for o in matching) if c), None)
+        kind = kind_of_order(category.value if category else None)
+        empty = log is not None and (_is_none(log.value) or log.value.strip() in ("-", ""))
+        if log is not None and not empty:
+            logger = _person_under(document, ctx, "logged by")
+            out.append(_fact(ctx, transaction_id, document_id, document, log, "register", "stores_log_entry_recorded",
+                             f"{title}: the stores log carries the delivery ('{log.key}': {log.value}"
+                             f"{', logged by ' + ctx.name_of(logger[0]) if logger else ''}).", REGISTER, None,
+                             logged_by=logger[0] if logger else None, order=number))
+        elif empty and kind == "services":
+            out.append(_fact(ctx, transaction_id, document_id, document, log, "register", "no_stores_log_for_services",
+                             f"{title}: the stores log holds no entry; the order is for services ('{category.value}'), which are "
+                             "not booked through the stores.", REFERENCE, None, order=number))
+        elif empty:
+            out.append(_fact(ctx, transaction_id, document_id, document, log, "weakness", "no_stores_log_entry",
+                             f"{title}: the stores log holds no entry for this delivery ('{log.value}'); "
+                             f"{'the order is for goods' if kind == 'goods' else 'the category of the order is not stated'}.",
+                             CONTROL, None, category=kind, order=number))
+        for order_id, order_document, (requester, requested_field), _ in matching:
+            if requester != acceptor:
+                continue
+            who = ctx.name_of(requester)
+            order_title = order_document.title or order_document.filename
+            cited = [_cited(transaction_id, order_id, order_document, requested_field,
+                            f"{order_title}{' ' + number.upper() if number else ''}: requested by {who} ('{requested_field.key}').")]
+            same = _fact(ctx, transaction_id, document_id, document, accepted_field, "weakness", "order_accepted_by_requester",
+                         f"{who} requested the order ({order_title}) and accepted its delivery ({title}).", CONTROL, requester,
+                         order=number, category=kind)
+            same.support = list(cited)
+            out.append(same)
+            if empty and kind == "goods":
+                bypass = _fact(ctx, transaction_id, document_id, document, accepted_field, "control", "own_order_accepted_without_stores_log",
+                               f"{who} requested the goods order{' ' + number.upper() if number else ''} and accepted its delivery "
+                               f"themselves ('{accepted_field.key}'), and the stores log holds no entry for it: the three-way match "
+                               "was bypassed by the requester.", CONTROL, requester, order=number, category=kind)
+                bypass.support = cited + [
+                    _cited(transaction_id, document_id, document, log, f"{title}: the stores log holds no entry ('{log.key}': {log.value})."),
+                    _cited(transaction_id, document_id, document, category, f"{title}: the order is for goods ('{category.key}': {category.value}).")]
+                out.append(bypass)
+    return out
+
+
+def relate_messages(documents: list[tuple[str, Document]], facts: list[Fact], ctx: Context) -> None:
+    """Say for every message whether it speaks about this entry: it names the counterparty or one of the document numbers.
+
+    The mail archive is searched by supplier, order and person, so it returns mails about other orders too. A message
+    counts for this entry only if its own words name the counterparty or a number that stands on the entry's documents.
+    """
+    if not any(f.type == "message" for f in facts):
+        return
+    names, ids = counterparties(documents, ctx)
+    numbers: set[str] = set()
+    for _, document in documents:
+        if document.status != READ:
+            continue
+        for f in document.pairs():
+            if norm_key(f.key) in REFERENCE_KEYS and DOCUMENT_NUMBER.match(f.value.strip()):
+                numbers.add(f.value.strip().lower())
+    for fact in facts:
+        if fact.type != "message":
+            continue
+        said = norm_text(fact.detail.get("said"))
+        fact.detail["about"] = sorted({n for n in names if len(n) >= 5 and n in said}
+                                      | {i for i in ids | numbers if re.search(r"(?<![a-z0-9])" + re.escape(i) + r"(?![a-z0-9])", said)})
+
+
+def claim_receipt_checks(documents: list[tuple[str, Document]], transaction_id: str, ctx: Context) -> list[Fact]:
+    """Every line of an expense claim against its receipt, which is another document (a slip, a PDF, a photo).
+
+    A receipt belongs to a claim line when the merchant of the line is printed on it and, where both carry a date, the
+    dates are equal. A line above its receipt total is the pattern 'the claim states more than the receipt', told for
+    the claimant with both quotes; a line equal to its receipt speaks for that claim; a line without any receipt among
+    the documents is told as such and decides nothing. An amount read from a photo is used only if a second read
+    confirmed it (the documents arrive here without their unconfirmed fields).
+    """
+    out: list[Fact] = []
+    receipts = []
+    for document_id, document in documents:
+        if document.status != READ:
+            continue
+        number = labelled(document, "receipt no.", "receipt no", "receipt number", "receipt")
+        total = labelled(document, "total", "grand total", "total paid", "amount paid")
+        if total is None or amount_of(total.value) is None:
+            continue
+        if number is None and "receipt" not in norm_text(f"{document.title} {document.filename}"):
+            continue
+        when = labelled(document, "date", "receipt date")
+        printed = ({norm_text(text) for _, text in document.text_lines}
+                   | {norm_text(f.value) for f in document.fields if f.kind in ("text", "heading")} | {norm_text(document.title)})
+        receipts.append({"id": document_id, "document": document, "number": number.value if number else None, "total": total,
+                         "amount": amount_of(total.value), "date": parse_any_date(when.value) if when else None,
+                         "printed": printed - {""}})
+    if not receipts:
+        return out
+    claimed_once: dict[str, tuple[Decimal, Field]] = {}
+    for document_id, document in documents:
+        if document.status != READ:
+            continue
+        title = document.title or document.filename
+        claimant = _owner_of(document, ctx)
+        claim = document.get("claim") or document.get("claim no") or document.get("claim no.")
+        for rows in document.tables().values():
+            first = rows[0] if rows else {}
+            claimed_col = next((k for k in first if "claimed" in norm_key(k).split()), None)
+            merchant_col = next((k for k in first if norm_key(k) in ("merchant", "vendor", "supplier", "payee", "paid to", "shop")), None)
+            if not claimed_col or not merchant_col:
+                continue
+            date_col = next((k for k in first if "date" in norm_key(k).split()), None)
+            note_col = next((k for k in first if norm_key(k) in ("note", "notes", "remark", "remarks", "comment")), None)
+            line_col = next((k for k in first if norm_key(k) in ("line", "#", "pos", "position")), None)
+            for position, r in enumerate(rows, start=1):
+                claimed = amount_of(r[claimed_col].value) if claimed_col in r else None
+                merchant = norm_text(r[merchant_col].value) if merchant_col in r else ""
+                if claimed is None or not merchant or merchant == "-":
+                    continue
+                when = parse_any_date(r[date_col].value) if date_col and date_col in r else None
+                line = r[line_col].value if line_col and line_col in r else str(position)
+                told = (f"{title}{' ' + claim.value if claim else ''}: line {line} ({r[merchant_col].value}"
+                        f"{', ' + when.isoformat() if when else ''}) claims {money(claimed)}")
+                found = [x for x in receipts if x["id"] != document_id
+                         and any(merchant == p or (len(merchant) >= 4 and merchant in p) for p in x["printed"])
+                         and (x["date"] is None or when is None or x["date"] == when)]
+                base = {"claim": claim.value if claim else None, "line": line, "merchant": r[merchant_col].value,
+                        "expense_date": when.isoformat() if when else None, "claimed": str(claimed)}
+                if len(found) != 1:
+                    if not found:
+                        note = r[note_col].value if note_col and note_col in r and r[note_col].value.strip() not in ("-", "") else None
+                        out.append(_fact(ctx, transaction_id, document_id, document, r[claimed_col], "weakness", "claim_line_without_receipt",
+                                         f"{told}; no receipt for it is among the documents"
+                                         f"{' (note on the line: ' + note + ')' if note else ''}.", RECEIPT, claimant, **base, note=note))
+                    continue
+                receipt = found[0]
+                receipt_title = receipt["document"].title or receipt["document"].filename
+                name = f"receipt {receipt['number']}" if receipt["number"] else "the receipt"
+                cited = [_cited(transaction_id, receipt["id"], receipt["document"], receipt["total"],
+                                f"{receipt_title}: {name} of {r[merchant_col].value}"
+                                f"{' dated ' + receipt['date'].isoformat() if receipt['date'] else ''} totals {money(receipt['amount'])} "
+                                f"('{receipt['total'].key}': {receipt['total'].value}).")]
+                detail = {**base, "receipt": str(receipt["amount"]), "receipt_no": receipt["number"], "receipt_document_id": receipt["id"],
+                          "receipt_verification": receipt["total"].verification, "receipt_locator": receipt["total"].locator,
+                          "receipt_quote": receipt["total"].quote or receipt["total"].value}
+                if claimed > receipt["amount"]:
+                    fact = _fact(ctx, transaction_id, document_id, document, r[claimed_col], "control", "claim_exceeds_receipt",
+                                 f"{told}; {name} of that merchant{' and date' if receipt['date'] and when else ''} totals "
+                                 f"{money(receipt['amount'])}: the claim states {money(claimed - receipt['amount'])} more than the receipt.",
+                                 RECEIPT, claimant, **detail, difference=str(claimed - receipt["amount"]))
+                else:
+                    fact = _fact(ctx, transaction_id, document_id, document, r[claimed_col], "register", "claim_line_matches_receipt",
+                                 f"{told}; {name} of that merchant{' and date' if receipt['date'] and when else ''} totals "
+                                 f"{money(receipt['amount'])}: "
+                                 f"{'equal' if claimed == receipt['amount'] else 'the claim is below the receipt'}.", RECEIPT, claimant, **detail)
+                fact.support = cited
+                out.append(fact)
+                if receipt["id"] in claimed_once and claimed_once[receipt["id"]][0] == claimed == receipt["amount"]:
+                    twice = _fact(ctx, transaction_id, document_id, document, r[claimed_col], "control", "same_receipt_claimed_twice",
+                                  f"{told}; {name} is the receipt of an earlier line with the same amount: one receipt, claimed twice.",
+                                  RECEIPT, claimant, **detail, first_locator=claimed_once[receipt["id"]][1].locator)
+                    twice.support = cited
+                    out.append(twice)
+                claimed_once.setdefault(receipt["id"], (claimed, r[claimed_col]))
+    return out
+
+
+def sales_checks(documents: list[tuple[str, Document]], facts: list[Fact], transaction_id: str, ctx: Context) -> list[Fact]:
+    """A contract's term against the invoice date, an incentive statement against this invoice, and a credit note's reason.
+
+    * A contract on file explains something only while it is in force: a contract whose term does not cover the date of
+      the invoice (else of the entry) is re-coded ``contract_not_in_force`` and exonerates nobody.
+    * A representative's target that was met by less than this one invoice was met only through it: a lead on the
+      representative, never proof. Invoices credited after the period are set against the same margin.
+    * A credit note that gives a return as its reason is a return only if the ledger books the goods back into stock.
+    """
+    out: list[Fact] = []
+    entry = ctx.entries.get(transaction_id) or {}
+    posted = parse_any_date(entry.get("posting_date"))
+    readable = [(document_id, document) for document_id, document in documents if document.status == READ]
+    invoice_date = None
+    for _, document in readable:
+        f = labelled(document, "invoice date") or (labelled(document, "date") if "invoice" in norm_text(document.title) else None)
+        if f is not None and parse_any_date(f.value):
+            invoice_date = parse_any_date(f.value)
+            break
+    reference = invoice_date or posted
+    about = f"the {'invoice' if invoice_date else 'entry'} date {reference.isoformat()}" if reference else ""
+
+    for fact in [f for f in facts if f.code == "contract_on_file"]:
+        start, end = parse_any_date(fact.detail.get("term_start")), parse_any_date(fact.detail.get("term_end"))
+        if reference is None or (start is None and end is None):
+            continue
+        kind = fact.detail.get("contract_type") or "type not stated"
+        term = f"{start.isoformat() if start else 'an unstated date'} to {end.isoformat() if end else 'an open end'}"
+        name = f"contract {fact.detail.get('reference') or ''} ({kind})".replace("  ", " ")
+        if (start is None or start <= reference) and (end is None or reference <= end):
+            out.append(Fact(**{**fact.as_dict(), "code": "contract_covers_date",
+                               "statement": f"{fact.document_title}: {name} runs from {term} and covers {about}.",
+                               "detail": {**fact.detail, "date": reference.isoformat(),
+                                          "advance_billing": any(w in norm_text(kind) for w in ADVANCE_BILLING_WORDS)}}))
+        else:
+            fact.code, fact.type, fact.family = "contract_not_in_force", "weakness", CONTROL
+            fact.statement = f"{fact.document_title}: {name} ran from {term}; it does not cover {about}."
+            fact.detail["date"] = reference.isoformat()
+
+    # ---- the representative's incentive statement against this invoice
+    statements: dict[tuple, Fact] = {}
+    for fact in facts:
+        if fact.code == "incentive_statement":
+            key = (fact.person_id, fact.detail.get("period"))
+            if key not in statements or (statements[key].detail.get("credited_after") is None and fact.detail.get("credited_after") is not None):
+                statements[key] = fact
+    if statements:
+        rep = next((found for _, document in readable
+                    if (found := _person_under(document, ctx, "sales representative", "sales rep", "account executive", "account manager"))), None)
+        net = next(((document_id, document, f) for document_id, document in readable
+                    if (f := labelled(document, "net order value", "net invoice value", "net amount", "net")) and amount_of(f.value) is not None), None)
+        shipped = next((d for d in (parse_any_date(f.detail.get("shipped_on")) for f in facts if f.code == "dispatch_recorded") if d), None)
+        when = invoice_date or shipped or posted
+        for statement in statements.values():
+            if rep and statement.person_id and rep[0] != statement.person_id:
+                continue
+            who = statement.person_name or "the representative"
+            margin = Decimal(statement.detail["margin"])
+            target, booked = money(Decimal(statement.detail["target"])), money(Decimal(statement.detail["booked"]))
+            bounds = period_bounds(statement.detail.get("period"))
+            period = statement.detail.get("period") or "the period"
+            if net and bounds and when and bounds[0] <= when <= bounds[1] and Decimal(0) <= margin < amount_of(net[2].value):
+                lead = Fact(**{**statement.as_dict(), "type": "weakness", "code": "target_met_only_through_this_invoice", "family": CONTROL,
+                               "statement": f"{statement.document_title} of {who}, {period}: target {target}, booked {booked}. The margin of "
+                                            f"{money(margin)} is smaller than this one invoice ({money(amount_of(net[2].value))}, "
+                                            f"dated {when.isoformat()}): the target was met only through it. A lead, not proof.",
+                               "detail": {**statement.detail, "invoice_net": str(amount_of(net[2].value)), "invoice_date": when.isoformat()}})
+                lead.support = [_cited(transaction_id, net[0], net[1], net[2],
+                                       f"{net[1].title or net[1].filename}: '{net[2].key}' is {net[2].value}.")]
+                out.append(lead)
+            credited = Decimal(statement.detail["credited_after"]) if statement.detail.get("credited_after") is not None else None
+            if credited is not None and credited > 0:
+                clawback = statement.detail.get("clawback_due")
+                due = f"; clawback due {money(Decimal(clawback))}" if clawback is not None else ""
+                if margin - credited >= 0:
+                    out.append(Fact(**{**statement.as_dict(), "code": "target_met_without_credited_invoices",
+                                       "statement": f"{statement.document_title} of {who}, {period}: target {target}, booked {booked}; "
+                                                    f"{money(credited)} was credited after the period. The target stays met by "
+                                                    f"{money(margin - credited)} without it{due}.",
+                                       "detail": {**statement.detail, "margin_without_credited": str(margin - credited)}}))
+                else:
+                    out.append(Fact(**{**statement.as_dict(), "type": "weakness", "code": "target_met_only_with_credited_invoices",
+                                       "family": CONTROL,
+                                       "statement": f"{statement.document_title} of {who}, {period}: target {target}, booked {booked}; "
+                                                    f"{money(credited)} was credited after the period, more than the margin of "
+                                                    f"{money(margin)}: without those invoices the target would have been missed{due}. "
+                                                    "A lead, not proof.",
+                                       "detail": {**statement.detail, "margin_without_credited": str(margin - credited)}}))
+
+    # ---- a credit note and its reason, against what the ledger books
+    for document_id, document in readable:
+        if "credit" not in norm_text(f"{document.title} {document.filename}"):
+            continue
+        reason = labelled(document, "reason", "reason for credit", "credit reason")
+        if reason is None:
+            continue
+        title = document.title or document.filename
+        returned = any(w in norm_text(reason.value) for w in ("return", "sent back", "rejected"))
+        stock = [line for line in entry.get("lines") or [] if any(w in norm_text(line.get("account")) for w in ("inventor", "stock", "finished goods"))
+                 and amount_of(line.get("debit")) and "adj" not in norm_text(line.get("account"))]
+        if returned and stock:
+            line = stock[0]
+            fact = _fact(ctx, transaction_id, document_id, document, reason, "register", "credit_note_is_return",
+                         f"{title}: the reason given is '{reason.value}', and the ledger books the goods back into stock in the same "
+                         f"entry ({line['account']}, debit {line['debit']}): a return, not the reversal of a sale that never happened.",
+                         REGISTER, None, reason=reason.value)
+            fact.support = [{"source_type": "ledger", "id": entry["file"], "transaction_id": entry["entry_number"], "unit": "line",
+                             "locator": str(line["line"]), "quote": line["quote"],
+                             "statement": f"The ledger books {line['account']} with a debit of {line['debit']} in {entry['entry_number']}."}]
+            out.append(fact)
+        else:
+            out.append(_fact(ctx, transaction_id, document_id, document, reason, "register", "credit_note_reason",
+                             f"{title}: the reason given is '{reason.value}'"
+                             + ("; the ledger lines of the entry show no goods booked back into stock." if returned and entry.get("lines")
+                                else "; the ledger lines of the entry are not on file to check it." if returned else "."),
+                             REGISTER, None, reason=reason.value, returned=returned))
+    return out
+
+
+def agreement_check(documents: list[tuple[str, Document]], facts: list[Fact], transaction_id: str, ctx: Context) -> list[Fact]:
+    """A purpose that refers to an agreement, checked against every document behind the entry: is that agreement there?
+
+    Said only when all documents could be read: a claim that something is absent needs the full check.
+    """
+    if any(document.status != READ for _, document in documents) or any(f.code in ("contract_on_file", "contract_covers_date") for f in facts):
+        return []
+    said = next(((document_id, document, f) for document_id, document in documents for f in document.pairs()
+                 if norm_key(f.key) in ("purpose", "reason", "payment purpose", "description")
+                 and re.search(r"\b(?:agreement|contract)\b", f.value, re.I)), None)
+    if said is None:
+        return []
+    empty = {f.document_id for f in facts if f.code == "empty_table"}
+    if any(re.search(r"agreement|contract", f"{document.title} {document.filename}", re.I) and document_id not in empty
+           for document_id, document in documents):
+        return []
+    document_id, document, f = said
+    titles = "; ".join(dict.fromkeys(d.title or d.filename for _, d in documents))
+    return [_fact(ctx, transaction_id, document_id, document, f, "weakness", "agreement_referred_to_not_on_file",
+                  f"{document.title or document.filename}: the {f.key.lower()} reads '{f.value}', and none of the {len(documents)} "
+                  f"documents behind the entry is that agreement ({titles}).", CONTROL, None, documents=len(documents))]
 
 
 PERSONNEL_TITLE_WORDS = ("personnel", "employee file", "staff file", "hr file", "employee record")

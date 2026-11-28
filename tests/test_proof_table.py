@@ -132,9 +132,14 @@ def names(result):
 
 def test_the_table_has_a_row_for_every_kind_the_engine_decides():
     table = proof.explanation_table()
-    assert [r["key"] for r in table] == ["self_approval", "interest", "early_payment", "duplicate_payment", "expense_claims",
-                                         "payee_not_in_master", "payroll_gap"]
+    assert [r["key"] for r in table] == ["self_approval", "interest", "early_payment", "goods_past_stores", "duplicate_payment",
+                                         "expense_claims", "payee_not_in_master", "sale_without_shipment", "credit_note",
+                                         "stock_count", "split_orders", "costs_to_fixed_assets", "payroll_gap"]
     assert all(r["clearing_scope"] == "case" for r in table)
+    # one measured exception: a supplier paid within days as a rule that turns out to have short terms lowers its siblings
+    assert proof.clearing_scope("early_payment", "25_supplier_paid_within_days+repeats") == "family"
+    assert proof.clearing_scope("early_payment", "20_fast_payment") == "case"
+    assert proof.clearing_scope("interest", "25_supplier_paid_within_days") == "case"
     assert all(r[k] for r in table for k in ("situation", "innocent", "holds", "refuted", "undecided", "follow_up"))
 
 
@@ -142,8 +147,14 @@ def test_the_table_has_a_row_for_every_kind_the_engine_decides():
 
 def test_self_approval_holds_under_a_delegation_is_refuted_by_an_override_and_is_undecided_without_one():
     rules = ["self_approval"]
-    covered = proof.assess("U1", facts_of({"voucher.csv": VOUCHER}), rules=rules, free_checks={"self_approval": proof.HOLDS})
+    covered = proof.assess("U1", facts_of({"voucher.csv": SAME_PERSON}), rules=rules, free_checks={"self_approval": proof.HOLDS})
     assert covered["explanation"]["outcome"] == proof.HOLDS and covered["level"] == 2 and proof.RATIO_INNOCENT in names(covered)
+    # a delegation covers the date, but the voucher records the route 'override': the delegate approved their own entry
+    # outside the workflow. That is said as it is documented and stays undecided; nobody is cleared, nobody is accused.
+    both = proof.assess("U1", facts_of({"voucher.csv": VOUCHER}), rules=rules, free_checks={"self_approval": proof.HOLDS})
+    assert outcome(both, "self_approval") == proof.UNDECIDED and both["explanation"]["outcome"] == proof.UNDECIDED
+    assert both["level"] == 2 and proof.RATIO_INNOCENT not in names(both) and proof.RATIO_REFUTED not in names(both)
+    assert "delegation covers the posting date" in both["note"] and "'override'" in both["note"]
     overridden = proof.assess("U1", facts_of({"voucher.csv": VOUCHER}), rules=rules, free_checks={"self_approval": proof.REFUTED})
     assert outcome(overridden, "self_approval") == proof.REFUTED and overridden["level"] == 3
     assert overridden["explanation"]["free_rules"] == ["self_approval"] and "override" in overridden["steps"][-1]["statement"]
