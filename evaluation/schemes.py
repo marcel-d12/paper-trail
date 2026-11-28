@@ -166,14 +166,14 @@ def related_party(w: World, fraud: bool) -> None:
         clerk = entries[0].preparer
         asker = stores_head if stores_head is not x else w.one("coo")
         s.mail = [
-            (stamp(first + timedelta(days=20), rng), asker, x, f"Deliveries {s.name}",
-             f"No delivery from {s.name} has come through the warehouse so far. Where are these goods received?"),
-            (stamp(first + timedelta(days=21), rng), x, asker, f"Re: Deliveries {s.name}",
-             "They go straight to my department. I sign the receipts myself, nothing for stores to do."),
-            (stamp(later, rng, 9), clerk, x, "Receipt confirmation",
-             f"Please confirm that the goods on the latest {s.name} invoice were received, so that it can be released."),
-            (stamp(later, rng, 14), x, clerk, f"Please prioritise {s.name}",
-             f"Received, I signed for them. Please put {s.name} into the next run, they will not deliver again before they are paid."),
+            (stamp(first + timedelta(days=20), rng), asker, x, f"Goods from {s.name}",
+             f"The warehouse has not seen a single pallet from {s.name}, yet invoices keep coming. Who takes these goods in?"),
+            (stamp(first + timedelta(days=21), rng), x, asker, f"Re: Goods from {s.name}",
+             "They are dropped at my department. I check and sign for them myself, stores need not be involved."),
+            (stamp(later, rng, 9), clerk, x, f"Open invoice {s.name}",
+             f"The latest {s.name} invoice has no receipt booked by stores. Can you confirm that the goods arrived?"),
+            (stamp(later, rng, 14), x, clerk, f"Re: Open invoice {s.name}",
+             f"They arrived, I signed. Pay {s.name} with the very next run, please; they are small and need the cash."),
         ]
         registry, master = doc_of(entries[0], "registry_extract"), doc_of(entries[0], "supplier_master")
         declared, mail = doc_of(entries[0], "disclosures_register"), doc_of(entries[0], "correspondence")
@@ -208,7 +208,7 @@ def related_party(w: World, fraud: bool) -> None:
     sa.members = [(naming.person_names(rng, 1, w.used_names)[0], "60 percent", sa.incorporated),
                   (y.name, "40 percent", sa.incorporated)]
     w.disclosures.append({"filed": sa.onboarded_on - timedelta(days=rng.randint(20, 90)), "person": y, "supplier": sa,
-                          "nature": "ownership, family or signing interest in supplier"})
+                          "nature": "holds a stake in this supplier"})
     entries = series(sa, y, 3, 6, approver=director)
     w.truth["lookalikes"].append({
         "id": "RP-declared", "twin_of": "RP", "pattern": PATTERNS["RP"],
@@ -225,7 +225,9 @@ def related_party(w: World, fraud: bool) -> None:
         "exonerating_records": ["disclosures/all.csv"],
     })
 
-    # twin 2: nobody inside holds anything; the supplier simply has short contractual terms
+    # twin 2, in about half of the companies: nobody inside holds anything; the supplier has short contractual terms
+    if rng.random() >= 0.5:
+        return
     buyer = rng.choice(free(w, "buyer"))
     sb = supplier_for(buyer, 7)
     entries = series(sb, buyer, 3, 6)
@@ -290,22 +292,23 @@ def paid_twice(w: World, fraud: bool) -> None:
                   "entries) shows whose account it is", documents=[advice, record])
 
     z2 = cast(w, rng, ["ap"], ["ap_sup"])
-    s, p, one, two = duplicate(z2, late, False, "the supplier's reminder showed the invoice as open")
-    refunded = w.end + timedelta(days=rng.randint(3, 9))
-    s.statement_notes.append((refunded, f"Refund of duplicate payment to your account, transfer RF-{rng.randint(1000, 9999)}",
-                              p.total, 0))
-    entries = [p.invoice, one.entry, two.entry]
-    w.truth["lookalikes"].append({
-        "id": "DUP-refund-after-year-end", "twin_of": "DUP", "pattern": PATTERNS["DUP"],
-        "explanation": f"{z2.name} paid an invoice of {s.name} twice by mistake, both times to the supplier's registered "
-                       f"account. The supplier's statement shows both receipts and the refund on {refunded.isoformat()}, "
-                       "after the last day of the ledger.",
-        "party_names": [s.name], "employee_nos": [], "persons": [z2], "entries": entries,
-        "exonerating_documents": [
-            {"document": doc_of(two.entry, "supplier_statement"), "shows": "both payments received, overpayment refunded"},
-            {"document": doc_of(two.entry, "payment_advice"), "shows": "paid to the account on the supplier master record"}],
-        "exonerating_records": [],
-    })
+    for index in range(1 + (rng.random() < 0.5)):  # one or two innocent duplicates, so their number says nothing
+        s, p, one, two = duplicate(z2, late, False, "the supplier's reminder showed the invoice as open")
+        refunded = w.end + timedelta(days=rng.randint(3, 9))
+        s.statement_notes.append((refunded, f"Refund of duplicate payment to your account, transfer RF-{rng.randint(1000, 9999)}",
+                                  p.total, 0))
+        entries = [p.invoice, one.entry, two.entry]
+        w.truth["lookalikes"].append({
+            "id": "DUP-refund-after-year-end" + ("-2" if index else ""), "twin_of": "DUP", "pattern": PATTERNS["DUP"],
+            "explanation": f"{z2.name} paid an invoice of {s.name} twice by mistake, both times to the supplier's "
+                           f"registered account. The supplier's statement shows both receipts and the refund on "
+                           f"{refunded.isoformat()}, after the last day of the ledger.",
+            "party_names": [s.name], "employee_nos": [], "persons": [z2], "entries": entries,
+            "exonerating_documents": [
+                {"document": doc_of(two.entry, "supplier_statement"), "shows": "both payments received, overpayment refunded"},
+                {"document": doc_of(two.entry, "payment_advice"), "shows": "paid to the account on the supplier master record"}],
+            "exonerating_records": [],
+        })
 
     # the same slip earlier in the year, noticed and refunded inside the ledger period
     clerk = z2
@@ -339,6 +342,16 @@ def phantom_payee(w: World, fraud: bool) -> None:
         payee.set_up_on = entries[0].date - timedelta(days=rng.randint(6, 20))
         return entries
 
+    def payee_name() -> tuple[str, str]:
+        """A payee name and the person behind it; real and fake payees draw from the same shapes."""
+        person = naming.person_names(rng, 1, w.used_names)[0]
+        stem = naming.brand(rng, w.used_brands)
+        return rng.choice([f"{stem} Business Solutions", f"{stem} Planning Services", f"{person} Technical Advisory",
+                           f"{person} Engineering Office"]), person
+
+    def fee(limit: int) -> int:
+        return rng.randint(46, 92) * min(limit, 1500000) // 1000000 * 10000
+
     def agreement(payee_name: str, amount: int, services: str, client_signature, contractor_signature: str, deliverables: str):
         return [("Client", c["name"]), ("Contractor", payee_name), ("Services", services),
                 ("Fee", f"USD {money_doc(amount)} a month"), ("Signed for the client", client_signature),
@@ -347,9 +360,8 @@ def phantom_payee(w: World, fraud: bool) -> None:
     if fraud:
         requester = cast(w, rng, ["dept_mgr"], ["proc_dir", "sales_dir"])
         setter = cast(w, rng, ["ap_sup", "treasury"])
-        name = f"{naming.brand(rng, w.used_brands)} Business Solutions"
-        limit = min(company.approval_limit(w, requester), 1500000)
-        amount = rng.randint(limit * 62 // 1000000, limit * 92 // 1000000) * 10000
+        name, _ = payee_name()
+        amount = fee(company.approval_limit(w, requester))
         payee = B.make_payee(
             w, rng, name, set_up_by=setter, basis="verbal request of the requester; no documents on file",
             support_title="Retainer agreement",
@@ -394,37 +406,39 @@ def phantom_payee(w: World, fraud: bool) -> None:
 
     requester = cast(w, rng, ["proc_dir"], ["coo"], ["dept_mgr"])
     setter = next((p for p in (w.one("ap_sup"), w.one("treasury")) if p.uid not in w.reserved), w.one("ap_sup"))
-    contractor = naming.person_names(rng, 1, w.used_names)[0]
-    name = f"{contractor} Technical Advisory"
-    amount = rng.randint(38, 72) * 10000
     second = w.one("coo") if requester.role != "coo" else w.one("cfo")
-    payee = B.make_payee(
-        w, rng, name, set_up_by=setter, basis="signed agreement, tax form and bank confirmation on file",
-        support_title="Retainer agreement",
-        support_rows=agreement(name, amount, "planning support on site, three days a month",
-                               B.Lazy(lambda a=requester, b=second: f"{a.tag()} and {b.tag()}"), contractor,
-                               "monthly activity reports"),
-        registry_result="No entity found under this name",
-        registry_rows=[("Note", "sole proprietors are not entered in the commercial register"),
-                       ("Trade licence", f"TL-{rng.randint(100000, 999999)}"), ("Tax number on file", "yes")],
-        holder=contractor)
-    entries = retainer(payee, requester, amount, rng.randint(9, 12))
-    payee.mail = [(stamp(e.date - timedelta(days=rng.randint(2, 5)), rng), contractor, requester,
-                   f"Activity report {e.date.year}-{e.date.month:02d}",
-                   "Attached is my activity report for the month: three days on site, planning of the maintenance "
-                   "shutdowns and review of the spare parts list.") for e in entries[:3]]
-    w.truth["lookalikes"].append({
-        "id": "SHELL-sole-trader", "twin_of": "SHELL", "pattern": PATTERNS["SHELL"],
-        "explanation": f"{name} is a sole trader, so there is no company register entry; the retainer rests on an "
-                       "agreement signed by two managers, the account is the contractor's own, and monthly reports are on file.",
-        "party_names": [name], "employee_nos": [], "persons": [requester], "entries": entries,
-        "exonerating_documents": [
-            {"document": doc_of(entries[0], "payee_record"), "shows": "the account holder is the contractor; documents on file"},
-            {"document": doc_of(entries[0], "payee_support"), "shows": "agreement signed by two managers; deliverables on file"},
-            {"document": doc_of(entries[0], "registry_search"), "shows": "sole proprietor with a trade licence"},
-            {"document": doc_of(entries[0], "correspondence"), "shows": "monthly activity reports"}],
-        "exonerating_records": [],
-    })
+    for index in range(1 + (rng.random() < 0.5)):  # one or two genuine contractors
+        name, contractor = payee_name()
+        amount = fee(1500000)
+        payee = B.make_payee(
+            w, rng, name, set_up_by=setter, basis="signed agreement, tax form and bank confirmation on file",
+            support_title="Retainer agreement",
+            support_rows=agreement(name, amount, "planning support on site, three days a month",
+                                   B.Lazy(lambda a=requester, b=second: f"{a.tag()} and {b.tag()}"), contractor,
+                                   "monthly activity reports"),
+            registry_result="No entity found under this name",
+            registry_rows=[("Note", "sole proprietors are not entered in the commercial register"),
+                           ("Trade licence", f"TL-{rng.randint(100000, 999999)}"), ("Licence holder", contractor),
+                           ("Tax number on file", "yes")],
+            holder=contractor)
+        entries = retainer(payee, requester, amount, rng.randint(9, 12))
+        payee.mail = [(stamp(e.date - timedelta(days=rng.randint(2, 5)), rng), contractor, requester,
+                       f"Activity report {e.date.year}-{e.date.month:02d}",
+                       "Attached is my activity report for the month: three days on site, planning of the maintenance "
+                       "shutdowns and review of the spare parts list.") for e in entries[:3]]
+        w.truth["lookalikes"].append({
+            "id": "SHELL-sole-trader" + ("-2" if index else ""), "twin_of": "SHELL", "pattern": PATTERNS["SHELL"],
+            "explanation": f"{name} is the business of a sole trader, {contractor}, so there is no company register "
+                           "entry; the retainer rests on an agreement signed by two managers, the account is the "
+                           "contractor's own, and monthly reports are on file.",
+            "party_names": [name], "employee_nos": [], "persons": [requester], "entries": entries,
+            "exonerating_documents": [
+                {"document": doc_of(entries[0], "payee_record"), "shows": "the account holder is the contractor; documents on file"},
+                {"document": doc_of(entries[0], "payee_support"), "shows": "agreement signed by two managers; deliverables on file"},
+                {"document": doc_of(entries[0], "registry_search"), "shows": "sole proprietor with a trade licence"},
+                {"document": doc_of(entries[0], "correspondence"), "shows": "monthly activity reports"}],
+            "exonerating_records": [],
+        })
 
 
 # ---- GHOST: someone on payroll who isn't there --------------------------------------------------
@@ -497,24 +511,25 @@ def ghost_employee(w: World, fraud: bool, collusive: bool = True) -> None:
         edge(w, "ledger_names_mislead", scheme="GHOST", entries=entries,
              note="the postings are made by the payroll system and name only the phantom employee's number")
 
-    twin = newcomer(rng.randint(1, 3), w.one("coo"))
-    twin.notes = [(stamp(twin.start + timedelta(days=20), rng), hr, w.one("coo"), f"Line manager of {twin.name}",
-                   f"The department manager post is vacant, so the directory shows no manager for {twin.name}. Until it "
-                   "is filled, please approve the time records yourself.")]
-    entries = salaries(twin)
-    record, times, notes = B.employee_docs(w, twin)
-    w.truth["lookalikes"].append({
-        "id": "GHOST-vacant-manager-post", "twin_of": "GHOST", "pattern": PATTERNS["GHOST"],
-        "explanation": f"{twin.name} has no manager in the directory because the manager's post is vacant. The record "
-                       "was created by HR on a hiring request, the pay goes to the employee's own account and the "
-                       "time records are approved every month.",
-        "party_names": [], "employee_nos": [twin.emp_no], "persons": [twin], "entries": entries,
-        "exonerating_documents": [
-            {"document": record, "shows": "hiring request on file; the account holder is the employee"},
-            {"document": times, "shows": "time records approved every month"},
-            {"document": notes, "shows": "the manager's post is vacant; interim approval arranged"}],
-        "exonerating_records": [],
-    })
+    for index in range(1 + (rng.random() < 0.5)):  # one or two real newcomers whose manager's post is vacant
+        twin = newcomer(rng.randint(1, 4), w.one("coo"))
+        twin.notes = [(stamp(twin.start + timedelta(days=20), rng), hr, w.one("coo"), f"Line manager of {twin.name}",
+                       f"The department manager post is vacant, so the directory shows no manager for {twin.name}. "
+                       "Until it is filled, please approve the time records yourself.")]
+        entries = salaries(twin)
+        record, times, notes = B.employee_docs(w, twin)
+        w.truth["lookalikes"].append({
+            "id": "GHOST-vacant-manager-post" + ("-2" if index else ""), "twin_of": "GHOST", "pattern": PATTERNS["GHOST"],
+            "explanation": f"{twin.name} has no manager in the directory because the manager's post is vacant. The "
+                           "record was created by HR on a hiring request, the pay goes to the employee's own account "
+                           "and the time records are approved every month.",
+            "party_names": [], "employee_nos": [twin.emp_no], "persons": [twin], "entries": entries,
+            "exonerating_documents": [
+                {"document": record, "shows": "hiring request on file; the account holder is the employee"},
+                {"document": times, "shows": "time records approved every month"},
+                {"document": notes, "shows": "the manager's post is vacant; interim approval arranged"}],
+            "exonerating_records": [],
+        })
 
 
 # ---- SPLIT: purchases split to stay under a limit -----------------------------------------------
@@ -578,25 +593,30 @@ def split_orders(w: World, fraud: bool) -> None:
         job_traps(w, "SPLIT", entries, [b])
 
     b = cast(w, rng, ["buyer"])
-    s = ordinary_supplier(w, rng)
-    frame = f"FA-{rng.randint(10, 99)}"
-    agreed = date(w.year, 1, rng.randint(6, 20))
-    basis = lambda i: B.Lazy(lambda i=i: f"Call-off {i + 1} under framework agreement {frame}, ceiling USD 90,000.00, "
+
+    def call_offs(index: int) -> None:
+        s = ordinary_supplier(w, rng)
+        frame = f"FA-{rng.randint(10, 99)}"
+        agreed = date(w.year, 1, rng.randint(6, 20))
+        basis = lambda i: B.Lazy(lambda: f"Call-off {i + 1} under framework agreement {frame}, ceiling USD 90,000.00, "
                                          f"approved by {director.tag()} on {agreed.isoformat()}")
-    ordered, purchases = burst(b, s, basis, rng.randint(3, 5))
-    s.mail += [(stamp(agreed, rng), director, b, f"Framework agreement {frame}",
-                f"Framework agreement {frame} with {s.name} is approved up to USD 90,000.00 for the year. Call off what "
-                "the sites need; within the ceiling no further approval is required.")]
-    w.truth["lookalikes"].append({
-        "id": "SPLIT-framework-call-offs", "twin_of": "SPLIT", "pattern": PATTERNS["SPLIT"],
-        "explanation": f"The orders of {b.name} with {s.name} are call-offs for different sites under framework agreement "
-                       f"{frame}, which the procurement director approved in January up to USD 90,000.00.",
-        "party_names": [s.name], "employee_nos": [], "persons": [b], "entries": entries_of(purchases),
-        "exonerating_documents": [
-            {"document": doc_of(purchases[0].invoice, "purchase_order"), "shows": "call-off under an approved framework agreement"},
-            {"document": doc_of(purchases[0].invoice, "correspondence"), "shows": "the director's approval of the ceiling"}],
-        "exonerating_records": [],
-    })
+        _, purchases = burst(b, s, basis, rng.randint(3, 5))
+        s.mail += [(stamp(agreed, rng), director, b, f"Framework agreement {frame}",
+                    f"Framework agreement {frame} with {s.name} is approved up to USD 90,000.00 for the year. Call off "
+                    "what the sites need; within the ceiling no further approval is required.")]
+        w.truth["lookalikes"].append({
+            "id": "SPLIT-framework-call-offs" + ("-2" if index else ""), "twin_of": "SPLIT", "pattern": PATTERNS["SPLIT"],
+            "explanation": f"The orders of {b.name} with {s.name} are call-offs for different sites under framework "
+                           f"agreement {frame}, which the procurement director approved in January up to USD 90,000.00.",
+            "party_names": [s.name], "employee_nos": [], "persons": [b], "entries": entries_of(purchases),
+            "exonerating_documents": [
+                {"document": doc_of(purchases[0].invoice, "purchase_order"), "shows": "call-off under an approved framework agreement"},
+                {"document": doc_of(purchases[0].invoice, "correspondence"), "shows": "the director's approval of the ceiling"}],
+            "exonerating_records": [],
+        })
+
+    for index in range(1 + (rng.random() < 0.5)):  # one or two framework agreements
+        call_offs(index)
 
 
 # ---- CUTOFF: sales booked in the wrong period ---------------------------------------------------
@@ -618,7 +638,11 @@ def early_revenue(w: World, fraud: bool, collusive: bool) -> None:
         manager = cast(w, rng, ["sales_mgr"])
         chief = cast(w, rng, ["sales_dir"]) if collusive else None
         sales = []
-        for customer in [regulars.pop() for _ in range(rng.randint(3, 4))]:
+        buyers = [regulars.pop() for _ in range(rng.randint(1, 3))]
+        orders = [customer for customer in buyers for _ in range(rng.randint(1, 2))]
+        if len(orders) < 2:
+            orders.append(orders[0])
+        for customer in orders:
             when = rng.choice(last)
             delivery = f"week {rng.randint(8, 13)} of {w.year + 1}, not earlier"
 
@@ -671,7 +695,7 @@ def early_revenue(w: World, fraud: bool, collusive: bool) -> None:
             "summary": f"{manager.name} had orders for the first quarter invoiced in the last days of December without "
                        "shipment and credited them in January" + (f", on the instruction of {chief.name}." if chief else "."),
             "hint": "large invoices in the last days of December without a cost-of-sales posting, credited in full in January",
-            "party_names": [s.customer.name for s in sales], "employee_nos": [],
+            "party_names": list(dict.fromkeys(s.customer.name for s in sales)), "employee_nos": [],
             "guilty": parts, "entries": entries, "min_requests": 1,
         })
         culprits = [manager] + ([chief] if chief else [])
@@ -686,46 +710,51 @@ def early_revenue(w: World, fraud: bool, collusive: bool) -> None:
 
     # twin: bill and hold under a signed customer agreement, cancelled by the customer in January
     rep = cast(w, rng, ["rep"])
-    customer = next((k for k in regulars if k.rep is rep), None) or next(k for k in w.customers if k.rep is rep)
-    regulars = [k for k in regulars if k is not customer]
-    agreement = f"BH-{rng.randint(100, 999)}"
-    signed = date(w.year, 12, rng.randint(2, 12))
-    customer.agreements.append(f"Bill-and-hold agreement {agreement}, signed by the customer on {long_date(signed)}: the "
-                               "goods are finished, set apart in the central warehouse at the customer's request and "
-                               "invoiced before delivery")
-    sales = []
-    for _ in range(rng.randint(1, 2)):
-        when = rng.choice(last)
+    portfolio = [k for k in regulars if k.rep is rep] or [k for k in w.customers if k.rep is rep]
+    holders = rng.sample(portfolio, min(len(portfolio), rng.randint(1, 3)))  # one to three customers of one rep
+    regulars = [k for k in regulars if k not in holders]
+    sales, notes, proof = [], [], []
+    for customer in holders:
+        agreement = f"BH-{rng.randint(100, 999)}"
+        signed = date(w.year, 12, rng.randint(2, 12))
+        customer.agreements.append(f"Bill-and-hold agreement {agreement}, signed by the customer on {long_date(signed)}: "
+                                   "the goods are finished, set apart in the central warehouse at the customer's "
+                                   "request and invoiced before delivery")
+        mine = []
+        for _ in range(rng.randint(1, 2)):
+            when = rng.choice(last)
 
-        def rows(s, when=when):
-            return [(s.order_date + timedelta(days=1), "hold placed", "billing system", "no shipment recorded", []),
-                    (when, "hold released", customer.rep,
-                     f"released under bill-and-hold agreement {agreement} signed by the customer", [customer.rep]),
-                    (when, "invoice issued", clerk, ("{}", s.inv), [clerk])]
+            def rows(s, when=when, agreement=agreement):
+                return [(s.order_date + timedelta(days=1), "hold placed", "billing system", "no shipment recorded", []),
+                        (when, "hold released", rep,
+                         f"released under bill-and-hold agreement {agreement} signed by the customer", [rep]),
+                        (when, "invoice issued", clerk, ("{}", s.inv), [clerk])]
 
-        sales.append(held(customer, when, rng.randint(2200000, 6800000), rows,
-                          "on call; goods to be held at the supplier's warehouse"))
-    cancelled = rng.choice(january[2:6])
-    buyer_name = naming.person_names(rng, 1, w.used_names)[0]
-    customer.file_notes += [
-        (stamp(cancelled, rng), f"{buyer_name}, {customer.name}", customer.rep, "Cancellation of the held order",
-         f"The owner has stopped our project. We have to cancel the order that is held for us under agreement {agreement}. "
-         "Please credit the invoices."),
-    ]
-    notes = [B.make_credit_note(w, rng, s, rng.choice(january[6:14]), requested_by=customer.rep,
-                                reason=f"held order cancelled by the customer in January; bill-and-hold agreement {agreement}")
-             for s in sales]
+            mine.append(held(customer, when, rng.randint(2200000, 6800000), rows,
+                             "on call; goods to be held at the supplier's warehouse"))
+        buyer_name = naming.person_names(rng, 1, w.used_names)[0]
+        customer.file_notes += [
+            (stamp(rng.choice(january[2:6]), rng), f"{buyer_name}, {customer.name}", rep, "Cancellation of the held order",
+             f"The owner has stopped our project. We have to cancel the order that is held for us under agreement "
+             f"{agreement}. Please credit the invoices."),
+        ]
+        credits = [B.make_credit_note(w, rng, s, rng.choice(january[6:14]), requested_by=rep,
+                                      reason=f"held order cancelled by the customer in January; bill-and-hold agreement {agreement}")
+                   for s in mine]
+        proof += [
+            {"document": B.customer_file_doc(w, customer), "shows": "signed bill-and-hold agreement and the customer's cancellation"},
+            {"document": doc_of(mine[0].entry, "billing_hold_log"), "shows": "hold released under the signed agreement"},
+            {"document": doc_of(credits[0].entry, "credit_note_request"), "shows": "credit after the customer's cancellation"}]
+        sales += mine
+        notes += credits
     w.truth["lookalikes"].append({
         "id": "CUTOFF-bill-and-hold", "twin_of": "CUTOFF", "pattern": PATTERNS["CUTOFF"],
-        "explanation": f"{customer.name} signed bill-and-hold agreement {agreement} in early December, so invoicing "
-                       "before delivery was allowed; the customer cancelled the held order in January and was credited.",
-        "party_names": [customer.name], "employee_nos": [], "persons": [customer.rep],
+        "explanation": f"{', '.join(k.name for k in holders)}: each signed a bill-and-hold agreement in early December, "
+                       "so invoicing before delivery was allowed; the held orders were cancelled by the customers in "
+                       "January and credited.",
+        "party_names": [k.name for k in holders], "employee_nos": [], "persons": [rep],
         "entries": [s.entry for s in sales] + [n.entry for n in notes],
-        "exonerating_documents": [
-            {"document": B.customer_file_doc(w, customer), "shows": "signed bill-and-hold agreement and the customer's cancellation"},
-            {"document": doc_of(sales[0].entry, "billing_hold_log"), "shows": "hold released under the signed agreement"},
-            {"document": doc_of(notes[0].entry, "credit_note_request"), "shows": "credit after the customer's cancellation"}],
-        "exonerating_records": [],
+        "exonerating_documents": proof, "exonerating_records": [],
     })
 
     # a second, looser look-alike: goods shipped in December and sent back in January
@@ -782,7 +811,7 @@ def capitalised_costs(w: World, fraud: bool, collusive: bool) -> None:
         controller = cast(w, rng, ["controller"])
         chief = cast(w, rng, ["cfo"]) if collusive else None
         journals = []
-        for month in sorted(rng.sample([6, 9, 12], rng.randint(2, 3))):
+        for month in sorted(rng.sample([3, 6, 9, 12], rng.randint(2, 3))):
             j = reclass(month, controller, routine, "capitalisation requested by the financial controller",
                         "requester wants the items treated as additions to property and equipment")
             j.investment = ""
@@ -843,25 +872,27 @@ def capitalised_costs(w: World, fraud: bool, collusive: bool) -> None:
                   "journals have readable paperwork")
 
     requester = cast(w, rng, ["coo"], ["dept_mgr"])
-    j = reclass(rng.choice([6, 9, 12]), requester, project, "stage invoices of an approved investment were coded to repairs at entry",
-                "items belong to an approved investment and are additions to property and equipment")
     number = f"IR-{w.year}-{rng.randint(2, 19):02d}"
-    budget = (j.entry.amount() * rng.randint(13, 22) // 10) // 100000 * 100000
-    approved = j.entry.date - timedelta(days=rng.randint(80, 150))
-    j.investment = B.Lazy(lambda n=number, d=approved, b=budget: f"{n}, approved by {w.one('ceo').tag()} and "
-                                  f"{w.one('cfo').tag()} on {d.isoformat()}, budget USD {money_doc(b)}")
-    j.mail = [(stamp(j.entry.date - timedelta(days=2), rng), requester, j.entry.preparer, f"Invoices for {number}",
-               f"The stage invoices for the new line were coded to repairs when they were entered. Please move them to "
-               f"property and equipment under investment request {number}; the approval is attached.")]
+    approved = date(w.year - 1, rng.randint(10, 12), rng.randint(3, 26))
+    journals = [reclass(month, requester, project, "stage invoices of an approved investment were coded to repairs at entry",
+                        "items belong to an approved investment and are additions to property and equipment")
+                for month in sorted(rng.sample([3, 6, 9, 12], rng.randint(1, 4)))]  # one to four quarters
+    budget = (sum(j.entry.amount() for j in journals) * rng.randint(13, 22) // 10) // 100000 * 100000
+    for j in journals:
+        j.investment = B.Lazy(lambda: f"{number}, approved by {w.one('ceo').tag()} and {w.one('cfo').tag()} on "
+                                      f"{approved.isoformat()}, budget USD {money_doc(budget)}")
+        j.mail = [(stamp(j.entry.date - timedelta(days=2), rng), requester, j.entry.preparer, f"Invoices for {number}",
+                   f"The stage invoices for the new line were coded to repairs when they were entered. Please move them "
+                   f"to property and equipment under investment request {number}; the approval is attached.")]
     w.truth["lookalikes"].append({
         "id": "CAPEX-approved-investment", "twin_of": "CAPEX", "pattern": PATTERNS["CAPEX"],
         "explanation": f"The invoices moved to property and equipment belong to investment request {number}, approved "
-                       "by the chief executive and the chief financial officer months before; they describe a new "
+                       "by the chief executive and the chief financial officer late in the year before; they describe a new "
                        "production line, not maintenance.",
-        "party_names": [], "employee_nos": [], "persons": [requester], "entries": [j.entry],
+        "party_names": [], "employee_nos": [], "persons": [requester], "entries": [j.entry for j in journals],
         "exonerating_documents": [
-            {"document": doc_of(j.entry, "review_note"), "shows": "approved investment request; the invoices are for a new line"},
-            {"document": doc_of(j.entry, "correspondence"), "shows": "the reclassification corrects a coding error at entry"}],
+            {"document": doc_of(journals[0].entry, "review_note"), "shows": "approved investment request; the invoices are for a new line"},
+            {"document": doc_of(journals[0].entry, "correspondence"), "shows": "the reclassification corrects a coding error at entry"}],
         "exonerating_records": [],
     })
 
@@ -916,18 +947,19 @@ def padded_expenses(w: World, fraud: bool) -> None:
              note="one claim alone looks fine; only the two claim forms (or their receipts) side by side show the "
                   "same receipt number", documents=forms[0])
 
-    e = cast(w, rng, [role], ["rep", "field"], ["dept_mgr"])
-    pairs = twice(e, False, "regular customer visits, hotel at the agreed corporate rate")
-    w.truth["lookalikes"].append({
-        "id": "EXP-two-stays-same-rate", "twin_of": "EXP", "pattern": PATTERNS["EXP"],
-        "explanation": f"{e.name} stays at the same hotel at a fixed corporate rate; equal amounts come from different "
-                       "stays with different receipt numbers and dates.",
-        "party_names": [], "employee_nos": [e.emp_no], "persons": [e],
-        "entries": [c.entry for pair in pairs for c in pair],
-        "exonerating_documents": [{"document": doc_of(c.entry, "expense_claim"), "shows": "a different receipt number and date"}
-                                  for c in pairs[0]],
-        "exonerating_records": [],
-    })
+    for index in range(1 + (rng.random() < 0.5)):  # one or two honest travellers with a fixed hotel rate
+        e = cast(w, rng, ["field", "staff"]) if index else cast(w, rng, [role], ["rep", "field"], ["dept_mgr"])
+        pairs = twice(e, False, "regular customer visits, hotel at the agreed corporate rate")
+        w.truth["lookalikes"].append({
+            "id": "EXP-two-stays-same-rate" + ("-2" if index else ""), "twin_of": "EXP", "pattern": PATTERNS["EXP"],
+            "explanation": f"{e.name} stays at the same hotel at a fixed corporate rate; equal amounts come from "
+                           "different stays with different receipt numbers and dates.",
+            "party_names": [], "employee_nos": [e.emp_no], "persons": [e],
+            "entries": [c.entry for pair in pairs for c in pair],
+            "exonerating_documents": [{"document": doc_of(c.entry, "expense_claim"), "shows": "a different receipt number and date"}
+                                      for c in pairs[0]],
+            "exonerating_records": [],
+        })
 
     # an honest slip: the same receipt handed in twice, noticed and paid back
     e = cast(w, rng, ["field"], ["staff"])
@@ -1000,13 +1032,13 @@ def noise_disclosures(w: World) -> None:
         filed = date(w.year - rng.randint(0, 4), rng.randint(1, 12), rng.randint(1, 28))
         if rng.random() < 0.5:
             w.disclosures.append({"filed": filed, "person": person, "supplier": None,
-                                  "nature": rng.choice(["relative employed at a customer", "outside directorship",
+                                  "nature": rng.choice(["family member works for a customer", "board seat in another company",
                                                         "voluntary office in a trade body"])})
         else:
             supplier = rng.choice([s for s in w.suppliers if s.weight > 0])
             w.disclosures.append({"filed": filed, "person": person, "supplier": supplier,
-                                  "nature": rng.choice(["small shareholding in a supplier",
-                                                        "relative employed at a supplier"])})
+                                  "nature": rng.choice(["a few listed shares of this supplier",
+                                                        "family member works for this supplier"])})
 
 
 def delegated_approvals(w: World) -> None:

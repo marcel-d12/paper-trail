@@ -300,7 +300,7 @@ def expense_claim(w: World, c) -> str:
         *_company_head(w),
         *D.h1("Expense claim", f"No. {c.ec} · Submitted on {long_date(c.date)}"),
         *D.kv([("Employee", c.claimant.tag()), ("Employee no", c.claimant.emp_no), ("Approved by", c.approver.tag()),
-               ("Reimbursed to", "the employee's registered account"), ("Note", c.note or "-")]),
+               ("Reimbursed to", "bank account on the employee master record"), ("Note", c.note or "-")]),
         *D.table(["Date", "Category", "Merchant", "Receipt no.", "Amount"],
                  [(line.when.isoformat(), line.category, line.merchant, line.receipt_no or "no receipt required",
                    money_doc(line.amount)) for line in c.lines], right=(4,)),

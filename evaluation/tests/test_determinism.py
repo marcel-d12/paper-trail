@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import html
 import os
 import re
 import subprocess
@@ -59,13 +60,29 @@ def test_nothing_is_copied_from_the_practice_dataset(ds):
     assert len(names) > 1000
     surnames = {n.split()[-1] for n in names if re.fullmatch(r"[A-Z][a-z]+ [A-Z]\. [A-Z][a-z]+", n)}
     stems = {n.split()[0] for n in names} - {n.split()[0] for n in names if re.fullmatch(r"[A-Z][a-z]+ [A-Z]\. [A-Z][a-z]+", n)}
+    # sentences of the practice company's own records: policy wording, declared interests, delegation scopes
+    phrases: set[str] = set()
+    for path in sorted((practice / "records" / "policy").glob("*.html")):
+        text = path.read_text(encoding="utf-8")
+        text = re.sub(r"<(style|title|svg)\b.*?</\1>", " ", text, flags=re.S)
+        phrases |= {" ".join(part.split()) for part in re.sub(r"<[^>]+>", "\n", text).split("\n")}
+    for file, column in (("disclosures/all.csv", "Nature"), ("delegations/all.csv", "Scope")):
+        _, header, rows, _ = read_record(practice / "records" / file)
+        phrases |= {row[header.index(column)] for row in rows}
+    # field labels and policy titles are layout and stay; the checked phrases are the longer value sentences
+    phrases = {html.unescape(p) for p in phrases if len(p) >= 25 and not p.endswith(" policy") and source not in p}
+    assert len(phrases) > 15
     pattern = re.compile("|".join(re.escape(n) for n in sorted(names, key=len, reverse=True)).encode())
+    everything = []
     for path in sorted(ds.dir.rglob("*")):
         if not path.is_file() or path.suffix == ".pdf":
             continue
         data = gzip.decompress(path.read_bytes()) if path.suffix == ".gz" else path.read_bytes()
         hit = pattern.search(data)
         assert hit is None, (path, hit.group(0))
+        everything.append(data)
+    blob = html.unescape(b"\n".join(everything).decode("utf-8"))
+    assert not sorted(p for p in phrases if p in blob)
     # stricter than asked: not even a surname or a company stem is shared
     ours = {p["Name"].split()[-1] for p in ds.staff} | {s["Name"].split()[0] for s in ds.suppliers} \
         | {c["Name"].split()[0] for c in ds.customers}

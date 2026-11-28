@@ -304,26 +304,29 @@ def record_files(w: World) -> tuple[dict[str, str], list[list[str]]]:
             ("Wire payments", "requested in writing; above the requester's limit the next level approves")]),
         ("POL-EXP", "Travel and expenses policy", "Financial controller", [
             ("Second approval from", usd(c["expense_second_approval"])), ("Receipt required from", usd(c["receipt_from"])),
-            ("Receipts", "each receipt may be claimed once"), ("Reimbursement", "to the employee's registered account")]),
+            ("Receipts", "each receipt may be claimed once"),
+            ("Reimbursement", "paid to the bank account held on the employee master record")]),
         ("POL-PAY", "Payments and bank details policy", "Treasury manager", [
             ("Payment runs", " and ".join(days[d] for d in c["run_days"])),
             ("Payment date", "at the due date of the supplier's terms; earlier only where the terms say so"),
-            ("Supplier bank changes", "written notice from the supplier, entered by supplier maintenance"),
-            ("Duplicate check", "may be overridden by accounts payable with a stated reason"),
+            ("Supplier bank changes", "only on a letter from the supplier; keyed by the supplier maintenance team"),
+            ("Duplicate check", "accounts payable may pay a flagged invoice again only with a recorded reason"),
             ("One-time payees", "set up by supplier maintenance or treasury on a documented request")]),
         ("POL-PROC", "Procurement policy", "Procurement director", [
-            ("Purchase order required", "Yes"), ("Three way match", "invoice, order and goods receipt for goods"),
+            ("Purchase order required", "Yes"),
+            ("Three way match", "goods are paid when order, stores receipt and invoice agree"),
             ("Order splitting", "one requirement must not be split into several orders to stay below an approval limit"),
             ("Framework agreements", "call-offs within an approved ceiling need no further approval"),
-            ("New supplier", "requested by the business, set up by supplier maintenance"),
-            ("Interests", "declare before a related supplier is taken on")]),
+            ("New supplier", "a department asks for it; the supplier maintenance team creates the record"),
+            ("Interests", "anyone with a stake in a supplier registers it before the first order")]),
         ("POL-REV", "Revenue recognition policy", "Financial controller", [
-            ("Goods", "on shipment"), ("Bill and hold", "only under a signed customer agreement"),
-            ("Release without shipment", "billing or sales may lift the hold; the change is logged"),
+            ("Goods", "revenue is booked when the goods leave the warehouse"),
+            ("Bill and hold", "allowed where the customer has signed an agreement to that effect"),
+            ("Release without shipment", "sales or receivables can release a billing hold; every release is written to the hold log"),
             ("Credit notes", "requested by sales, entered by receivables, approved by the finance manager")]),
         ("POL-HR", "Personnel records policy", "Payroll manager", [
             ("New employee record", "created by HR on an approved hiring request"),
-            ("Payroll bank details", "signed form from the employee; one account per employee"),
+            ("Payroll bank details", "changed only on a form signed by the employee; one account for each employee"),
             ("Time records", "approved monthly by the line manager")]),
     ]
     for code, title, owner, rows in policies:
