@@ -65,7 +65,7 @@
     "price_drift_min_rho": 0.5,
     "funded_min_amount": 1000.0,
     "funded_max_days": 14,
-    "funded_min_matches": 1,
+    "funded_min_matches": 2,
     "ship_grace_days": 14,
     "unpaid_min_age_days": 90,
     "year_end_days": 35,
