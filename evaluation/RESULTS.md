@@ -14,7 +14,7 @@
 | random sampling of the ledger | 0.8 of 31 | 0 | 0 | 352.4 | 440.5 |
 | monetary unit sampling of the ledger (ISA 530) | 0.8 of 31 | 0 | 0 | 330.5 | 413.1 |
 | random among the flagged entries | 8.6 of 31 | 0 | 0 | 355.6 | 41.3 |
-| by amount among the flagged entries | 7.6 of 31 | 0 | 0 | 352.1 | 46.3 |
+| by amount among the flagged entries | 7.5 of 31 | 0 | 0 | 352.1 | 46.9 |
 
 ## Culprits found after n requests (all companies together)
 
@@ -27,8 +27,8 @@
 | same requests, accuse the name on the ledger lines | 1 | 4 | 6 | 6 | 6 |
 | random sampling of the ledger | 0.2 | 0.2 | 0.3 | 0.6 | 0.8 |
 | monetary unit sampling of the ledger (ISA 530) | 0.1 | 0.1 | 0.5 | 0.7 | 0.8 |
-| random among the flagged entries | 1.3 | 2.2 | 2.9 | 4.8 | 8.6 |
-| by amount among the flagged entries | 0.6 | 1.5 | 2.2 | 4.2 | 7.6 |
+| random among the flagged entries | 1.4 | 2.5 | 3.3 | 4.8 | 8.6 |
+| by amount among the flagged entries | 0.4 | 1.1 | 2 | 4.1 | 7.5 |
 
 ## Per company
 
@@ -60,7 +60,7 @@
 | synth-3 | random | 0.2 of 6 | 0 | 0 | 58.7 | cap |
 | synth-3 | mus | 0 of 6 | 0 | 0 | 54.9 | cap |
 | synth-3 | random_flagged | 1 of 6 | 0 | 0 | 60 | cap |
-| synth-3 | mus_flagged | 0.9 of 6 | 0 | 0 | 60 | cap |
+| synth-3 | mus_flagged | 0.8 of 6 | 0 | 0 | 60 | cap |
 | synth-4 | ours | 1 of 5 | 0 | 0 | 16 | stop line reached |
 | synth-4 | ours_to_cap | 2 of 5 | 0 | 0 | 60 | cap reached |
 | synth-4 | ours_p50 | 1 of 5 | 0 | 0 | 16 | stop line reached |
@@ -171,9 +171,9 @@ None.
 
 | Company | Load | Rules | First export | Our loop | Baselines | Total |
 |---|---|---|---|---|---|---|
-| synth-1 | 0 | 19 | 0.9 | 12.1 | 50.7 | 153.9 |
-| synth-2 | 0 | 22.9 | 0.4 | 10.7 | 52.4 | 159.3 |
-| synth-3 | 0 | 20.2 | 0.6 | 14.1 | 54.6 | 171 |
-| synth-4 | 0 | 19 | 0.6 | 12.8 | 57 | 165.6 |
-| synth-5 | 0 | 20.9 | 0.4 | 13.6 | 55.6 | 166 |
-| synth-6 | 0 | 18.1 | 0.5 | 15.7 | 56.4 | 172.3 |
+| synth-1 | 0 | 22.1 | 0.6 | 12.6 | 52 | 160.9 |
+| synth-2 | 0 | 21.4 | 0.5 | 10.7 | 54.5 | 161.6 |
+| synth-3 | 0 | 22.9 | 0.5 | 13.7 | 55.9 | 173.3 |
+| synth-4 | 0 | 20.1 | 0.5 | 11.9 | 56 | 164.2 |
+| synth-5 | 0 | 17.4 | 0.4 | 12.5 | 54.3 | 158.1 |
+| synth-6 | 0 | 17.6 | 0.4 | 14.7 | 54.3 | 165.8 |
