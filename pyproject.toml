@@ -3,7 +3,10 @@ name = "paper-trail"
 version = "0.1.0"
 description = "Investigation tool for auditors: find the people behind the fraud, prove it, request as few documents as possible."
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "clickhouse-connect>=1.13.0",
+    "pypdf>=7.2.0",
+]
 
 [dependency-groups]
 dev = [
