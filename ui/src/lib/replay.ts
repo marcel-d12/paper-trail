@@ -19,6 +19,7 @@ import type {
   LinkStatus,
   NextRequest,
   PersonCaseLink,
+  ProofStep,
   RequestLedgerEntry,
   Run,
   RunEvent,
@@ -54,6 +55,10 @@ export interface ReplayLink {
   posterior_probability: number | null;
   proof_level: number;
   proof_evidence_ids: string[];
+  /** The run file's proof steps up to the level reached at this step (empty if the file has none). */
+  proof_steps: ProofStep[];
+  /** The run file's remark on the proof level, shown once that level is reached. */
+  proof_note: string | null;
   status: LinkStatus;
   cleared_reason: string | null;
   /** `refs` of the person_cleared event: what the clearing was based on. */
@@ -259,7 +264,7 @@ export function prepare(run: Run): Prepared {
   return prepared;
 }
 
-interface MutableLink extends Omit<ReplayLink, "status" | "proof_evidence_ids" | "in_event_log"> {
+interface MutableLink extends Omit<ReplayLink, "status" | "proof_evidence_ids" | "proof_steps" | "proof_note" | "in_event_log"> {
   explicit_status: "cleared" | "accused" | null;
 }
 
@@ -473,6 +478,8 @@ export function replay(run: Run, step: number): ReplayState {
       auditor_decision:
         link.auditor_decision ?? (final && !prepared.decidedLinks.has(key) ? final.auditor_decision : null),
       proof_evidence_ids: proofEvidence,
+      proof_steps: (final?.proof_steps ?? []).filter((s) => s.level <= link.proof_level),
+      proof_note: final && final.proof_note !== undefined && link.proof_level === final.proof_level ? final.proof_note : null,
       status: deriveStatus(explicit_status, link.posterior_probability, link.proof_level, run.thresholds),
       in_event_log: true,
     });
@@ -600,6 +607,8 @@ export function linksOutsideLog(run: Run, state: ReplayState): ReplayLink[] {
       posterior_probability: final.suspicion.posterior_probability,
       proof_level: final.proof_level,
       proof_evidence_ids: final.proof_evidence_ids,
+      proof_steps: final.proof_steps ?? [],
+      proof_note: final.proof_note ?? null,
       status: final.status,
       cleared_reason: final.cleared_reason,
       cleared_refs: [],

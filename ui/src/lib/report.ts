@@ -92,6 +92,14 @@ function linkBlocks(view: View, link: ReplayLink, session: SessionDecisions, out
     ],
   });
   if (c) out.push({ t: "p", text: `Engine summary (${NO_CITATION} for the summary itself; see signals and evidence): ${c.summary}` });
+  if (link.proof_steps.length > 0) {
+    out.push({
+      t: "table",
+      head: ["Proof level reached", "Because", "Evidence", "Signals"],
+      rows: link.proof_steps.map((step) => [String(step.level), step.statement, step.evidence_ids.join(", ") || "none", step.signal_ids.join(", ") || "none"]),
+    });
+  }
+  if (link.proof_note !== null) out.push({ t: "p", text: `Engine's remark on the proof level: ${link.proof_note}` });
 
   out.push({ t: "p", text: `Suspicion, open calculation. Odds: ${calc.expression}.` });
   out.push({

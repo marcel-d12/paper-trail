@@ -226,21 +226,36 @@ function ProofLadder({ link }: { link: ReplayLink }) {
   return (
     <div>
       <ol className="ladder" aria-label={`Proof level ${link.proof_level} of 4`}>
-        {[...PROOF_LEVELS].reverse().map(({ level, long }) => (
-          <li
-            key={level}
-            className={`${level <= link.proof_level ? "reached" : ""}${level === link.proof_level ? " current" : ""}${level === min - 1 ? " threshold" : ""}`}
-          >
-            <span aria-hidden="true">{level === link.proof_level ? "▶" : level < link.proof_level ? "✓" : ""}</span>
-            <span className="num">{level}</span>
-            <span>
-              {long}
-              {level === min && <span className="muted"> (accusation threshold: this level or higher)</span>}
-              {level === link.proof_level && <span className="sr-only"> (current level)</span>}
-            </span>
-          </li>
-        ))}
+        {[...PROOF_LEVELS].reverse().map(({ level, long }) => {
+          const steps = link.proof_steps.filter((s) => s.level === level);
+          return (
+            <li
+              key={level}
+              className={`${level <= link.proof_level ? "reached" : ""}${level === link.proof_level ? " current" : ""}${level === min - 1 ? " threshold" : ""}`}
+            >
+              <span aria-hidden="true">{level === link.proof_level ? "▶" : level < link.proof_level ? "✓" : ""}</span>
+              <span className="num">{level}</span>
+              <span>
+                {long}
+                {level === min && <span className="muted"> (accusation threshold: this level or higher)</span>}
+                {level === link.proof_level && <span className="sr-only"> (current level)</span>}
+                {steps.map((step, i) => (
+                  <span key={i} className="proof-step">
+                    <span className="muted">Reached because: </span>
+                    {step.statement} <RefChips ids={[...step.evidence_ids, ...step.signal_ids]} />
+                  </span>
+                ))}
+              </span>
+            </li>
+          );
+        })}
       </ol>
+      {link.proof_note !== null && (
+        <p className="small" style={{ marginTop: 6 }}>
+          <span className="muted">Engine's remark on this level: </span>
+          {link.proof_note}
+        </p>
+      )}
       <div className="kv-inline" style={{ marginTop: 8 }}>
         <span>
           Evidence cited for this level: <RefChips ids={link.proof_evidence_ids} />

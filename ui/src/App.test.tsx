@@ -163,7 +163,13 @@ describe("App on the edge run", () => {
     expect(within(ledger).getByText("Accusation sent")).toBeTruthy();
 
     fireEvent.click(tab("Next request"));
-    expect(within(screen.getByRole("tabpanel")).getByText("not defined (cost 0)")).toBeTruthy();
+    const next = screen.getByRole("tabpanel");
+    expect(within(next).getByText("not defined (cost 0)")).toBeTruthy();
+    // Optional fields of the contract: the expected gain as the product the run file says it is.
+    expect(within(next).getByText("0.6 = suspicion 0.8571 × damage weight 0.7")).toBeTruthy();
+    expect(within(next).getByText("follow-up")).toBeTruthy();
+    expect(within(next).getByText("7,500.00")).toBeTruthy();
+    expect(within(next).queryByText(/not the expected gain in the run file/)).toBeNull();
 
     fireEvent.click(tab("Cleared and errors"));
     const cleared = screen.getByRole("tabpanel");
@@ -176,6 +182,11 @@ describe("App on the edge run", () => {
     expect(within(cases).getAllByText("Accused").length).toBeGreaterThan(0);
     expect(within(cases).getAllByText("no citation in run file").length).toBeGreaterThan(0);
     expect(within(cases).getByText(/does not count for this person/)).toBeTruthy();
+    // Optional proof steps: why the level is what it is, level by level.
+    expect(within(cases).getAllByText("Reached because:").length).toBe(3);
+    expect(within(cases).getByText(/The ledger line and the approval form agree\./)).toBeTruthy();
+    fireEvent.click(within(cases).getByRole("button", { name: /Example Person Beta/ }));
+    expect(screen.getByText("Named only in a routine role (release of a credit note).")).toBeTruthy();
   });
 
   it("opens event refs, transactions and network relations in the source panel", () => {

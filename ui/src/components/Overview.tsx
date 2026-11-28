@@ -10,6 +10,7 @@ import type { LinkStatus } from "../types";
 import { Card, PersonLink, ProofPips, RefChip, SourceCite, StatusBadge, StatusGlyph, Suspicion } from "./bits";
 import { Curve } from "./Curve";
 import { Network } from "./Network";
+import { GainFormula } from "./NextRequests";
 import { Scatter } from "./Scatter";
 
 /** What the auditor has decided on a link's evidence, in a few words. */
@@ -141,8 +142,8 @@ function NextRequestTeaser() {
         <dt>Expected</dt>
         <dd>{r.expected}</dd>
         <dt>Gain, cost</dt>
-        <dd className="num">
-          expected gain {fmtNum(r.expected_gain)} for cost {fmtNum(r.cost)}
+        <dd>
+          expected gain <GainFormula request={r} /> for cost <span className="num">{fmtNum(r.cost)}</span>
         </dd>
         <dt>Would move</dt>
         <dd>

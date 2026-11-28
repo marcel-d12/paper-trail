@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bigRun, loadEdgeRun, loadFixture } from "../test/runs";
-import { amountCheck, materialityCheck, suspicionCalc } from "./calc";
+import { amountCheck, gainCheck, materialityCheck, suspicionCalc } from "./calc";
 import { evidenceDecision, evidenceDecisionKey, exportDecisions, linkDecision, linkDecisionKey } from "./decisions";
 import { fmtAmount, fmtNum, fmtPct, fmtTs, nowStamp, sourceKey } from "./format";
 import { checkRun, parseRunText, runUrlFromQuery } from "./load";
@@ -68,6 +68,27 @@ describe("open calculations", () => {
     expect(m.exceeds).toEqual({ overall: false, performance: false, trivial: true });
     expect(materialityCheck(c.amount!, null, null)).toMatchObject({ recomputed_ratio: null, matches: null, exceeds: null });
     expect(materialityCheck({ ...c.amount!, currency: "USD" }, 0.2, run.materiality).currency_mismatch).toBe(true);
+  });
+
+  it("shows the expected gain as suspicion times damage weight only where the run file gives both", () => {
+    const edge = loadEdgeRun();
+    expect(gainCheck(edge.next_requests[0]!)).toMatchObject({ matches: true });
+    expect(gainCheck(edge.next_requests[0]!)!.product).toBeCloseTo(0.59997, 5);
+    expect(gainCheck({ ...edge.next_requests[0]!, expected_gain: 0.9 })).toMatchObject({ matches: false });
+    expect(gainCheck(edge.next_requests[2]!)).toBeNull();
+    expect(gainCheck(loadFixture().next_requests[0]!)).toBeNull();
+  });
+
+  it("shows the run file's proof steps up to the level reached at the replay step", () => {
+    const edge = loadEdgeRun();
+    const alphaAt = (step: number) => replay(edge, step).links.find((l) => l.person_id === "P-ALPHA" && l.case_id === "C-1")!;
+    // Step 19 raises the proof level to 3, step 28 to 4.
+    expect(alphaAt(18).proof_steps).toEqual([]);
+    expect(alphaAt(19).proof_steps.map((s) => s.level)).toEqual([2, 3]);
+    expect(alphaAt(edge.events.length).proof_steps.map((s) => s.level)).toEqual([2, 3, 4]);
+    const beta = replay(edge, edge.events.length).links.find((l) => l.person_id === "P-BETA" && l.case_id === "C-1")!;
+    expect(beta.proof_note).toBe("Named only in a routine role (release of a credit note).");
+    expect(replay(loadFixture(), 12).links.every((l) => l.proof_steps.length === 0 && l.proof_note === null)).toBe(true);
   });
 
   it("subtracts negative terms", () => {

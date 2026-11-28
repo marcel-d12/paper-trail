@@ -715,7 +715,38 @@
     "by": "auditor",
     "ts": "2026-02-02T09:40:00+0100",
     "note": "Agreed after review of both documents."
-   }
+   },
+   "proof_steps": [
+    {
+     "level": 2,
+     "statement": "The requested approval form names the user ID.",
+     "evidence_ids": [
+      "E-1"
+     ],
+     "signal_ids": [
+      "S-1"
+     ]
+    },
+    {
+     "level": 3,
+     "statement": "The form names no second approver: the innocent explanation is refuted.",
+     "evidence_ids": [
+      "E-1"
+     ],
+     "signal_ids": [
+      "S-1"
+     ]
+    },
+    {
+     "level": 4,
+     "statement": "The ledger line and the approval form agree.",
+     "evidence_ids": [
+      "E-1",
+      "E-6"
+     ],
+     "signal_ids": []
+    }
+   ]
   },
   {
    "person_id": "P-ALPHA",
@@ -791,7 +822,18 @@
    ],
    "status": "candidate",
    "cleared_reason": null,
-   "auditor_decision": null
+   "auditor_decision": null,
+   "proof_steps": [
+    {
+     "level": 2,
+     "statement": "The credit note carries the initials of the user ID.",
+     "evidence_ids": [
+      "E-2"
+     ],
+     "signal_ids": []
+    }
+   ],
+   "proof_note": "Named only in a routine role (release of a credit note)."
   },
   {
    "person_id": "P-GAMMA",
@@ -983,7 +1025,11 @@
    "moves_person_ids": [
     "P-BETA",
     "P-GAMMA"
-   ]
+   ],
+   "probability": 0.8571,
+   "flagged_amount": 7500.0,
+   "damage_weight": 0.7,
+   "follow_up": true
   },
   {
    "transaction_id": "TX-C9",
@@ -995,7 +1041,10 @@
     "P-GAMMA",
     "P-ALPHA",
     "P-UNKNOWN"
-   ]
+   ],
+   "probability": 0.25,
+   "flagged_amount": 300.0,
+   "damage_weight": 1.0
   },
   {
    "transaction_id": "TX-FREE",

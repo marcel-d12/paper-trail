@@ -207,6 +207,10 @@ export function buildIndex(run: Run): RunIndex {
       problems.push(`${where}: user ${l.user_id} is not mapped to this person in the user list.`);
     }
     for (const id of l.proof_evidence_ids) if (!evidence.has(id)) miss("evidence item", id, where);
+    for (const step of l.proof_steps ?? []) {
+      for (const id of step.evidence_ids) if (!evidence.has(id)) miss("evidence item", id, `${where}, proof step ${step.level}`);
+      for (const id of step.signal_ids) if (!signals.has(id)) miss("signal", id, `${where}, proof step ${step.level}`);
+    }
     for (const r of l.suspicion.likelihood_ratios) {
       if (r.signal_id !== null && !signals.has(r.signal_id)) miss("signal", r.signal_id, `${where}, ratio ${r.name}`);
       if (r.evidence_id !== null && !evidence.has(r.evidence_id)) miss("evidence item", r.evidence_id, `${where}, ratio ${r.name}`);

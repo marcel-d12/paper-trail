@@ -1,5 +1,6 @@
 // Types of the run file, written by hand from contract/schema.json (data contract v0).
-// One JSON file per run; the UI renders any file of this shape.
+// One JSON file per run; the UI renders any file of this shape. Fields marked optional were added
+// to v0 after the first version (CONTRACT.md, "Changes"); files without them stay valid.
 
 export type SourceType = "free_file" | "requested_document" | "ledger";
 export type LocatorUnit = "line" | "page" | "cell" | "row";
@@ -142,6 +143,14 @@ export interface LikelihoodRatio {
 
 export type LinkStatus = "candidate" | "cleared" | "ready_to_accuse" | "accused";
 
+/** Why the proof level is what it is: one step per level reached. */
+export interface ProofStep {
+  level: number;
+  statement: string;
+  evidence_ids: string[];
+  signal_ids: string[];
+}
+
 /** The only place where suspicion and proof level are stored. */
 export interface PersonCaseLink {
   person_id: string;
@@ -157,6 +166,9 @@ export interface PersonCaseLink {
   status: LinkStatus;
   cleared_reason: string | null;
   auditor_decision: Decision | null;
+  proof_steps?: ProofStep[];
+  /** A remark computed with the level, e.g. that the person is named only in a routine role. */
+  proof_note?: string;
 }
 
 interface LedgerBase {
@@ -214,9 +226,18 @@ export interface NextRequest {
   transaction_id: string;
   reason: string;
   expected: string;
+  /** The ranking score; where `probability` and `damage_weight` are given, it is their product. */
   expected_gain: number;
   cost: number;
   moves_person_ids: string[];
+  /** Suspicion of the case this entry belongs to (highest open link). */
+  probability?: number;
+  /** Sum of the case's flagged ledger entries. */
+  flagged_amount?: number;
+  /** Weight by financial damage; 1 for a pure control breach. */
+  damage_weight?: number;
+  /** True when the case already has documents and is not yet proven. */
+  follow_up?: boolean;
 }
 
 export type EventType =

@@ -2,13 +2,33 @@
 // and the persons each request would move. This screen proposes; it never sends a request.
 
 import { useApp } from "../app-context";
-import { fmtNum, plural } from "../lib/format";
+import { gainCheck } from "../lib/calc";
+import { fmtAmount, fmtNum, fmtPct, plural } from "../lib/format";
 import { linksOfPerson, requestBudget } from "../lib/view";
 import type { NextRequest } from "../types";
-import { Card, Empty, PersonLink, ProofPips, RefChip, StatusBadge, Suspicion } from "./bits";
+import { Card, Check, Empty, PersonLink, ProofPips, RefChip, StatusBadge, Suspicion } from "./bits";
 
 function gainPerCost(request: NextRequest): string {
   return request.cost > 0 ? fmtNum(request.expected_gain / request.cost, 3) : "not defined (cost 0)";
+}
+
+/** The expected gain as the product the run file says it is, where it gives both factors. */
+export function GainFormula({ request }: { request: NextRequest }) {
+  const check = gainCheck(request);
+  if (!check) return <span className="num">{fmtNum(request.expected_gain)}</span>;
+  return (
+    <span>
+      <span className="num">
+        {fmtNum(request.expected_gain)} = suspicion {fmtNum(request.probability)} × damage weight {fmtNum(request.damage_weight)}
+      </span>
+      {!check.matches && (
+        <>
+          {" "}
+          <Check ok={false}>the product is {fmtNum(check.product)}, not the expected gain in the run file</Check>
+        </>
+      )}
+    </span>
+  );
 }
 
 function Moves({ request }: { request: NextRequest }) {
@@ -44,6 +64,9 @@ export function NextRequests() {
   const budget = requestBudget(view);
   const counted = new Set(budget.counted);
   const first = proposals[0];
+  // The optional columns appear only if the run file gives them for at least one proposal.
+  const hasFactors = proposals.some((p) => p.request.probability !== undefined || p.request.damage_weight !== undefined);
+  const hasAmount = proposals.some((p) => p.request.flagged_amount !== undefined);
 
   return (
     <div>
@@ -102,7 +125,7 @@ export function NextRequests() {
                   Proposed next: <span className="mono">{first.request.transaction_id}</span>
                 </>
               }
-              hint="first in the engine's order"
+              hint={first.request.follow_up ? "first in the engine's order · follow-up: the case has documents and is not proven yet" : "first in the engine's order"}
               actions={<RefChip id={first.request.transaction_id} />}
             >
               <div className="grid halves">
@@ -114,7 +137,15 @@ export function NextRequests() {
                   <dt>Expected before</dt>
                   <dd>{first.request.expected}</dd>
                   <dt>Expected gain</dt>
-                  <dd className="num">{fmtNum(first.request.expected_gain)}</dd>
+                  <dd>
+                    <GainFormula request={first.request} />
+                  </dd>
+                  {first.request.flagged_amount !== undefined && (
+                    <>
+                      <dt>Flagged amount</dt>
+                      <dd className="num">{fmtAmount(first.request.flagged_amount)} (sum of the case's flagged ledger entries)</dd>
+                    </>
+                  )}
                   <dt>Cost</dt>
                   <dd className="num">
                     {fmtNum(first.request.cost)} · gain per cost {fmtNum(first.request.expected_gain)} / {fmtNum(first.request.cost)} ={" "}
@@ -133,7 +164,14 @@ export function NextRequests() {
               )}
             </Card>
           )}
-          <Card title="All proposals" hint="expected gain and cost as the run file states them; gain per cost = gain / cost">
+          <Card
+            title="All proposals"
+            hint={
+              hasFactors
+                ? "as the run file states them; expected gain = suspicion × damage weight, gain per cost = gain / cost"
+                : "expected gain and cost as the run file states them; gain per cost = gain / cost"
+            }
+          >
             <div className="table-wrap">
               <table className="data">
                 <thead>
@@ -142,6 +180,9 @@ export function NextRequests() {
                     <th>Transaction ID</th>
                     <th>Why</th>
                     <th>Expected before</th>
+                    {hasFactors && <th className="r">Suspicion</th>}
+                    {hasFactors && <th className="r">Damage weight</th>}
+                    {hasAmount && <th className="r">Flagged amount</th>}
                     <th className="r">Expected gain</th>
                     <th className="r">Cost</th>
                     <th className="r">Gain per cost</th>
@@ -154,12 +195,29 @@ export function NextRequests() {
                       <td className="r">{index + 1}</td>
                       <td>
                         <RefChip id={request.transaction_id} />
+                        {request.follow_up && (
+                          <div>
+                            <span className="tag strong" title="The case already has documents and is not proven yet.">
+                              follow-up
+                            </span>
+                          </div>
+                        )}
                         {counted.has(request.transaction_id) && <div className="small">already counted</div>}
                         {!linked && <div className="small muted">no step in the event log</div>}
                       </td>
                       <td>{request.reason}</td>
                       <td>{request.expected}</td>
-                      <td className="r">{fmtNum(request.expected_gain)}</td>
+                      {hasFactors && <td className="r">{request.probability === undefined ? "" : fmtPct(request.probability)}</td>}
+                      {hasFactors && <td className="r">{request.damage_weight === undefined ? "" : fmtNum(request.damage_weight)}</td>}
+                      {hasAmount && <td className="r">{request.flagged_amount === undefined ? "" : fmtAmount(request.flagged_amount)}</td>}
+                      <td className="r">
+                        {fmtNum(request.expected_gain)}
+                        {gainCheck(request)?.matches === false && (
+                          <div>
+                            <Check ok={false}>not suspicion × weight</Check>
+                          </div>
+                        )}
+                      </td>
                       <td className="r">{fmtNum(request.cost)}</td>
                       <td className="r">{gainPerCost(request)}</td>
                       <td>

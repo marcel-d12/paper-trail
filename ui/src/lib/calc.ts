@@ -3,7 +3,7 @@
 // only the arithmetic an auditor would redo by hand to check them, and each result is compared
 // with the run file's figure instead of replacing it.
 
-import type { Amount, Materiality } from "../types";
+import type { Amount, Materiality, NextRequest } from "../types";
 import { fmtNum } from "./format";
 import { PROBABILITY_TOLERANCE, type ReplayLink, type ReplayRatio } from "./replay";
 
@@ -52,6 +52,20 @@ export function suspicionCalc(link: ReplayLink): SuspicionCalc {
     matches: recomputed === null || engine === null ? null : Math.abs(recomputed - engine) <= PROBABILITY_TOLERANCE,
     expression: `${factors.join(" × ")} = ${odds === null ? "not computable" : fmtNum(odds, 6)}`,
   };
+}
+
+export interface GainCheck {
+  /** probability × damage_weight, recomputed. */
+  product: number;
+  /** Whether it equals the run file's expected_gain within rounding. */
+  matches: boolean;
+}
+
+/** Null if the run file does not give both factors of the expected gain. */
+export function gainCheck(request: NextRequest): GainCheck | null {
+  if (request.probability === undefined || request.damage_weight === undefined) return null;
+  const product = request.probability * request.damage_weight;
+  return { product, matches: Math.abs(product - request.expected_gain) <= 0.005 };
 }
 
 /** Half a cent: amounts are compared the way the contract's own test compares them. */

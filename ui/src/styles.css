@@ -1180,6 +1180,13 @@ table.data tfoot td {
   border-top: 1.25px dashed var(--ink);
 }
 
+.proof-step {
+  display: block;
+  margin: 1px 0 3px;
+  font-weight: 400;
+  font-size: 0.87rem;
+}
+
 .formula {
   font-family: var(--mono);
   font-size: 0.93rem;
