@@ -39,6 +39,7 @@ Cash,,10.00
 WIRE = """Record,Wire instruction
 Journal entry,TX-2026-0000001
 Beneficiary account,ACCT-000111222
+Beneficiary name,Vendor Nine
 """
 
 HISTORY = """Record,Change history
@@ -108,7 +109,8 @@ def test_html_reader_finds_labelled_values_key_rows_tables_and_keeps_the_source_
 def test_csv_of_label_value_lines_without_a_table_is_read_as_pairs():
     d = doc(WIRE, "wire.csv")
     assert [(f.kind, f.key, f.value, f.line) for f in d.fields] == [
-        ("pair", "Record", "Wire instruction", 1), ("pair", "Journal entry", "TX-2026-0000001", 2), ("pair", "Beneficiary account", "ACCT-000111222", 3)]
+        ("pair", "Record", "Wire instruction", 1), ("pair", "Journal entry", "TX-2026-0000001", 2), ("pair", "Beneficiary account", "ACCT-000111222", 3),
+        ("pair", "Beneficiary name", "Vendor Nine", 4)]
     assert d.title == "Wire instruction"
 
 
@@ -200,22 +202,23 @@ def test_ledger_lookup_reads_line_and_text_from_the_file(tmp_path):
 def test_proof_levels_follow_the_facts():
     voucher, history, wire, payee = doc(VOUCHER, "voucher.csv"), doc(HISTORY, "history.csv"), doc(WIRE, "wire.csv"), doc(HTML, "payee.html")
     both = answer_facts([("d-1", voucher), ("d-2", history)], "TX-2026-0000001", ctx())
-    three = proof.assess("U1", both, exoneration_refuted=True, person_name="Example Person One")
+    no_delegation = {"rules": ["self_approval"], "free_checks": {"self_approval": proof.REFUTED}}
+    three = proof.assess("U1", both, person_name="Example Person One", **no_delegation)
     assert three["level"] == 3 and [s["level"] for s in three["steps"]] == [1, 2, 3]
     assert [r["name"] for r in three["ratios"]] == [proof.RATIO_BREACH]
     assert all(0 <= i < len(both) for s in three["steps"] for i in s["fact_indexes"])
     full = answer_facts([("d-1", voucher), ("d-2", history), ("d-3", wire), ("d-4", payee)], "TX-2026-0000001", ctx())
-    four = proof.assess("U1", full, exoneration_refuted=True)
+    four = proof.assess("U1", full, **no_delegation)
     assert four["level"] == 4 and {r["name"] for r in four["ratios"]} == {proof.RATIO_BREACH, proof.RATIO_IDENTITY}
     # somebody the documents do not name: the breach is documented, nothing points at them
-    bystander = proof.assess("U2", both, exoneration_refuted=False)
+    bystander = proof.assess("U2", both, rules=["self_approval"])
     assert bystander["level"] == 1 and [r["name"] for r in bystander["ratios"]] == [proof.RATIO_NOT_NAMED]
 
 
 def test_a_person_in_a_routine_role_stays_on_the_lines():
     routine = doc("Record,Journal voucher\nEntered by,Example Person One (U1)\nApproved by,Example Person Two (U2)\n\nA,B\n1,2\n", "voucher.csv")
     facts = document_facts(routine, "d-1", "TX-2026-0000001", ctx())
-    clerk = proof.assess("U1", facts, exoneration_refuted=True, person_name="Example Person One")
+    clerk = proof.assess("U1", facts, rules=["self_approval"], free_checks={"self_approval": proof.REFUTED}, person_name="Example Person One")
     assert clerk["level"] == 2 and "Capped at level 2" in clerk["note"] and [r["name"] for r in clerk["ratios"]] == [proof.RATIO_ROUTINE]
 
 

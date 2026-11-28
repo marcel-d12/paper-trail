@@ -251,6 +251,11 @@ def build_run(
         return odds
 
     beliefs: dict[str, priority.Belief] = {}
+    staff_token: dict[str, str] = {}
+    for user_id, row in staff.items():
+        for token in (user_id, row.get("person_id"), row.get("employee_no")):
+            if token:
+                staff_token.setdefault(str(token), user_id)
 
     for number, draft in enumerate(open_drafts + cleared_drafts, start=1):
         case_id = f"C-{number:03d}"
@@ -363,9 +368,16 @@ def build_run(
         family = priority.family_of(rules_here, config, len(open_sigs))
         if is_open:
             beliefs.setdefault(family, priority.prior_belief(family, config))
+        # the employee the case itself is about (an expense claimant, a person on the payroll), if the subject names one
+        subject_user = None
+        if sigs[0].get("subject_type") == "employee":
+            hits = {staff_token[t] for t in re.findall(r"[A-Za-z0-9-]+", subject) if t in staff_token}
+            subject_user = hits.pop() if len(hits) == 1 else None
         case_info[case_id] = {"subject": subject, "draft": draft, "sigs": sigs, "open_sigs": open_sigs, "links": case_links,
                               "signal_ids": signal_ids, "is_open": is_open, "title": cases[-1]["title"],
-                              "family": family, "family_ratios": [], "outcome": None, "case_index": len(cases) - 1}
+                              "family": family, "family_ratios": [], "outcome": None, "case_index": len(cases) - 1,
+                              "rules": [ratio_name(r) for r in sorted({x["rule"] for x in sigs})], "subject_user": subject_user,
+                              "follow_up": "any", "referenced": set()}
         for entry_number in {x["entry_number"] for x in sigs}:
             cases_of_entry[entry_number].append(case_id)
 
@@ -411,8 +423,10 @@ def build_run(
 
     def fact_evidence(case_id: str, fact: dict) -> list[str]:
         """The evidence items one fact rests on: its own quote first, then the cited supporting sources."""
-        ids = [add_evidence(case_id, "requested_document", fact["statement"], fact["person_id"], {
-            "source_type": "requested_document", "id": fact["document_id"], "transaction_id": fact["transaction_id"],
+        free = fact.get("source_type") == "free_file"   # a register of the free data, cited by path and line
+        ids = [add_evidence(case_id, "free_document" if free else "requested_document", fact["statement"], fact["person_id"], {
+            "source_type": "free_file" if free else "requested_document", "id": fact["document_id"],
+            "transaction_id": None if free else fact["transaction_id"],
             "locator": {"unit": fact["unit"], "value": str(fact["locator"])}, "quote": fact["quote"]})]
         for extra in fact.get("support", []):
             kind = {"ledger": "ledger_line", "free_file": "free_document"}.get(extra["source_type"], "requested_document")
@@ -434,19 +448,38 @@ def build_run(
         by_user = {l["user_id"]: l for l in info["links"]}
         named = [u for u in dict.fromkeys(f["person_id"] for f in facts if f["person_id"]) if u not in by_user]
 
-        def refuted_signals(user_id: str) -> list[dict]:
+        def refuted_signals(user_id: str, rule_names: list[str] | None = None) -> list[dict]:
             return [x for x in info["sigs"] if x["user_id"] == user_id and not x["exonerated"]
-                    and not x["exoneration"].startswith("not testable")]
+                    and not x["exoneration"].startswith("not testable")
+                    and (rule_names is None or ratio_name(x["rule"]) in rule_names)]
+
+        def free_checks(user_id: str) -> dict[str, str]:
+            """Per rule: what that rule's test on the free data said (for this person's signals, else for the case)."""
+            out: dict[str, str] = {}
+            for name in info["rules"]:
+                of_rule = [x for x in info["sigs"] if ratio_name(x["rule"]) == name]
+                own = [x for x in of_rule if x["user_id"] == user_id] or of_rule
+                if own and all(x["exonerated"] for x in own):
+                    out[name] = proof.HOLDS
+                elif any(not x["exonerated"] and not x["exoneration"].startswith("not testable") for x in own):
+                    out[name] = proof.REFUTED
+                else:
+                    out[name] = "not_testable"
+            return out
 
         assessments: dict[str, dict] = {}
         for user_id in list(by_user) + named:
             row = staff.get(user_id)
             if not row:
                 continue
-            result = proof.assess(user_id, facts, exoneration_refuted=bool(refuted_signals(user_id)), person_name=row["name"])
+            result = proof.assess(user_id, facts, rules=info["rules"], free_checks=free_checks(user_id),
+                                  person_name=row["name"], subject_user=info["subject_user"])
             pointed_at = any(r["name"] in (proof.RATIO_BREACH, proof.RATIO_IDENTITY) for r in result["ratios"])
             if user_id in by_user or (result["level"] >= 2 and pointed_at):  # a new person needs more than a routine role
                 assessments[user_id] = result
+        hints = [r["explanation"]["follow_up"] for r in assessments.values() if r["explanation"]["outcome"] == proof.UNDECIDED]
+        info["follow_up"] = "paired_entry" if "paired_entry" in hints else "any" if "any" in hints else "none"
+        info["referenced"] = {f["detail"]["entry"] for f in facts if f["type"] == "entry_ref" and f["detail"].get("entry")}
 
         # every fact that carries a conclusion becomes an evidence item, and the reading is one event
         used = sorted({i for r in assessments.values() for st in r["steps"] for i in st["fact_indexes"]}
@@ -492,8 +525,9 @@ def build_run(
             for step in result["steps"]:
                 ids = list(dict.fromkeys(e for i in step["fact_indexes"] for e in ids_of_fact.get(i, [])))[:16]
                 signal_refs = []
-                if step["level"] == 3:
-                    signal_refs = [info["signal_ids"][id(x)] for x in refuted_signals(user_id) if id(x) in info["signal_ids"]][:5]
+                if step["level"] == 3:   # the signals whose free-data test the refuted explanation rests on
+                    signal_refs = [info["signal_ids"][id(x)] for x in refuted_signals(user_id, result["explanation"]["free_rules"])
+                                   if id(x) in info["signal_ids"]][:5]
                 add_event("proof_level_changed", person_id, case_id, ids + signal_refs,
                           f"Proof level {level} to {step['level']}: {step['statement']}"[:600], {"from": level, "to": step["level"]})
                 level = step["level"]
@@ -503,6 +537,19 @@ def build_run(
             link["proof_steps"] = steps_out
             if result["note"]:
                 link["proof_note"] = result["note"]
+            explanation = result["explanation"]
+            if explanation["outcome"] == proof.HOLDS and link["status"] != "cleared":
+                # the innocent explanation holds for this person: cleared, with the source it rests on
+                held_row = next(r for r in explanation["rows"] if r["outcome"] == proof.HOLDS)
+                source_ids = list(dict.fromkeys(e for i in held_row["fact_indexes"] for e in ids_of_fact.get(i, [])))[:4]
+                by_evidence = {e["evidence_id"]: e for e in evidence}
+                cited = "; ".join(f"{by_evidence[e]['source']['id']} {by_evidence[e]['source']['locator']['unit']} "
+                                  f"{by_evidence[e]['source']['locator']['value']}" for e in source_ids)
+                reason = (f"The innocent explanation holds ({proof.EXPLANATION_BY_KEY[held_row['key']]['innocent']}): "
+                          f"{held_row['why']}{' [' + cited + ']' if cited else ''}")[:600]
+                link["status"], link["cleared_reason"] = "cleared", reason
+                add_event("exoneration_tested", person_id, case_id, source_ids, f"Innocent explanation holds: {reason}"[:600], {})
+                add_event("person_cleared", person_id, case_id, source_ids, f"Cleared: {reason}"[:600], {"reason": reason})
             if (link["status"] == "candidate" and link["suspicion"]["posterior_probability"] >= thresholds["accuse_min_probability"]
                     and level >= thresholds["accuse_min_proof_level"]):
                 link["status"] = "ready_to_accuse"
@@ -513,7 +560,7 @@ def build_run(
         live_now = [l for l in info["links"] if l["status"] != "cleared"]
         reached = [l for l in live_now if l["proof_level"] >= thresholds["accuse_min_proof_level"]]
         names_of = {u: {r["name"] for r in res["ratios"]} for u, res in assessments.items()}
-        exonerated = [u for u, names in names_of.items() if proof.RATIO_INNOCENT in names]
+        exonerated = [u for u, res in assessments.items() if res["explanation"]["outcome"] == proof.HOLDS]
         still_pointed_at = [u for u, names in names_of.items() if u not in exonerated
                             and names & {proof.RATIO_BREACH, proof.RATIO_IDENTITY}]
         if reached:
@@ -535,9 +582,9 @@ def build_run(
         elif outcome == priority.CLEARED:
             resolved_at[case_id] = last_request
             # the case is explained: everyone still open on it is cleared, with the document's own words
-            because = next((f["statement"] for f in facts if f["person_id"] in exonerated and f.get("code") in proof.EXONERATING_CODES),
-                           "a requested document shows the innocent explanation")
-            reason = f"A requested document shows the innocent explanation for this case: {because}"[:500]
+            because = next((r["why"] for u in exonerated for r in assessments[u]["explanation"]["rows"] if r["outcome"] == proof.HOLDS),
+                           "a document shows the innocent explanation")
+            reason = f"A document shows the innocent explanation for this case: {because}"[:500]
             for link in live_now:
                 link["status"], link["cleared_reason"] = "cleared", reason
                 add_event("person_cleared", link["person_id"], case_id, entries_held, f"Cleared: {reason}"[:600], {"reason": reason})
@@ -595,13 +642,14 @@ def build_run(
             continue
         answers_held = len(held["entries"]) if held else 0
         follow_up = (bool(held) and 1 <= best_proof < thresholds["accuse_min_proof_level"]
-                     and answers_held <= int(layer_b["max_follow_ups_per_case"]))
+                     and answers_held <= int(layer_b["max_follow_ups_per_case"]) and info["follow_up"] != "none")
         draft = info["draft"]
         # a half-proven case is finished first and is not discounted; any other answered case is worth less per further unit
         expected = best_p if follow_up else priority.expected_persons(best_p, answers_held, config)
         bonus = priority.optimism_bonus(belief, config) if belief and not held else 0.0
         below = not follow_up and expected < stop_below
-        for s in sorted(info["open_sigs"], key=lambda s: (-lr(s["rule"]), -s["entry_amount"])):
+        # the entry the documents themselves refer to (the other half of a pair) is asked for before any other
+        for s in sorted(info["open_sigs"], key=lambda s: (s["entry_number"] not in info["referenced"], -lr(s["rule"]), -s["entry_amount"])):
             if s["entry_number"] in already_sent or s["entry_number"] in queued:
                 continue
             queued.add(s["entry_number"])
@@ -856,7 +904,8 @@ def read_answers(cache_dir: Path, dataset_dir: Path, staff: dict[str, dict], sam
         return []
     pattern = entry_pattern_from(sample_entry or stored[0][0])
     wanted = {tid for tid, _, _ in stored} | referenced_entries([doc for _, _, docs in stored for _, doc in docs], pattern)
-    context = Context(staff, cached_lookup(dataset_dir, wanted), pattern)
+    from engine.facts import load_disclosures
+    context = Context(staff, cached_lookup(dataset_dir, wanted), pattern, load_disclosures(Path(dataset_dir) / "records", staff))
     answers = []
     for tid, payload, documents in stored:
         facts = answer_facts([(d["document_id"], doc) for d, doc in documents], tid, context)
