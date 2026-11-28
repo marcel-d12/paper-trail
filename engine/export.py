@@ -56,6 +56,8 @@ def ratio_name(rule: str) -> str:
 # A case is about a subject. A ledger memo names a supplier, a payee, a customer, an employee or a site; it does not
 # name a 'process', so such a case holds only the answers to its own flagged entries.
 SUBJECTS_A_MEMO_NAMES = ("supplier", "payee", "customer", "employee", "site")
+# Facts that name the person whose personnel file could show a tie to the counterparty of the case.
+TIE_SEEKING_CODES = {"payee_account_entered_by", "own_order_accepted_without_stores_log"}
 
 
 def names_subject(subject: str, text: str) -> bool:
@@ -114,7 +116,9 @@ def _draft(link: dict, person: dict, info: dict, case: dict, by_id: dict[str, di
     flagged: dict[str, float] = {}
     for s in info["open_sigs"] or info["sigs"]:
         flagged.setdefault(s["entry_number"], s["entry_amount"])
-    entry_numbers = sorted(flagged, key=lambda n: (n not in held, -flagged[n], n))[:100]
+    # first the entries of this subject whose documents we hold (flagged or not), then the other flagged ones by amount
+    answered = [n for n in info["draft"].get("answered", []) if n in held]
+    entry_numbers = list(dict.fromkeys(answered + sorted(flagged, key=lambda n: (n not in held, -flagged[n], n))))[:100]
     proof_evidence = [by_id[e] for e in link["proof_evidence_ids"] if e in by_id]
     document_ids = list(dict.fromkeys(e["source"]["id"] for e in proof_evidence
                                       if e["source"]["source_type"] == "requested_document"))[:20]
@@ -210,6 +214,8 @@ def probe_drafts(links: list[dict], persons: dict[str, dict], cases: list[dict],
             continue
         if any(other["status"] in ("accused", "ready_to_accuse") for other in info["links"]):
             continue                                   # the case is already proven for somebody: nothing to learn from a probe
+        if any(other["status"] == "accused" for other in links if other["person_id"] == link["person_id"]):
+            continue                                   # the API only answers "already found" for a person it has confirmed
         open_rows = [r for r in result["explanation"]["rows"] if r["outcome"] == proof.UNDECIDED]
         pointed = (any(r["name"] in (proof.RATIO_BREACH, proof.RATIO_IDENTITY) for r in result["ratios"])
                    or link["user_id"] == info["subject_user"])
@@ -514,30 +520,24 @@ def build_run(
         for tid in info["draft"]["answered"]:
             case_answers[case_id].append(answer_by_id[tid])
             attached[tid].append(case_id)
-    # The personnel file of whoever entered a payee's account is the document that can tie that payee to an employee.
-    # It arrives with one of that person's own payroll or expense entries, so the answer that holds it belongs to the
-    # payee's case as well.
+    # The personnel file of whoever entered a payee's account, or accepted their own goods past the stores, is the
+    # document that can tie the counterparty to that person. It arrives with one of the person's own payroll or
+    # expense entries. The answer that holds it supports the counterparty's case too, with that one fact only: what
+    # else stands in it (the person's own claims, their payslip) is about another matter and stays out of this case.
     files_of: dict[str, list[dict]] = defaultdict(list)
     for answer in answers:
         for user in dict.fromkeys(f["person_id"] for f in answer["facts"] if f["code"] == "personnel_file_read" and f["person_id"]):
             files_of[user].append(answer)
+    support_only: dict[str, set[str]] = defaultdict(set)      # case -> answers that lend it the personnel-file fact only
     for case_id in list(case_answers):
-        setters = dict.fromkeys(f["person_id"] for a in case_answers[case_id] for f in a["facts"]
-                                if f["code"] == "payee_account_entered_by" and f["person_id"])
-        for user in setters:
+        seekers = dict.fromkeys(f["person_id"] for a in case_answers[case_id] for f in a["facts"]
+                                if f["code"] in TIE_SEEKING_CODES and f["person_id"])
+        for user in seekers:
             for answer in files_of.get(user, []):
                 if all(answer is not held for held in case_answers[case_id]):
                     case_answers[case_id].append(answer)
+                    support_only[case_id].add(answer["transaction_id"])
                     attached[answer["transaction_id"]].append(case_id)
-    # A duplicate check overridden on an invoice that was never corrected: per person, across all answers. One person
-    # who does it for two suppliers has done it twice, although every supplier is a case of its own.
-    unresolved_overrides: dict[str, list[tuple[str, dict]]] = defaultdict(list)
-    for answer in answers:
-        if any(f["code"] == "later_adjustment_recorded" for f in answer["facts"]):
-            continue                                       # that duplicate was caught and corrected
-        for f in answer["facts"]:
-            if f["code"] == "duplicate_check_overridden" and f["person_id"]:
-                unresolved_overrides[f["person_id"]].append((answer["transaction_id"], f))
     evidence_seen: dict[tuple, str] = {}
 
     def add_evidence(case_id: str, kind: str, statement: str, user_id: str | None, source: dict,
@@ -574,12 +574,9 @@ def build_run(
     for case_id in in_request_order:
         held = sorted(case_answers[case_id], key=lambda a: request_no.get(a["transaction_id"], 10 ** 9))
         info = case_info[case_id]
-        facts = [f for answer in held for f in answer["facts"]]
+        facts = [f for answer in held for f in answer["facts"]
+                 if answer["transaction_id"] not in support_only[case_id] or f["code"] == "personnel_file_read"]
         entries_held = [answer["transaction_id"] for answer in held]
-        for user in dict.fromkeys(f["person_id"] for f in facts if f["code"] == "duplicate_check_overridden" and f["person_id"]):
-            facts += [{**f, "detail": {**f["detail"], "from_other_case": True},
-                       "statement": f["statement"] + f" (in the documents behind {tid}, an entry of another case)"}
-                      for tid, f in unresolved_overrides.get(user, []) if tid not in entries_held]
         announce(set(entries_held), case_id)
         by_user = {l["user_id"]: l for l in info["links"]}
         named = [u for u in dict.fromkeys(f["person_id"] for f in facts if f["person_id"]) if u not in by_user]
@@ -769,11 +766,15 @@ def build_run(
                         link["suspicion"]["posterior_probability"] = probability(odds)
     announce(None, None)
 
-    # ---- accusations that were sent (by Marcel, never by this code): the link is 'accused', and on the practice case
-    #      the API's own answer is kept as what it is: a confirmation that exists nowhere else
+    # ---- accusations that were sent (by Marcel, never by this code). On the practice case the API answers each one at
+    #      once, and that answer is the only labelled data there is: 'correct' makes the link accused and confirmed;
+    #      'not established' clears the person on the cases whose entries were cited, counts as one cleared answer for
+    #      each family concerned, and takes the priority from the same person's other open cases of that family. An
+    #      answer without a verdict (rate limit, no 'correct', "already found") says nothing about the entries cited.
     accused_at: dict[str, int] = {}
     accusations: list[dict] = []
-    requests_so_far, pending = 0, {}
+    not_established: list[dict] = []
+    requests_so_far, asked = 0, []
     for entry in request_ledger:
         kind = entry.get("event")
         if kind == "sent":
@@ -781,31 +782,82 @@ def build_run(
         elif kind == "voided":
             requests_so_far = max(0, requests_so_far - 1)
         elif kind == "accusation_sent":
-            pending[str(entry.get("employee_id"))] = {"entry": entry, "requests": requests_so_far, "answer": None}
-        elif kind == "accusation_answer" and str(entry.get("employee_id")) in pending:
-            pending[str(entry.get("employee_id"))]["answer"] = entry.get("answer") or {}
-    for employee_id, item in pending.items():
-        user_id = staff_token.get(employee_id)
+            asked.append({"entry": entry, "requests": requests_so_far, "answer": None})
+        elif kind == "accusation_answer":
+            waiting = next((a for a in reversed(asked) if a["answer"] is None
+                            and str(a["entry"].get("employee_id")) == str(entry.get("employee_id"))), None)
+            if waiting is not None:
+                waiting["answer"] = entry.get("answer") or {}
+    sibling_ratio = document_ratios.get(proof.RATIO_NOT_ESTABLISHED_ELSEWHERE)
+    for item in asked:
+        user_id = staff_token.get(str(item["entry"].get("employee_id")))
         if not user_id:
             continue
         person_id = staff[user_id]["person_id"]
         cited = set(item["entry"].get("transaction_ids") or [])
         overlap = lambda l: len(cited & {x["entry_number"] for x in case_info[l["case_id"]]["sigs"]})
-        target = max((l for l in links if l["person_id"] == person_id and l["status"] != "cleared"),
-                     key=lambda l: (overlap(l), l["proof_level"]), default=None)
-        if target is None or not overlap(target):
-            continue
         answer = item["answer"] or {}
+        labelled = dataset == "practice" and isinstance(answer.get("correct"), bool) and answer.get("http_status") != 429
         record = {"sent_at": item["entry"].get("ts"), "entries_cited": len(cited),
                   "documents_cited": len(item["entry"].get("document_ids") or []), "requests_made_before": item["requests"]}
-        text = (f"Accused on {record['sent_at']} with {record['entries_cited']} ledger entr{'y' if len(cited) == 1 else 'ies'} and "
-                f"{record['documents_cited']} document(s) cited (sent by the auditor).")
-        if dataset == "practice" and isinstance(answer.get("correct"), bool):
+        if labelled:
             record["practice_api"] = {"correct": answer["correct"], "message": answer.get("message"),
                                       "entries_matched": answer.get("entries_matched")}
-            text += (f" Confirmed by the practice API: correct{' (' + str(answer.get('message')) + ')' if answer.get('message') else ''}."
-                     if answer["correct"] else
-                     f" The practice API answered: not correct{' (' + str(answer.get('message')) + ')' if answer.get('message') else ''}.")
+        if labelled and answer["correct"] is False:
+            reason = (f"practice API: not established (asked on {record['sent_at']} with {len(cited)} ledger entr"
+                      f"{'y' if len(cited) == 1 else 'ies'}; its answer: {answer.get('message') or 'not correct'})")[:600]
+            touched = [l for l in links if l["person_id"] == person_id and overlap(l) and l["status"] != "accused"]
+            by_family: dict[str, list[str]] = defaultdict(list)
+            for link in touched:
+                info = case_info[link["case_id"]]
+                by_family[info["family"]].append(link["case_id"])
+                link["accusation"] = record
+                if link["status"] != "cleared":
+                    link["status"], link["cleared_reason"] = "cleared", reason
+                    add_event("person_cleared", person_id, link["case_id"], [], f"Cleared: {reason}"[:600], {"reason": reason})
+                if info["outcome"] != priority.CONFIRMED and all(l["status"] == "cleared" for l in info["links"]):
+                    info["outcome"] = priority.CLEARED                # nobody is left on the case: it is answered
+                    cases[info["case_index"]]["queue"] = "cleared"
+            for family, cleared_cases in by_family.items():
+                moved = []
+                if family in beliefs:
+                    ratio = priority.observe(beliefs[family], priority.CLEARED)
+                    cleared_by[family]["practice_api"] += 1
+                    moved.append({"name": priority.evidence_ratio_name(beliefs[family]), "ratio": round(ratio, 6), "signal_id": None,
+                                  "evidence_id": None})
+                why = (f"Family '{priority.family_label(family)}': the practice API did not establish {staff[user_id]['name']} on "
+                       f"{len(cleared_cases)} case(s) of this kind.")
+                for other_id, other in case_info.items():
+                    if (other_id in cleared_cases or not other["is_open"] or other["family"] != family
+                            or other["outcome"] in (priority.CONFIRMED, priority.CLEARED)):
+                        continue
+                    other["family_ratios"] += moved
+                    for link in other["links"]:
+                        if link["status"] != "candidate":
+                            continue
+                        ratios = list(moved)
+                        if link["person_id"] == person_id and sibling_ratio is not None:   # the same person, the same kind of case
+                            ratios.append({"name": proof.RATIO_NOT_ESTABLISHED_ELSEWHERE, "ratio": float(sibling_ratio),
+                                           "signal_id": None, "evidence_id": None})
+                        odds = config["prior_odds"]
+                        for r in link["suspicion"]["likelihood_ratios"]:
+                            odds *= r["ratio"]
+                        odds = ratio_events(link["person_id"], other_id, ratios, odds, why=why)
+                        link["suspicion"]["likelihood_ratios"] = link["suspicion"]["likelihood_ratios"] + [dict(r) for r in ratios]
+                        link["suspicion"]["posterior_probability"] = probability(odds)
+            not_established.append({"person_id": person_id, "name": staff[user_id]["name"],
+                                    "case_ids": [l["case_id"] for l in touched], **record})
+            continue
+        if labelled and answer.get("recorded") is False and answer.get("entries_matched") is None:
+            continue                          # "you have already found this person": no word about the entries cited this time
+        target = max((l for l in links if l["person_id"] == person_id and l["status"] != "cleared"),
+                     key=lambda l: (overlap(l), l["proof_level"]), default=None)
+        if target is None or not overlap(target) or target["status"] == "accused":
+            continue
+        text = (f"Accused on {record['sent_at']} with {record['entries_cited']} ledger entr{'y' if len(cited) == 1 else 'ies'} and "
+                f"{record['documents_cited']} document(s) cited (sent by the auditor).")
+        if labelled:
+            text += f" Confirmed by the practice API: correct{' (' + str(answer.get('message')) + ')' if answer.get('message') else ''}."
         target["status"], target["accusation"] = "accused", record
         add_event("person_accused", person_id, target["case_id"], target["proof_evidence_ids"][:8], text[:600], {})
         accused_at[person_id] = item["requests"]
@@ -868,7 +920,7 @@ def build_run(
             next_requests.append({
                 "transaction_id": special["entry_number"],
                 "reason": (f"{case_id} {info['subject']}: follow-up, proof level {best_proof} of {thresholds['accuse_min_proof_level']}. "
-                           f"{who} entered the payee's account; nothing ties the payee to an employee yet. The personnel file of {who} "
+                           f"The documents point at {who}; nothing ties the counterparty to an employee yet. The personnel file of {who} "
                            f"(home address, accounts, household) would decide, and it comes with that person's own entries: "
                            f"{special.get('memo', '')}")[:600],
                 "expected": "the personnel file of the person who set up the payee: home address, pay accounts and household members, "
@@ -916,9 +968,12 @@ def build_run(
             family_cases[info["family"]] += 1
     notes["families"] = [{**b.as_dict(), "family": priority.family_label(f), "prior_mean": round(priority.prior_belief(f, config).mean, 6),
                           "open_cases": family_cases.get(f, 0), "optimism_bonus": priority.optimism_bonus(b, config),
-                          "cleared_by": {proof.EXPLANATION_BY_KEY[k]["innocent"]: n for k, n in cleared_by.get(f, {}).items()}}
+                          "cleared_by": {(proof.EXPLANATION_BY_KEY[k]["innocent"] if k in proof.EXPLANATION_BY_KEY
+                                          else "the practice API did not establish the person asked about"): n
+                                         for k, n in cleared_by.get(f, {}).items()}}
                          for f, b in sorted(beliefs.items(), key=lambda kv: (-kv[1].answered, -kv[1].mean, kv[0]))]
     notes["accusations"] = accusations
+    notes["not_established"] = not_established     # practice only: what the API did not confirm, the labelled negatives
     notes["curve"] = {"points": priority.curve_points(counted, proven_at, resolved_at, accused_at),
                       "proof_threshold": thresholds["accuse_min_proof_level"],
                       "baselines": priority.baseline_curves(dataset),
@@ -1174,10 +1229,10 @@ def read_answers(cache_dir: Path, dataset_dir: Path, staff: dict[str, dict], sam
         })
     # Who set up a payee's account: their personnel file (home address, accounts, household) would decide a tie, and it
     # comes with their own payroll or expense entries. Name that entry, so the queue can propose it.
-    setters = {f["person_id"] for a in answers for f in a["facts"] if f["code"] == "payee_account_entered_by" and f["person_id"]}
+    setters = {f["person_id"] for a in answers for f in a["facts"] if f["code"] in TIE_SEEKING_CODES and f["person_id"]}
     latest = latest_personal_entries(find_ledger_file(dataset_dir), staff, setters) if setters else {}
     for a in answers:
-        named = dict.fromkeys(f["person_id"] for f in a["facts"] if f["code"] == "payee_account_entered_by" and f["person_id"])
+        named = dict.fromkeys(f["person_id"] for f in a["facts"] if f["code"] in TIE_SEEKING_CODES and f["person_id"])
         a["follow_up_entries"] = [{"entry_number": latest[u]["entry_number"], "user_id": u, "kind": "personnel_file",
                                    "memo": latest[u]["memo"]} for u in named if u in latest]
     return answers
@@ -1262,6 +1317,9 @@ if __name__ == "__main__":
     for orphan in notes.get("answers_without_case", []):
         print(f"answer without a case: {orphan['transaction_id']} ({orphan['entry']}): the documents by themselves say "
               f"{orphan['documents_say'] or 'nothing the table decides'}")
+    for a in notes.get("not_established", []):
+        print(f"practice API, not established: {a['name']}  {', '.join(a['case_ids']) or 'no case of ours'}  "
+              f"asked {a['sent_at']} with {a['entries_cited']} entries")
     for a in notes.get("accusations", []):
         verdict = a.get("practice_api", {}).get("correct")
         print(f"accused: {a['name']}  {a['case_id']}  sent {a['sent_at']}  practice API: "

@@ -125,13 +125,13 @@ def test_an_unconfirmed_field_gives_no_fact_with_weight_and_no_proof_step():
     codes = {f.code for f in facts}
     assert "approval_route_override" not in codes and "approval_recorded_by_preparer" not in codes
 
-    # the same voucher with both lines confirmed reaches level 3
+    # the same voucher with both lines confirmed documents the override: a breach by that person (an act: level 2, not capped)
     confirmed = voucher_read(fields=voucher_read()["fields"][:4] + [kept("Approval recorded by", "Example Person One (U1)"),
                                                                      kept("Approval route", "override")], dropped=[])
     facts = answer_facts([("d-1", from_vision_read(confirmed))], "TX-2026-0000001", ctx)
     result = proof.assess("U1", [f.as_dict() for f in facts], rules=["self_approval"], free_checks={"self_approval": "refuted"},
                           person_name="Example Person One")
-    assert result["level"] == 3
+    assert result["level"] == 2 and proof.RATIO_BREACH in [r["name"] for r in result["ratios"]] and "'override'" in result["note"]
 
 
 def test_a_misread_name_next_to_a_real_id_names_nobody():

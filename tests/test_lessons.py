@@ -69,8 +69,9 @@ def test_the_three_marks_of_a_phantom_refute_it_but_only_for_whoever_a_document_
     assert "no_manager_recorded" in codes(no_manager)
     subject = proof.assess("U1", no_manager, rules=["payroll_gap"], subject_user="U1", person_name="Example Person One")
     assert outcome(subject, "payroll_gap") == proof.UNDECIDED and subject["level"] == 2      # the paid person is not accused for being paid
+    # whoever changed the payroll record acted in their role: named, a breach, and no more than level 2
     changer = proof.assess("U2", no_manager, rules=["payroll_gap"], subject_user="U1", person_name="Example Person Two")
-    assert outcome(changer, "payroll_gap") == proof.REFUTED and changer["level"] >= 3
+    assert outcome(changer, "payroll_gap") == proof.UNDECIDED and changer["level"] == 2 and "an act, not a benefit" in changer["note"]
 
     no_hours = payroll_facts(hours="2025-12,160,0,TX-2026-0000090")                           # nothing for the pay period 2026-01
     assert "no_time_record_for_pay_period" in codes(no_hours) and "time_record_for_pay_period" not in codes(no_hours)
@@ -124,7 +125,7 @@ None recorded,-,-,-
 OPEN_DUPLICATE = {"duplicate_payment": proof.REFUTED}     # the rule's own test: the ledger holds no refund, credit or void
 
 
-def test_one_override_is_a_bypass_at_level_two_and_a_repeated_one_refutes_the_slip():
+def test_an_override_of_the_duplicate_check_is_an_act_at_level_two_however_often():
     one = facts_of({"voucher.csv": AP_VOUCHER.format(entry=ONE)})
     assert {"duplicate_check_overridden", "no_later_adjustment_recorded"} <= codes(one)
     assert next(f for f in one if f.code == "duplicate_check_overridden").detail["record"] == ONE
@@ -133,10 +134,11 @@ def test_one_override_is_a_bypass_at_level_two_and_a_repeated_one_refutes_the_sl
     assert names(single) == [proof.RATIO_BREACH] and "routine role" not in single["note"]        # an active bypass, not a routine role
     assert single["explanation"]["follow_up"] == "any"
 
+    # The practice API did not establish a person with three such overrides: repeating the act does not make it a benefit.
     two = facts_of({"voucher.csv": AP_VOUCHER.format(entry=ONE), "voucher2.csv": AP_VOUCHER.format(entry=OTHER)})
     repeated = proof.assess("U1", two, rules=["duplicate_payment"], free_checks=OPEN_DUPLICATE, person_name="Example Person One")
-    assert outcome(repeated, "duplicate_payment") == proof.REFUTED and repeated["level"] == 4    # two vouchers are two documents
-    assert "2 invoices" in repeated["steps"][2]["statement"] and "repeated bypass" in repeated["steps"][2]["statement"]
+    assert outcome(repeated, "duplicate_payment") == proof.UNDECIDED and repeated["level"] == 2
+    assert "on 2 invoice(s)" in repeated["note"] and "act in the role" in repeated["note"] and proof.RATIO_REFUTED not in names(repeated)
     # the same two overrides prove nothing once the ledger shows the duplicates were corrected
     corrected = proof.assess("U1", two, rules=["duplicate_payment"], free_checks={"duplicate_payment": proof.HOLDS})
     assert outcome(corrected, "duplicate_payment") == proof.HOLDS
@@ -294,8 +296,20 @@ def test_a_sent_accusation_makes_the_link_accused_and_only_the_practice_api_conf
     assert "practice API" not in next(e for e in run["events"] if e["type"] == "person_accused")["summary"]
     assert notes["cases"][link["case_id"]]["practice_api_correct"] is None
 
-    wrong, _ = build(self_approvals(), [proving_answer()], sent(ONE) + accusation("practice", correct=False), dataset="practice")
-    assert "not correct" in next(e for e in wrong["events"] if e["type"] == "person_accused")["summary"]
+    # 'not established' is the practice API's label for a person who is not responsible: the link is cleared with that reason
+    wrong, notes = build(self_approvals(), [proving_answer()], sent(ONE) + accusation("practice", correct=False), dataset="practice")
+    link = next(l for l in wrong["person_case_links"] if l["person_id"] == "U1")
+    assert validate(wrong) == [] and link["status"] == "cleared" and link["cleared_reason"].startswith("practice API: not established")
+    assert link["accusation"]["practice_api"]["correct"] is False and not any(e["type"] == "person_accused" for e in wrong["events"])
+    assert notes["not_established"][0]["name"] == "Example Person One" and notes["accusations"] == [] and notes["accusation_drafts"] == []
+    other = next(l for l in wrong["person_case_links"] if l["person_id"] == "U2")
+    assert other["status"] == "candidate" and wrong["cases"][0]["queue"] == "fraud_candidate"   # somebody else is still named on the case
+    # an answer without a verdict (rate limit, no 'correct') is no label: nothing is cleared, nothing confirmed
+    limited = [dict(e) for e in accusation("practice")]
+    limited[1]["answer"] = {"http_status": 429, "code": "LIMITED", "message": "retry in 57 seconds"}
+    run, notes = build(self_approvals(), [proving_answer()], sent(ONE) + limited, dataset="practice")
+    link = next(l for l in run["person_case_links"] if l["person_id"] == "U1")
+    assert link["status"] == "accused" and "practice_api" not in link["accusation"] and notes["not_established"] == []
 
 
 # ---- 7. calibration probes ---------------------------------------------------------------------------------------------------
@@ -312,9 +326,9 @@ def test_probes_exist_only_on_the_practice_case_and_say_what_is_not_proven(tmp_p
     probe = notes["probe_drafts"][0]
     assert probe["probe"] is True and probe["name"] == "Example Person One" and probe["kind_of_case"] == "duplicate_payment"
     assert probe["reasoning"].startswith("Calibration probe on the practice case, not a proven accusation.")
-    assert 50 <= len(probe["reasoning"]) <= 4000 and "Not proven:" in probe["reasoning"] and "one override" in probe["not_proven"]
+    assert 50 <= len(probe["reasoning"]) <= 4000 and "Not proven:" in probe["reasoning"] and "on 1 invoice(s)" in probe["not_proven"]
     assert probe["document_ids"] and probe["transaction_ids"][0] == ONE
-    assert "single override" in probe["teaches"]["if_correct"] and "who benefits" in probe["teaches"]["if_wrong"]
+    assert probe["teaches"]["if_correct"] and probe["teaches"]["if_wrong"]
     _, elsewhere = build(duplicate_signals(), [held], sent(ONE))
     assert elsewhere["probe_drafts"] == []                                          # never on a dataset whose API does not answer
 

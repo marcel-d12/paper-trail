@@ -155,9 +155,13 @@ def test_self_approval_holds_under_a_delegation_is_refuted_by_an_override_and_is
     assert outcome(both, "self_approval") == proof.UNDECIDED and both["explanation"]["outcome"] == proof.UNDECIDED
     assert both["level"] == 2 and proof.RATIO_INNOCENT not in names(both) and proof.RATIO_REFUTED not in names(both)
     assert "delegation covers the posting date" in both["note"] and "'override'" in both["note"]
+    # no delegation and an override: an act by that person. It refutes only together with a tie between the payee and them.
     overridden = proof.assess("U1", facts_of({"voucher.csv": VOUCHER}), rules=rules, free_checks={"self_approval": proof.REFUTED})
-    assert outcome(overridden, "self_approval") == proof.REFUTED and overridden["level"] == 3
-    assert overridden["explanation"]["free_rules"] == ["self_approval"] and "override" in overridden["steps"][-1]["statement"]
+    assert outcome(overridden, "self_approval") == proof.UNDECIDED and overridden["level"] == 2 and "an act, not a benefit" in overridden["note"]
+    tied = proof.assess("U1", facts_of({"voucher.csv": VOUCHER, "history.csv": HISTORY, "wire.csv": WIRE, "payee.html": HTML}),
+                        rules=rules, free_checks={"self_approval": proof.REFUTED})
+    assert outcome(tied, "self_approval") == proof.REFUTED and tied["level"] == 4
+    assert tied["explanation"]["free_rules"] == ["self_approval"] and "override" in tied["steps"][-2]["statement"]
     plain = proof.assess("U1", facts_of({"voucher.csv": SAME_PERSON}), rules=rules, free_checks={"self_approval": proof.REFUTED})
     assert outcome(plain, "self_approval") == proof.UNDECIDED and plain["level"] == 2 and plain["note"].startswith("Undecided")
     assert plain["explanation"]["follow_up"] == "any"
@@ -215,10 +219,16 @@ def test_duplicate_payment_holds_with_an_adjustment_and_is_refuted_only_by_anoth
     override_only = facts_of({"history.csv": DUPLICATE_HISTORY})
     assert "duplicate_check_overridden" in codes(override_only)
     clerk = proof.assess("U1", override_only, rules=rules, free_checks={"duplicate_payment": proof.REFUTED})
-    # one override is an active bypass of a control by a named person (not a routine role), but a single one may be a slip
+    # an override is an active bypass of a control by a named person (not a routine role), and still only an act
     assert outcome(clerk, "duplicate_payment") == proof.UNDECIDED and clerk["level"] == 2
-    assert "one override of the duplicate check" in clerk["note"] and "Capped" not in clerk["note"]
+    assert "overrode the duplicate check on 1 invoice(s)" in clerk["note"] and "Capped" not in clerk["note"]
     assert clerk["explanation"]["follow_up"] == "any" and names(clerk) == [proof.RATIO_BREACH]
+    # once the payment record shows the supplier's own account there is nothing left to ask for
+    paid_right = facts_of({"history.csv": DUPLICATE_HISTORY, "master.csv": VENDOR_MASTER,
+                           "payment.csv": PAID_ELSEWHERE.replace("ACCT-000111222", "ACCT-000999000")})
+    assert "payment_to_suppliers_own_account" in codes(paid_right) and "payment_to_other_account" not in codes(paid_right)
+    settled = proof.assess("U1", paid_right, rules=rules, free_checks={"duplicate_payment": proof.REFUTED})
+    assert outcome(settled, "duplicate_payment") == proof.UNDECIDED and settled["explanation"]["follow_up"] == "none"
 
 
 # ---- expense claims and the claimant's own account ------------------------------------------------------------------------
@@ -281,15 +291,15 @@ def test_payee_outside_the_master_data_holds_with_a_contract_or_a_disclosed_rela
 
 # ---- pay after a break ---------------------------------------------------------------------------------------------------
 
-def test_pay_after_a_leave_date_needs_somebody_who_changed_the_record():
+def test_pay_after_a_leave_date_is_not_refuted_by_whoever_changed_the_record():
     rules = ["payroll_gap"]
     left = {"personnel.csv": PERSONNEL.format(action="None recorded,-,-")}
     reactivated = facts_of({**left, "history.csv": REACTIVATED}, entries=PAYROLL_ENTRIES)
     after = next(f for f in reactivated if f.code == "paid_after_leave_date")
     assert after.detail == {"leave_date": "2026-01-10", "paid_on": "2026-01-25"} and after.support[0]["source_type"] == "ledger"
     assert "payroll_record_changed_after_leave" in codes(reactivated)
-    changer = proof.assess("U2", reactivated, rules=rules)
-    assert outcome(changer, "payroll_gap") == proof.REFUTED and changer["level"] == 4      # the change record and the personnel file
+    changer = proof.assess("U2", reactivated, rules=rules)       # changing the record is an act: a breach, level 2, nothing refuted
+    assert outcome(changer, "payroll_gap") == proof.UNDECIDED and changer["level"] == 2 and proof.RATIO_REFUTED not in names(changer)
 
     nobody = proof.assess("U2", facts_of(left, entries=PAYROLL_ENTRIES), rules=rules)
     assert outcome(nobody, "payroll_gap") == proof.UNDECIDED and "no document shows who" in nobody["explanation"]["rows"][0]["why"]

@@ -448,6 +448,7 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                     start, end = parse_any_date(cell(r, start_col)), parse_any_date(cell(r, end_col))
                     add("register", "contract_on_file", next(iter(r.values())), f"{title}: an agreement is on file ({said(r)}).", REGISTER,
                         table=number, contract_type=cell(r, type_col), reference=next(iter(r.values())).value,
+                        advance_billing=any(w in norm_text(cell(r, type_col)) for w in ADVANCE_BILLING_WORDS),
                         term_start=start.isoformat() if start else None, term_end=end.isoformat() if end else None)
             note_col = column("delivery note")
             if note_col:
@@ -861,6 +862,9 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
     if remittance:
         for document_id, document, f in fields(lambda k, f: "benefici" in k and "account" in k and ACCOUNT_VALUE.match(f.value)):
             if f.value in remittance:
+                out.append(from_field(document_id, document, f, "register", "payment_to_suppliers_own_account",
+                                      f"{document.title or document.filename}: the payment went to account {f.value}, which is the "
+                                      "remittance account in the supplier's master data.", REGISTER, None, account=f.value))
                 continue
             keyed = document.get("beneficiary account keyed manually by")
             named = PERSON_VALUE.match(keyed.value) if keyed else None
@@ -1181,12 +1185,18 @@ def claim_receipt_checks(documents: list[tuple[str, Document]], transaction_id: 
     """
     out: list[Fact] = []
     receipts = []
+    unread: list[str] = []      # a receipt that could not be read, or whose total no second read confirmed, is not "no receipt"
     for document_id, document in documents:
+        slip = "receipt" in norm_text(document.filename) and not any(w in norm_text(document.filename) for w in ("goods", "advice"))
         if document.status != READ:
+            if slip:
+                unread.append(document.filename)
             continue
         number = labelled(document, "receipt no.", "receipt no", "receipt number", "receipt")
         total = labelled(document, "total", "grand total", "total paid", "amount paid")
         if total is None or amount_of(total.value) is None:
+            if slip:
+                unread.append(document.filename)
             continue
         if number is None and "receipt" not in norm_text(f"{document.title} {document.filename}"):
             continue
@@ -1196,8 +1206,6 @@ def claim_receipt_checks(documents: list[tuple[str, Document]], transaction_id: 
         receipts.append({"id": document_id, "document": document, "number": number.value if number else None, "total": total,
                          "amount": amount_of(total.value), "date": parse_any_date(when.value) if when else None,
                          "printed": printed - {""}})
-    # a receipt that could not be read (a photo without a confirmed read) is not the same as no receipt
-    unread = [document.filename for _, document in documents if document.status != READ and "receipt" in norm_text(document.filename)]
     if not receipts and not unread:
         return out
     claimed_once: dict[str, tuple[Decimal, Field]] = {}
@@ -1234,8 +1242,8 @@ def claim_receipt_checks(documents: list[tuple[str, Document]], transaction_id: 
                     note = r[note_col].value if note_col and note_col in r and r[note_col].value.strip() not in ("-", "") else None
                     if not found and unread and not note:
                         out.append(_fact(ctx, transaction_id, document_id, document, r[claimed_col], "weakness", "claim_line_receipt_unread",
-                                         f"{told}; a receipt among the documents could not be read ({', '.join(unread)}), so this line is "
-                                         "not compared.", RECEIPT, claimant, **base, unread=unread))
+                                         f"{told}; a receipt among the documents could not be read, or its total is not confirmed "
+                                         f"({', '.join(unread)}), so this line is not compared.", RECEIPT, claimant, **base, unread=unread))
                     elif not found:
                         out.append(_fact(ctx, transaction_id, document_id, document, r[claimed_col], "weakness", "claim_line_without_receipt",
                                          f"{told}; no receipt for it is among the documents"
@@ -1276,8 +1284,8 @@ def claim_receipt_checks(documents: list[tuple[str, Document]], transaction_id: 
 def sales_checks(documents: list[tuple[str, Document]], facts: list[Fact], transaction_id: str, ctx: Context) -> list[Fact]:
     """A contract's term against the invoice date, an incentive statement against this invoice, and a credit note's reason.
 
-    * A contract on file explains something only while it is in force: a contract whose term does not cover the date of
-      the invoice (else of the entry) is re-coded ``contract_not_in_force`` and exonerates nobody.
+    * A contract's stated term is set against the date of the invoice (else of the entry) and the result is told as a
+      fact. It decides nothing by itself: the contract stays on file either way.
     * A representative's target that was met by less than this one invoice was met only through it: a lead on the
       representative, never proof. Invoices credited after the period are set against the same margin.
     * A credit note that gives a return as its reason is a return only if the ledger books the goods back into stock.
@@ -1305,12 +1313,13 @@ def sales_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
         if (start is None or start <= reference) and (end is None or reference <= end):
             out.append(Fact(**{**fact.as_dict(), "code": "contract_covers_date",
                                "statement": f"{fact.document_title}: {name} runs from {term} and covers {about}.",
-                               "detail": {**fact.detail, "date": reference.isoformat(),
-                                          "advance_billing": any(w in norm_text(kind) for w in ADVANCE_BILLING_WORDS)}}))
+                               "detail": {**fact.detail, "date": reference.isoformat()}}))
         else:
-            fact.code, fact.type, fact.family = "contract_not_in_force", "weakness", CONTROL
-            fact.statement = f"{fact.document_title}: {name} ran from {term}; it does not cover {about}."
-            fact.detail["date"] = reference.isoformat()
+            # Said, and no more: the contract stays on file. On the practice case an invoice under an advance-billing
+            # contract whose stated term had ended was not a false sale, so the term dates decide nothing by themselves.
+            out.append(Fact(**{**fact.as_dict(), "type": "weakness", "code": "contract_term_does_not_cover_date", "family": CONTROL,
+                               "statement": f"{fact.document_title}: {name} ran from {term}; its stated term does not cover {about}.",
+                               "detail": {**fact.detail, "date": reference.isoformat()}}))
 
     # ---- the representative's incentive statement against this invoice
     statements: dict[tuple, Fact] = {}

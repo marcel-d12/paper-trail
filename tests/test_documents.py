@@ -203,10 +203,12 @@ def test_proof_levels_follow_the_facts():
     voucher, history, wire, payee = doc(VOUCHER, "voucher.csv"), doc(HISTORY, "history.csv"), doc(WIRE, "wire.csv"), doc(HTML, "payee.html")
     both = answer_facts([("d-1", voucher), ("d-2", history)], "TX-2026-0000001", ctx())
     no_delegation = {"rules": ["self_approval"], "free_checks": {"self_approval": proof.REFUTED}}
-    three = proof.assess("U1", both, person_name="Example Person One", **no_delegation)
-    assert three["level"] == 3 and [s["level"] for s in three["steps"]] == [1, 2, 3]
-    assert [r["name"] for r in three["ratios"]] == [proof.RATIO_BREACH, proof.RATIO_REFUTED]   # level 3 names the refutation
-    assert all(0 <= i < len(both) for s in three["steps"] for i in s["fact_indexes"])
+    # approving one's own entry outside the workflow, without a delegation, is an act: a breach by that person, level 2.
+    # Nothing is refuted until a document ties the money to them.
+    two = proof.assess("U1", both, person_name="Example Person One", **no_delegation)
+    assert two["level"] == 2 and [s["level"] for s in two["steps"]] == [1, 2]
+    assert [r["name"] for r in two["ratios"]] == [proof.RATIO_BREACH] and "an act, not a benefit" in two["note"]
+    assert all(0 <= i < len(both) for s in two["steps"] for i in s["fact_indexes"])
     full = answer_facts([("d-1", voucher), ("d-2", history), ("d-3", wire), ("d-4", payee)], "TX-2026-0000001", ctx())
     four = proof.assess("U1", full, **no_delegation)
     assert four["level"] == 4 and {r["name"] for r in four["ratios"]} == {proof.RATIO_BREACH, proof.RATIO_IDENTITY, proof.RATIO_REFUTED}
