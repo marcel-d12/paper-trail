@@ -410,7 +410,8 @@ def build_run(
             case_answers[case_id].append(answer)
     evidence_seen: dict[tuple, str] = {}
 
-    def add_evidence(case_id: str, kind: str, statement: str, user_id: str | None, source: dict) -> str:
+    def add_evidence(case_id: str, kind: str, statement: str, user_id: str | None, source: dict,
+                     method: str = "copied_from_text") -> str:
         key = (case_id, source["source_type"], source["id"], source["locator"]["value"], source["quote"], statement)
         if key not in evidence_seen:
             evidence_seen[key] = f"E-{len(evidence) + 1:05d}"
@@ -418,7 +419,7 @@ def build_run(
                 note_user(user_id)
             evidence.append({"evidence_id": evidence_seen[key], "case_id": case_id, "kind": kind, "statement": statement[:1200],
                              "points_to_user_id": user_id, "source": source,
-                             "verification": {"method": "copied_from_text", "usable": True}, "auditor_decision": None})
+                             "verification": {"method": method, "usable": method != "unverified"}, "auditor_decision": None})
         return evidence_seen[key]
 
     def fact_evidence(case_id: str, fact: dict) -> list[str]:
@@ -427,7 +428,8 @@ def build_run(
         ids = [add_evidence(case_id, "free_document" if free else "requested_document", fact["statement"], fact["person_id"], {
             "source_type": "free_file" if free else "requested_document", "id": fact["document_id"],
             "transaction_id": None if free else fact["transaction_id"],
-            "locator": {"unit": fact["unit"], "value": str(fact["locator"])}, "quote": fact["quote"]})]
+            "locator": {"unit": fact["unit"], "value": str(fact["locator"])}, "quote": fact["quote"]},
+            fact.get("verification") or "copied_from_text")]
         for extra in fact.get("support", []):
             kind = {"ledger": "ledger_line", "free_file": "free_document"}.get(extra["source_type"], "requested_document")
             ids.append(add_evidence(case_id, kind, extra["statement"], fact["person_id"], {
@@ -950,7 +952,7 @@ def export(dataset_dir: Path, ledger_path: Path | None = None, cache_dir: Path |
     write = lambda name, data: write_json(out_dir / name, data)
     write("run.json", run)
     # what the reader found, for the cockpit: reference facts (entry and account numbers) are counted, not listed
-    shown = ("control", "weakness", "link", "register", "person_in_role", "person_named", "message")
+    shown = ("control", "weakness", "link", "register", "person_in_role", "person_named", "message", "unconfirmed")
     write("documents.json", {
         "generated_at": run["dataset"]["generated_at"],
         "answers": [{**a, "facts_total": len(a["facts"]), "facts": [f for f in a["facts"] if f["type"] in shown]} for a in answers],
