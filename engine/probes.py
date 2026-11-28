@@ -270,7 +270,9 @@ def build(dataset_dir: Path, spec_path: Path, *, cache_dir: Path | None = None,
               "note": "Calibration questions for the practice API: NOT proven accusations. Only Marcel sends them "
                       "(engine.accuse --calibration); they are refused on every other dataset.",
               "drafts": drafts, "not_built": not_built}
-    (dataset_dir / OUTPUT).write_text(json.dumps(result, indent=1, ensure_ascii=False), encoding="utf-8")
+    temporary = dataset_dir / (OUTPUT + ".tmp")      # written whole, then moved: a watcher never reads half a file
+    temporary.write_text(json.dumps(result, indent=1, ensure_ascii=False), encoding="utf-8")
+    temporary.replace(dataset_dir / OUTPUT)
     return result
 
 
