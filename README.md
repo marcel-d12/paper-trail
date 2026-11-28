@@ -36,6 +36,16 @@ documents as possible. Built at BIG BERLIN HACK (28–29 November 2026, Berlin) 
   the facts alone, with the facts behind every step; a person named only in a routine role stays "on the lines".
   When both thresholds are met, the exporter assembles an accusation draft from the facts
   (`data/<dataset>/accusation_drafts.json`). Nothing sends it.
+- `engine/priority.py` (Layer B): which request to make next and when to stop. Cases flagged by the same kind of
+  rule form a family with a Beta belief about "a flagged case of this family is real". Every answered request has
+  an outcome computed by the proof engine (confirmed, cleared, inconclusive); a confirmed or cleared outcome
+  updates the family, and the other open cases of that family receive the change as one more named likelihood
+  ratio, with an event that cites the request. The ranking score is (expected persons per unit + optimism bonus)
+  x damage weight: the bonus is there as long as nobody has asked about a family, and every answer without a
+  result halves what one more unit on that case is expected to find. Below a configured number of expected
+  persons per unit the tool would stop; the queue shows that line and what would be left unasked. The curve
+  "persons proven against requests made" comes from the event log; comparison lines (random sampling, monetary
+  unit sampling) are drawn only once they have been measured on the synthetic companies.
 - `server/`: the local cockpit (127.0.0.1 only, reads files only). It shows the pipeline in order: interfaces,
   data collected, rules, LLM pre-assessment, request queue ranked by priority with the proof level and status of
   each case, confirmation, documents with the facts read from them, proof with the reason for every level, and
@@ -50,7 +60,7 @@ uv run pytest
 
 uv run python -m engine.load data/practice     # free data into ClickHouse, with checks
 uv run python -m engine.rules data/practice    # signals with cited ledger lines
-uv run python -m engine.export data/practice   # run file in the data contract
+uv run python -m engine.export data/practice   # run file in the data contract (add --offline to rebuild without the database)
 uv run python -m server                        # cockpit on http://127.0.0.1:8765/ (mock: nothing leaves the machine)
 uv run python -m server --readonly             # the real request ledger and documents; every send is refused
 ```
@@ -58,8 +68,18 @@ uv run python -m server --readonly             # the real request ledger and doc
 The cockpit starts in mock mode with its own ledger and cache. `--readonly` shows the real state (what was
 requested, what the documents say, who is proven) with a transport that refuses every call. `--live` switches to
 the counted API and prints a PIN in the terminal; a send then needs the interface switch on, an entry from the
-ranked queue, the PIN and the auditor's click, one transaction ID at a time. After a request has been answered,
-run the exporter again: it reads the new documents and updates proof levels, the queue and the drafts.
+ranked queue, the PIN and the auditor's click, one transaction ID at a time.
+
+After every answer the cockpit rebuilds the run file by itself (reader, proof, family learning, ranking) from
+files only: the exporter keeps what it asked ClickHouse for in `data/<dataset>/export_inputs.json`, and
+`python -m engine.export data/<dataset> --offline` does the same from the command line. Mock mode writes its
+rebuilt files to `data/<dataset>/mock/` and never touches the real run file.
+
+Budget mode is the second degree of autonomy: the auditor types a number of units (at most the configured
+maximum) and confirms; the cockpit then sends the top entry, reads the answer, re-ranks and repeats until the
+budget is used, the stop line is reached, the cap is hit or something fails, and reports every step. It has the
+same fence as a single send (session token, interface switch, PIN in live mode), it is refused in read-only mode,
+and it requests documents only: no accusation is ever sent by the cockpit.
 
 ## Partner technologies
 

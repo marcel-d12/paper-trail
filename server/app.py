@@ -18,6 +18,17 @@ is fenced in:
 
 There is no accusation endpoint in this version.
 
+Budget mode (``/api/send/budget``) is the same fence with one more bar: the
+auditor types a number of units. The server then sends the top entry of the
+queue, rebuilds the run file, re-ranks and repeats, until the budget is used,
+the stop line is reached, the cap is hit or something fails. The typed number
+is Marcel's approval for at most that many units; no accusation is ever sent.
+
+After every answer the run file is rebuilt from files (``engine.export`` in
+offline mode: signals, cached exporter inputs, request ledger, document cache),
+so the page updates by itself. Mock mode writes its rebuilt files to its own
+folder and never touches the real run file.
+
 ``--readonly`` shows the real request ledger and the real document cache with a
 transport that refuses every call: the page then tells the true state (what was
 requested, what the documents say, who is proven) and cannot send anything.
@@ -29,10 +40,13 @@ import hmac
 import json
 import secrets
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from engine import export as exporter
+from engine import priority
 from engine.config import load_config, request_cap
 from engine.env import env
 from sampling.client import HOST_FILE, PLACEHOLDER_SUFFIX, LiveTransport, MockTransport, SampleClient
@@ -40,6 +54,8 @@ from sampling.client import HOST_FILE, PLACEHOLDER_SUFFIX, LiveTransport, MockTr
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PAGE = Path(__file__).resolve().parent / "cockpit.html"
 SEND_PATH = "/api/send/request"
+BUDGET_PATH = "/api/send/budget"
+DERIVED = ("run.json", "documents.json", "accusation_drafts.json", "run_notes.json")  # what a rebuild writes
 
 
 class Refused(Exception):
@@ -87,6 +103,14 @@ class Cockpit:
         self.lock = threading.Lock()
         self._files: dict[Path, tuple[float, Any]] = {}
         self.client = client or self._make_client(cache_dir, ledger_path)
+        # Rebuilt files: the real folder for the real ledger, a folder of its own for the mock ledger.
+        self.out_dir = self.dataset_dir if self.mode != "mock" else self.dataset_dir / "mock"
+        self.refresh_lock = threading.Lock()
+        self.budget_lock = threading.Lock()
+        self.refresh_info: dict[str, Any] = {"possible": (self.dataset_dir / exporter.INPUTS_FILE).exists(),
+                                             "last": None, "seconds": None, "error": None}
+        self._signature: tuple | None = None
+        self.budget_report: dict | None = None
 
     def _make_client(self, cache_dir: Path | None, ledger_path: Path | None) -> SampleClient:
         cap = request_cap(self.dataset, self.config)
@@ -100,8 +124,14 @@ class Cockpit:
 
     # ---- files ------------------------------------------------------------------------
 
+    def _rebuilt(self, name: str) -> bool:
+        """True when this derived file belongs to the ledger of the active mode (mock mode: only its own rebuild does)."""
+        return self.mode != "mock" or (self.out_dir / name).exists()
+
     def _json(self, name: str) -> Any | None:
         path = self.dataset_dir / name
+        if name in DERIVED and (self.out_dir / name).exists():
+            path = self.out_dir / name
         if not path.exists():
             return None
         mtime = path.stat().st_mtime
@@ -111,6 +141,49 @@ class Cockpit:
         data = json.loads(path.read_text(encoding="utf-8"))
         self._files[path] = (mtime, data)
         return data
+
+    # ---- rebuilding the run file from files (no database, no network) -------------------
+
+    def _state_signature(self) -> tuple:
+        """Changes whenever the request ledger, the document cache or the signals change."""
+        def stamp(path: Path) -> tuple:
+            try:
+                st = path.stat()
+                return (path.name, st.st_mtime_ns, st.st_size)
+            except OSError:
+                return (path.name, 0, 0)
+        cached = tuple(sorted(stamp(p) for p in self.client.cache_dir.glob("*.json"))) if self.client.cache_dir.exists() else ()
+        return (stamp(self.client.ledger_path), cached, stamp(self.dataset_dir / "signals.json"),
+                stamp(self.dataset_dir / exporter.INPUTS_FILE))
+
+    def refresh(self, wait: bool = True) -> bool:
+        """Read the stored answers again, recompute proof and suspicion, re-rank and write the run file. Files only."""
+        if not (self.dataset_dir / exporter.INPUTS_FILE).exists():
+            self.refresh_info.update(possible=False)
+            return False
+        if not self.refresh_lock.acquire(blocking=wait):
+            return False
+        try:
+            started = time.time()
+            signature = self._state_signature()
+            try:
+                exporter.export(self.dataset_dir, ledger_path=self.client.ledger_path, cache_dir=self.client.cache_dir,
+                                offline=True, out_dir=self.out_dir, config=self.config)
+            except Exception as error:  # the page keeps the last good files and says why
+                self.refresh_info.update(possible=True, error=f"{type(error).__name__}: {error}"[:400])
+                self._signature = signature  # do not retry the same failing state on every poll
+                return False
+            self._signature = signature
+            self.refresh_info.update(possible=True, last=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                                     seconds=round(time.time() - started, 2), error=None)
+            return True
+        finally:
+            self.refresh_lock.release()
+
+    def refresh_if_stale(self, wait: bool = False) -> None:
+        """Called on every state request: rebuild when an answer arrived (or anything else changed) since the last rebuild."""
+        if (self.dataset_dir / exporter.INPUTS_FILE).exists() and self._state_signature() != self._signature:
+            self.refresh(wait=wait)
 
     def ledger_entries(self) -> list[dict]:
         return [e for e in self.client.ledger() if e.get("case") == self.dataset]
@@ -125,7 +198,7 @@ class Cockpit:
     def documents(self) -> list[dict]:
         """The stored answers, each document with what the reader found in it (from the exporter's ``documents.json``)."""
         reading = self._json("documents.json") or {}
-        read_by_entry = {a["transaction_id"]: a for a in reading.get("answers", [])} if self.mode != "mock" else {}
+        read_by_entry = {a["transaction_id"]: a for a in reading.get("answers", [])} if self._rebuilt("documents.json") else {}
         out = []
         for path in sorted(self.client.cache_dir.glob("*.json")):
             stored = json.loads(path.read_text(encoding="utf-8"))
@@ -162,6 +235,7 @@ class Cockpit:
     # ---- state for the page -----------------------------------------------------------
 
     def state(self) -> dict:
+        self.refresh_if_stale()
         report = self._json("load_report.json") or {}
         signals_doc = self._json("signals.json") or {"report": {"rules": []}, "signals": []}
         run = self._json("run.json")
@@ -208,10 +282,12 @@ class Cockpit:
         queue, proof, cases_open, cases_cleared = [], [], 0, 0
         requested_cases: list[dict] = []
         thresholds = self.config["thresholds"]
-        reading = (self._json("documents.json") or {}) if self.mode != "mock" else {}
+        reading = (self._json("documents.json") or {}) if self._rebuilt("documents.json") else {}
         case_states = reading.get("cases", {})
         drafts = {(d["case_id"], d["person_id"]): d
-                  for d in ((self._json("accusation_drafts.json") or {}).get("drafts", []) if self.mode != "mock" else [])}
+                  for d in ((self._json("accusation_drafts.json") or {}).get("drafts", [])
+                            if self._rebuilt("accusation_drafts.json") else [])}
+        layer_b = priority.settings(self.config)
         if run:
             thresholds = run["thresholds"]
             cases = {c["case_id"]: c for c in run["cases"]}
@@ -245,6 +321,12 @@ class Cockpit:
                     "proof_level": max((l["proof_level"] for l in open_links), default=0),
                     "case_status": (case_states.get(case_id) or {}).get("status", "open"),
                     "documents_held": (case_states.get(case_id) or {}).get("documents_held", 0),
+                    # Layer B: the parts of the score, shown separately
+                    "expected_persons": item.get("expected_persons", item.get("probability", item["expected_gain"])),
+                    "optimism_bonus": item.get("optimism_bonus", 0.0),
+                    "below_stop_line": bool(item.get("below_stop_line")),
+                    "family": item.get("family"), "family_evidence": item.get("family_evidence"),
+                    "answers_held": item.get("answers_held", 0),
                 })
             for case_id, cs in case_states.items():
                 if cs.get("requested_entries") and case_id in cases:
@@ -294,6 +376,16 @@ class Cockpit:
             "dropped_unresolved": signals_doc["report"].get("dropped_unresolved", 0),
             "llm_pre_assessment": {"status": "off, not run", "cases_assessed": 0},
             "queue": queue[:60], "queue_total": len(queue), "requested_cases": requested_cases,
+            # Layer B: what the answers so far say about each kind of case, where the tool would stop, and the curve
+            "stop": notes.get("stop"),
+            "families": notes.get("families", []),
+            "curve": notes.get("curve"),
+            "layer_b": {k: layer_b[k] for k in ("family_pseudo_count", "optimism_bonus_sd_multiple", "repeat_request_discount",
+                                                "max_follow_ups_per_case", "stop_below_expected_persons_per_unit")},
+            "refresh": dict(self.refresh_info),
+            "budget": {"max_units": int(layer_b["budget_max_units"]), "running": self.budget_lock.locked(),
+                       "possible": self.mode != "readonly" and self.refresh_info["possible"],
+                       "last_report": self.budget_report},
             "requests": {"cap": self.client.cap, "counted": len(counted), "remaining": self.client.remaining(),
                          "entries": self.ledger_entries()[-60:]},
             "documents": documents,
@@ -337,10 +429,18 @@ class Cockpit:
         if not self.switches["cortea"]:
             raise Refused(409, "The Cortea interface is switched off.")
         self._check_pin(pin)
+        if transaction_id in self.client.counted_ids():
+            raise Refused(409, "This entry was already requested; the stored answer is used.")
+        self.refresh_if_stale(wait=True)  # the queue the click refers to must be the current one
         run = self._json("run.json") or {}
         item = next((r for r in run.get("next_requests", []) if r["transaction_id"] == transaction_id), None)
         if item is None:
             raise Refused(404, "Only an entry from the ranked queue can be requested.")
+        return self._send_one(item)
+
+    def _send_one(self, item: dict) -> dict:
+        """Send one queue entry through the client, then rebuild the run file so the page and the ranking follow."""
+        transaction_id = item["transaction_id"]
         with self.lock:
             if transaction_id in self.client.counted_ids():
                 raise Refused(409, "This entry was already requested; the stored answer is used.")
@@ -351,9 +451,79 @@ class Cockpit:
                 raise Refused(502, f"{type(error).__name__}: {error}") from error
         payload = answer.get(transaction_id)
         documents = payload.get("documents") if isinstance(payload, dict) else None
-        return {"transaction_id": transaction_id, "mode": self.mode,
+        step = {"transaction_id": transaction_id, "mode": self.mode,
                 "status": (payload or {}).get("status", "mock") if isinstance(payload, dict) else "empty",
-                "documents": len(documents or []), "remaining": self.client.remaining()}
+                "documents": len(documents or []), "remaining": self.client.remaining(),
+                "family": item.get("family"), "refreshed": self.refresh()}
+        if step["refreshed"]:  # what the answer did to its case, as the proof engine sees it
+            cases = (self._json("documents.json") or {}).get("cases", {})
+            mine = next((dict(c, case_id=k) for k, c in cases.items() if transaction_id in c.get("requested_entries", [])), None)
+            if mine:
+                step.update(case_id=mine["case_id"], case_title=mine.get("title"), case_status=mine.get("status"),
+                            outcome=mine.get("outcome"), proof_level=mine.get("proof_level"))
+        return step
+
+    def _units(self, units: Any) -> int:
+        """The number the auditor typed: a whole number of units between 1 and the configured maximum."""
+        maximum = int(priority.settings(self.config)["budget_max_units"])
+        text = str(units).strip() if isinstance(units, (int, str)) and not isinstance(units, bool) else ""
+        if not text.isdigit() or not 1 <= int(text) <= maximum:
+            raise Refused(400, f"Budget mode needs the number of units, typed by the auditor: a whole number from 1 to {maximum}.")
+        return int(text)
+
+    def send_budget(self, units: Any, pin: str | None = None) -> dict:
+        """Spend at most ``units`` on the top of the queue, re-ranking after every answer.
+
+        The same fence as a single send, plus the typed number: that number is Marcel's approval for at most that
+        many units. The loop ends when the budget is used, the next request falls below the stop line, the cap is
+        reached, the queue is empty or something fails. It requests documents only; it never accuses anyone.
+        """
+        if self.mode == "readonly":
+            raise Refused(403, "This cockpit is read-only: it shows the real state and cannot send.")
+        if not self.switches["cortea"]:
+            raise Refused(409, "The Cortea interface is switched off.")
+        self._check_pin(pin)
+        number = self._units(units)
+        if not (self.dataset_dir / exporter.INPUTS_FILE).exists():
+            raise Refused(409, "Budget mode re-ranks after every answer and needs the cached exporter inputs: "
+                               "run 'python -m engine.export' once with the database.")
+        if not self.budget_lock.acquire(blocking=False):
+            raise Refused(409, "A budget is already being spent.")
+        try:
+            steps: list[dict] = []
+            stopped = "budget used"
+            if not self.refresh():
+                raise Refused(500, f"The run file could not be rebuilt: {self.refresh_info.get('error')}")
+            while len(steps) < number:
+                if self.client.remaining() <= 0:
+                    stopped = "cap reached"
+                    break
+                counted = set(self.client.counted_ids())
+                queue = (self._json("run.json") or {}).get("next_requests", [])
+                item = next((r for r in queue if r["transaction_id"] not in counted), None)
+                if item is None:
+                    stopped = "queue empty"
+                    break
+                if item.get("below_stop_line"):
+                    stopped = "stop line reached"
+                    break
+                try:
+                    step = self._send_one(item)
+                except Refused as refusal:
+                    stopped = f"error: {refusal}"
+                    break
+                steps.append({**step, "score": item.get("expected_gain"), "expected_persons": item.get("expected_persons")})
+                if not step["refreshed"]:
+                    stopped = f"error: the run file could not be rebuilt ({self.refresh_info.get('error')})"
+                    break
+            report = {"mode": self.mode, "units_released": number, "units_used": len(steps), "stopped_because": stopped,
+                      "steps": steps, "remaining": self.client.remaining(),
+                      "finished_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                      "stop": (self._json("run_notes.json") or {}).get("stop")}
+            self.budget_report = report
+            return report
+        finally:
+            self.budget_lock.release()
 
     def usage(self, pin: str | None = None) -> dict:
         if self.mode == "readonly":
@@ -424,6 +594,8 @@ def make_handler(app: Cockpit):
                     return self._send(200, {"switches": app.set_switch(str(body.get("interface")), bool(body.get("on")))})
                 if path == SEND_PATH:
                     return self._send(200, app.send_request(str(body.get("transaction_id") or ""), body.get("pin")))
+                if path == BUDGET_PATH:
+                    return self._send(200, app.send_budget(body.get("units"), body.get("pin")))
                 if path == "/api/usage":
                     return self._send(200, app.usage(body.get("pin")))
             except Refused as refusal:

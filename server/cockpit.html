@@ -89,6 +89,16 @@
   .cases { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
   .case { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; max-width: 460px; }
   .reason { max-width: 520px; } .clip { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  tr.stopline td { border-top: 2px dashed var(--bad); color: var(--bad); font-size: 12px; font-weight: 600; padding: 4px 6px; }
+  tr.below td { opacity: 0.62; }
+  .budget { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
+  .budget input { width: 70px; }
+  .curve { margin-top: 10px; } .curve svg { width: 100%; max-width: 460px; height: auto; display: block; }
+  .curve text { font-size: 10px; fill: var(--muted); } .curve .axis { stroke: var(--line); stroke-width: 1; }
+  .curve path { fill: none; stroke-width: 2; } .curve .proven { stroke: var(--bar-fill); } .curve .dot { fill: var(--bar-fill); }
+  .curve .resolved { stroke: var(--muted); stroke-dasharray: 4 3; } .curve .base { stroke: var(--warn); stroke-dasharray: 1 3; }
+  .key { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--bar-fill); vertical-align: middle; margin: 0 3px 0 8px; }
+  .key.resolved { border-top: 2px dashed var(--muted); } .key.base { border-top: 2px dotted var(--warn); }
 </style>
 </head>
 <body>
@@ -111,7 +121,7 @@
   <section><h2><span class="n">2</span>Data collected</h2><div id="s2"></div></section>
   <section><h2><span class="n">3</span>Rules <small>free data only</small></h2><div id="s3" class="scroll"></div></section>
   <section><h2><span class="n">4</span>LLM pre-assessment</h2><div id="s4"></div></section>
-  <section class="wide"><h2><span class="n">5</span>Request queue <small>one entry per open case, ranked by priority = suspicion × damage weight; cost is one unit per entry</small></h2><div id="s5" class="scroll"></div></section>
+  <section class="wide"><h2><span class="n">5</span>Request queue <small>one entry per open case, ranked by score = (expected persons per unit + optimism bonus) × damage weight; cost is one unit per entry</small></h2><div id="s5" class="scroll"></div></section>
   <section class="half"><h2><span class="n">6</span>Documents received and LLM assessment</h2><div id="s6" class="scroll"></div></section>
   <section class="half"><h2><span class="n">8</span>Metrics</h2><div id="s8"></div></section>
   <section class="wide"><h2><span class="n">7</span>Proof <small>two separate measures per person and case</small></h2><div id="s7" class="scroll"></div></section>
@@ -119,7 +129,8 @@
 <script>
 "use strict";
 const SESSION = "__SESSION_TOKEN__";
-const ui = { confirming: null, showAllQueue: false, showAllProof: false, pin: "", busy: false, usage: null };
+const ui = { confirming: null, showAllQueue: false, showAllProof: false, pin: "", busy: false, usage: null,
+             budgetUnits: "", budgetConfirm: false, budgetBusy: false };
 let state = null, lastJson = "";
 const LEVELS = ["anomaly only", "control breach documented", "a document names the person",
                 "innocent explanation refuted", "two independent sources agree"];
@@ -166,6 +177,18 @@ async function send(tid) {
   ui.busy = false; await refresh(true);
 }
 
+async function releaseBudget() {
+  if (ui.budgetBusy) return;
+  ui.budgetBusy = true; ui.budgetConfirm = false; render();
+  try {
+    const report = await post("/api/send/budget", { units: ui.budgetUnits.trim(), pin: ui.pin });
+    flash(`Budget of ${report.units_released} unit(s): ${report.units_used} used, stopped because: ${report.stopped_because}. ${report.remaining} unit(s) left under the cap.`,
+          report.stopped_because.startsWith("error") ? "err" : "good");
+    ui.budgetUnits = "";
+  } catch (error) { flash("Budget not released: " + error.message, "err"); }
+  ui.budgetBusy = false; await refresh(true);
+}
+
 async function readUsage() {
   try { ui.usage = await post("/api/usage", { pin: ui.pin }); flash("", ""); render(); }
   catch (error) { flash(error.message, "err"); }
@@ -180,6 +203,33 @@ function calc(c) {
   if (!c) return '<span class="muted small">no person in the staff records</span>';
   const parts = c.likelihood_ratios.map((r) => `<span>× ${esc(r.name.replace(/_/g, " "))} ${esc(r.ratio)}</span>`).join(" ");
   return `<div class="calc"><span>prior odds ${esc(c.prior_odds)}</span> ${parts} <span>→ ${pct(c.posterior_probability)}</span></div>`;
+}
+
+// The curve "persons found against requests", from the event log. Comparison lines are drawn only if they were measured.
+function curveBlock(curve) {
+  if (!curve || !(curve.points || []).length) return "";
+  const pts = curve.points, W = 420, H = 150, L = 34, R = 12, T = 12, B = 30;
+  const maxX = Math.max(1, pts[pts.length - 1].requests);
+  const baselines = Object.entries(curve.baselines || {});
+  const maxY = Math.max(1, ...pts.map((p) => Math.max(p.persons_proven, p.cases_resolved)), ...baselines.flatMap(([, line]) => line.map((p) => p.persons_proven || 0)));
+  const x = (v) => L + (W - L - R) * v / maxX, y = (v) => H - B - (H - B - T) * v / maxY;
+  const steps = (key, list) => list.map((p, i) => (i ? `H${x(p.requests).toFixed(1)} V${y(p[key]).toFixed(1)}` : `M${x(p.requests).toFixed(1)} ${y(p[key]).toFixed(1)}`)).join(" ");
+  const last = pts[pts.length - 1];
+  return `<div class="curve"><div class="small"><b>Persons proven against requests made</b>
+      <span class="muted">· ${num(last.persons_proven)} person(s) at or above proof level ${esc(curve.proof_threshold)} and ${num(last.cases_resolved)} case(s) resolved after ${num(last.requests)} request(s)</span></div>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="persons proven against requests made">
+      <line x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}" class="axis"></line><line x1="${L}" y1="${T}" x2="${L}" y2="${H - B}" class="axis"></line>
+      <text x="${L - 6}" y="${y(maxY) + 4}" text-anchor="end">${maxY}</text><text x="${L - 6}" y="${H - B + 4}" text-anchor="end">0</text>
+      <text x="${L}" y="${H - B + 14}" text-anchor="middle">0</text><text x="${W - R}" y="${H - B + 14}" text-anchor="end">${maxX}</text>
+      <text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">requests made</text>
+      ${baselines.map(([name, line]) => `<path d="${steps("persons_proven", line)}" class="base"><title>${esc(name)}</title></path>`).join("")}
+      <path d="${steps("cases_resolved", pts)}" class="resolved"></path>
+      <path d="${steps("persons_proven", pts)}" class="proven"></path>
+      ${pts.map((p) => `<circle cx="${x(p.requests).toFixed(1)}" cy="${y(p.persons_proven).toFixed(1)}" r="2.5" class="dot"></circle>`).join("")}
+    </svg>
+    <div class="small muted"><span class="key proven"></span> persons proven <span class="key resolved"></span> cases resolved (proven or cleared by a document)
+      ${baselines.length ? baselines.map(([name]) => `<span class="key base"></span> ${esc(name.replace(/_/g, " "))}`).join(" ")
+        : "· comparison lines (random sampling, monetary unit sampling) are not measured yet and therefore not drawn"}</div></div>`;
 }
 
 function render() {
@@ -244,7 +294,7 @@ function render() {
 
   // 5 queue
   const sorters = {
-    priority: (a, b) => (b.follow_up ? 1 : 0) - (a.follow_up ? 1 : 0) || b.priority - a.priority,
+    priority: (a, b) => (b.follow_up ? 1 : 0) - (a.follow_up ? 1 : 0) || (a.below_stop_line ? 1 : 0) - (b.below_stop_line ? 1 : 0) || b.priority - a.priority,
     probability: (a, b) => b.probability - a.probability || (b.flagged_amount || 0) - (a.flagged_amount || 0),
     loss: (a, b) => b.probability * (b.flagged_amount || 0) - a.probability * (a.flagged_amount || 0),
   };
@@ -256,17 +306,53 @@ function render() {
     <div class="cases">${s.requested_cases.map((k) => `<div class="case"><span class="chip ${esc(k.status)}">${esc(k.status)}</span> ${squares(k.proof_level || 0)}<b>level ${esc(k.proof_level)}</b>
       <span class="muted small">· suspicion ${pct(k.probability)} · ${num(k.documents_held)} document(s)</span>
       <div class="small">${esc(k.case_id)} ${esc(k.title)}</div><div class="small muted">requested: ${k.requested_entries.map((e) => `<code>${esc(e)}</code>`).join(", ")}</div></div>`).join("")}</div>` : "";
-  $("s5").innerHTML = s.queue.length ? `${requested}<div class="small muted" style="margin-bottom:6px">Sort by ${sortButton("priority", "priority")} ${sortButton("probability", "suspicion only")} ${sortButton("loss", "expected loss")}
-      &nbsp; priority = suspicion × (flagged amount ÷ median flagged amount)<sup>${esc(s.damage_exponent)}</sup>; expected loss = suspicion × flagged amount. Preliminary weights.</div>
+  // Layer B: what the answers say about each kind of case, where the tool would stop, and the budget release
+  const lb = s.layer_b || {}, stop = s.stop, budget = s.budget;
+  const byPriority = (ui.queueSort || "priority") === "priority";
+  const firstBelow = byPriority ? rows.findIndex((q) => q.below_stop_line) : -1;
+  const familyRows = s.families || [];
+  const families = familyRows.length ? `<details class="small" style="margin-bottom:6px"><summary><b>Learning across similar cases.</b>
+      ${num(familyRows.filter((f) => f.answered).length)} of ${num(familyRows.length)} kinds of case have an answer so far; an answer moves every open case of its kind.</summary>
+      <table><thead><tr><th>Kind of case</th><th class="num">Open cases</th><th>Answers so far</th><th>A flagged case is real: before → now</th><th class="num">Bonus while untested</th></tr></thead><tbody>
+      ${familyRows.map((f) => `<tr><td>${esc(f.family)}</td><td class="num">${num(f.open_cases)}</td><td>${esc(f.evidence)}</td>
+        <td>${pct(f.prior_mean)} → <b>${pct(f.mean)}</b></td><td class="num">${f.optimism_bonus ? "+" + pct(f.optimism_bonus) : "–"}</td></tr>`).join("")}
+      </tbody></table></details>` : "";
+  const stopText = stop ? `<div class="small" style="margin-bottom:6px"><b>Stop rule.</b> ${esc(stop.sentence)}</div>` : "";
+  let budgetBox = "";
+  if (budget) {
+    const typed = ui.budgetUnits.trim(), valid = /^\d+$/.test(typed) && Number(typed) >= 1 && Number(typed) <= budget.max_units;
+    const running = ui.budgetBusy || budget.running;
+    const blocked = readonly ? "Read-only cockpit: this server cannot send" : !budget.possible ? "Needs the cached exporter inputs: run the exporter once"
+      : !s.switches.cortea ? "Switch the Cortea interface on first" : "";
+    const last = budget.last_report;
+    budgetBox = `<div class="budget small"><b>Budget mode.</b> Release
+      <input type="text" id="budget-units" inputmode="numeric" autocomplete="off" placeholder="units" value="${esc(ui.budgetUnits)}" ${blocked || running ? "disabled" : ""}>
+      unit(s) (at most ${num(budget.max_units)}): the tool sends the top entry, reads the answer, re-ranks and repeats until the budget is used,
+      the stop line is reached or the cap is hit. It requests documents only and never accuses anyone.
+      ${running ? '<span class="chip requested">spending the budget…</span>'
+        : ui.budgetConfirm && valid
+          ? `<span class="confirm">Send up to <b>${esc(typed)}</b> request(s)${live ? " to the counted API" : " to the mock"}?
+               <button class="primary" data-budgetgo="1">Yes, release ${esc(typed)} unit(s)</button> <button data-budgetcancel="1">Cancel</button></span>`
+          : `<button data-budgetask="1" ${blocked || !valid ? "disabled" : ""} title="${esc(blocked || (valid ? "" : "Type a whole number of units first"))}">Release budget</button>`}
+      ${last ? `<div style="margin-top:4px">Last budget: ${num(last.units_used)} of ${num(last.units_released)} unit(s) used; stopped because: <b>${esc(last.stopped_because)}</b>.
+          ${last.steps.map((st) => `<span class="chip">${esc(st.transaction_id)} → ${esc(st.outcome || st.status)}${st.proof_level ? ", proof level " + esc(st.proof_level) : ""}</span>`).join(" ")}</div>` : ""}
+    </div>`;
+  }
+  const refreshNote = s.refresh && s.refresh.error ? `<div class="small bad" style="margin-bottom:6px">The run file could not be rebuilt after the last answer: ${esc(s.refresh.error)}</div>`
+    : s.refresh && !s.refresh.possible ? '<div class="small muted" style="margin-bottom:6px">This page does not re-rank by itself: the cached exporter inputs are missing (run the exporter once with the database).</div>' : "";
+  $("s5").innerHTML = s.queue.length ? `${requested}${refreshNote}${stopText}${budgetBox}${families}<div class="small muted" style="margin-bottom:6px">Sort by ${sortButton("priority", "score")} ${sortButton("probability", "suspicion only")} ${sortButton("loss", "expected loss")}
+      &nbsp; score = (expected persons per unit + optimism bonus) × damage weight; damage weight = (flagged amount ÷ median flagged amount)<sup>${esc(s.damage_exponent)}</sup>, never below 1;
+      every answer without a result multiplies what one more unit is expected to find by ${esc(lb.repeat_request_discount ?? "–")}. Preliminary weights.</div>
     <table><thead><tr><th>#</th><th>Suspicion</th><th>Proof</th><th>Entry</th><th>Case and reason</th><th>We expect to learn</th><th class="num">Cost</th><th>Auditor</th></tr></thead><tbody>
-    ${rows.map((q, i) => `<tr>
+    ${rows.map((q, i) => `${i === firstBelow ? `<tr class="stopline"><td colspan="8">Stop line: from here on a request is expected to find fewer than ${esc(stop ? stop.threshold : "")} persons per unit. The tool would not spend a unit below this line; the auditor still can.</td></tr>` : ""}<tr class="${q.below_stop_line ? "below" : ""}">
       <td class="num">${i + 1}</td>
       <td><b>${pct(q.probability)}</b>${bar(q.probability, s.thresholds.accuse_min_probability)}${calc(q.calculation)}</td>
       <td>${squares(q.proof_level || 0)}<span class="small">level ${esc(q.proof_level || 0)}</span>
         <div><span class="chip ${esc(q.case_status)}">${esc(q.case_status)}</span></div>
         ${q.documents_held ? `<div class="small muted">${num(q.documents_held)} document(s) held</div>` : ""}</td>
-      <td><code>${esc(q.transaction_id)}</code><div class="small muted">${esc(q.case_id || "")} · ${esc((q.kind || "").replace(/_/g, " "))}</div>${q.flagged_amount != null ? `<div class="small muted">flagged ${money(q.flagged_amount)}</div><div class="small muted">expected loss ${money(q.probability * q.flagged_amount)}</div>` : ""}<div class="small muted">priority ${Number(q.priority).toFixed(2)}${q.damage_weight != null ? ` (× ${Number(q.damage_weight).toFixed(2)})` : ""}</div></td>
+      <td><code>${esc(q.transaction_id)}</code><div class="small muted">${esc(q.case_id || "")} · ${esc((q.kind || "").replace(/_/g, " "))}</div>${q.flagged_amount != null ? `<div class="small muted">flagged ${money(q.flagged_amount)}</div><div class="small muted">expected loss ${money(q.probability * q.flagged_amount)}</div>` : ""}<div class="small muted" title="score = (expected persons per unit + optimism bonus) × damage weight">score <b>${Number(q.priority).toFixed(2)}</b>${q.expected_persons != null && q.damage_weight != null ? ` = (${pct(q.expected_persons)}${q.optimism_bonus ? " + bonus " + pct(q.optimism_bonus) : ""}) × ${Number(q.damage_weight).toFixed(2)}` : ""}</div></td>
       <td class="reason">${q.follow_up ? '<span class="chip followup">follow-up first</span> ' : ""}<b>${esc(q.case_title)}</b><div class="small clip" title="${esc(q.reason)}">${esc(q.reason)}</div>
+        ${q.family ? `<div class="small muted">Kind of case: ${esc(q.family)} · <span class="chip ${q.family_evidence && q.family_evidence !== "untested" ? "requested" : ""}">${esc(q.family_evidence || "untested")}</span>${q.answers_held ? ` · this case was asked ${num(q.answers_held)} time(s)` : ""}</div>` : ""}
         ${q.on_the_lines.length ? `<div class="small muted">On the ledger lines, may only be doing their job: ${esc(q.on_the_lines.join(", "))}</div>` : ""}</td>
       <td class="small">${esc(q.expected)}</td>
       <td class="num">${esc(q.cost)}</td>
@@ -340,12 +426,14 @@ function render() {
     ${tile("open signals of " + num(m.signals_total), num(m.signals_open))}
     ${tile("persons named", num(m.persons_named))}
     ${tile("proven cases", num(m.proven_cases))}
+    ${s.curve && (s.curve.points || []).length ? tile("persons proven", num(s.curve.points[s.curve.points.length - 1].persons_proven)) : ""}
     ${tile("ready to accuse", num(m.persons_ready_to_accuse))}
     ${tile("documents received", num(m.documents_received))}
     ${tile("read by code", num(s.llm_assessment.read_by_code))}
     ${tile("requests per open case", m.requests_per_open_case == null ? "–" : esc(m.requests_per_open_case))}
     ${tile("LLM calls", num(m.llm_calls))}
   </div>
+  ${curveBlock(s.curve)}
   <div class="small muted" style="margin-top:8px">Request ledger (${live || readonly ? "live" : "mock"}): ${s.requests.entries.length ? s.requests.entries.slice(-6).map((e) => `<span class="chip">${esc(e.event)} ${esc(e.transaction_id || e.employee_id || "")}</span>`).join(" ") : "empty"}</div>`;
 }
 
@@ -356,14 +444,30 @@ document.addEventListener("click", (event) => {
   if (b.dataset.cancel) { ui.confirming = null; return render(); }
   if (b.dataset.send) return void send(b.dataset.send);
   if (b.dataset.usage) return void readUsage();
+  if (b.dataset.budgetask) { ui.budgetConfirm = true; return render(); }
+  if (b.dataset.budgetcancel) { ui.budgetConfirm = false; return render(); }
+  if (b.dataset.budgetgo) return void releaseBudget();
   if (b.dataset.allqueue) { ui.showAllQueue = !ui.showAllQueue; return render(); }
   if (b.dataset.queuesort) { ui.queueSort = b.dataset.queuesort; return render(); }
   if (b.dataset.allproof) { ui.showAllProof = !ui.showAllProof; return render(); }
 });
-document.addEventListener("input", (event) => { if (event.target.id === "pin") ui.pin = event.target.value; });
+document.addEventListener("input", (event) => {
+  if (event.target.id === "pin") ui.pin = event.target.value;
+  if (event.target.id === "budget-units") {      // typing must not redraw the page (the field would lose its focus)
+    ui.budgetUnits = event.target.value; ui.budgetConfirm = false;
+    const typed = ui.budgetUnits.trim(), max = state && state.budget ? state.budget.max_units : 0;
+    const ask = document.querySelector("button[data-budgetask]");
+    const blocked = !state || state.mode === "readonly" || !state.budget || !state.budget.possible || !state.switches.cortea;
+    if (ask) ask.disabled = blocked || !(/^\d+$/.test(typed) && Number(typed) >= 1 && Number(typed) <= max);
+  }
+});
 
 refresh(true);
-setInterval(() => { if (document.activeElement && document.activeElement.id === "pin") return; refresh(false); }, 3000);
+setInterval(() => {
+  const active = document.activeElement && document.activeElement.id;
+  if (active === "pin" || active === "budget-units") return;
+  refresh(false);
+}, 3000);
 </script>
 </body>
 </html>
