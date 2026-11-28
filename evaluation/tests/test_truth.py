@@ -63,6 +63,24 @@ def test_truth_documents_exist(ds):
     assert set(truth["unreadable_documents"]) <= set(files)
 
 
+def test_evidence_documents_name_the_person(ds):
+    """Every document listed as evidence against somebody names that person, unless it proves an absence."""
+    names = ds.truth["document_names"]
+    silent = ("registry-search-", "time-records-", "supplier-statement-", "account-review-note-")
+    for scheme in ds.truth["schemes"]:
+        for part in scheme["guilty"]:
+            person = part["person"]["person_id"]
+            for item in part["evidence"]:
+                filename = ds.doc_path(item["document"]).name.split("__", 1)[1]
+                if not filename.startswith(silent):
+                    assert person in names.get(item["document"], []), (scheme["id"], part["person"]["name"], filename)
+            for proof in part["proof_sets"]:
+                assert any(person in names.get(d, []) for d in proof)
+    for look in ds.truth["lookalikes"]:
+        for item in look["exonerating_documents"]:
+            assert item["document"] not in ds.truth["unreadable_documents"]
+
+
 def test_guilty_people_are_staff(ds):
     staff = {p["Person ID"]: p for p in ds.staff}
     assert ds.truth["guilty"]

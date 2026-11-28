@@ -185,8 +185,8 @@ def new_supplier(w: World, rng, category: str, trade: str, account: str, onboard
         city=rng.choice(c["cities"]), address=naming.street(rng), reg_no="REG-" + naming.digits(rng, 8),
         bank_account=w.new_account(rng), terms=terms,
         onboarded_on=date(w.year - rng.randint(1, 9), rng.randint(1, 12), rng.randint(1, 28)), onboarded_by=onboarded_by,
-        inv_fmt=rng.choice(["R-{:06d}", "{:05d}/" + str(w.year % 100), "F{:07d}", "INV{:06d}", "B-{:06d}", "{:06d}",
-                            "RE{:05d}", "S{:06d}-A"]),
+        inv_fmt=rng.choice(["R-{:06d}", "{:06d}/A", "F{:07d}", "INV{:06d}", "B-{:06d}", "{:06d}", "RE{:05d}",
+                            "S{:06d}-A"]),
         members=members, officers=[(owner_a, "managing director", incorporated)], incorporated=incorporated,
         weight=weight, delivery_terms=rng.choice(["DAP buyer site", "FCA supplier works", "DDP buyer site"]),
     )
@@ -194,8 +194,8 @@ def new_supplier(w: World, rng, category: str, trade: str, account: str, onboard
         nouns = ["lot", "set", "kit", "batch", "pack"]
         grades = ["Type A", "Type B", "Grade 2", "Series M", "No. 4", "Standard", "Heavy duty", "Compact"]
         prefix = f"K{rng.randint(100, 999)}"
-        for i in range(rng.randint(2, 4)):
-            s.items.append((f"{prefix}-{i + 1:02d}", f"{trade} {rng.choice(nouns)} {rng.choice(grades)}",
+        for i, grade in enumerate(rng.sample(grades, rng.randint(2, 4))):
+            s.items.append((f"{prefix}-{i + 1:02d}", f"{trade} {rng.choice(nouns)} {grade}",
                             rng.choice(["each", "each", "kg", "m", "box"]), rng.randint(180, 9800)))
     w.suppliers.append(s)
     w.series[f"SINV/{s.uid}"] = (rng.randint(1200, 640000), 1, rng.choice([3, 9, 40, 160]))

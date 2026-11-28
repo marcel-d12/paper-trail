@@ -93,7 +93,7 @@ def test_fraud_and_twin_show_the_same_hint_in_the_free_data(ds):
     for scheme in ds.truth["schemes"]:
         assert hint(ds, scheme["id"], scheme), scheme["id"]
     for look in ds.truth["lookalikes"]:
-        if look["id"] != "CUTOFF-documented-return":  # the looser look-alike: shipped and returned
+        if look["twin_of"] and look["id"] != "CUTOFF-documented-return":  # the looser look-alike: shipped and returned
             assert hint(ds, look["twin_of"], look), look["id"]
 
 
@@ -109,7 +109,7 @@ def test_fast_payment_is_rare_among_ordinary_suppliers(ds):
 
 
 def test_every_pattern_has_an_innocent_twin_in_every_company(ds):
-    assert {look["twin_of"] for look in ds.truth["lookalikes"]} == set(PATTERNS)
+    assert {look["twin_of"] for look in ds.truth["lookalikes"]} - {None} == set(PATTERNS)
     assert {s["id"] for s in ds.truth["schemes"]} <= set(PATTERNS)
     assert ds.truth["fraud_patterns"] == [s for s in ds.truth["fraud_patterns"] if s in PATTERNS]
     assert sorted(ds.truth["fraud_patterns"]) == sorted(s["id"] for s in ds.truth["schemes"])
@@ -121,6 +121,24 @@ def test_first_seeds_cover_all_patterns():
         chosen = select(seed)
         assert 3 <= len(chosen) <= 4 and len(set(chosen)) == len(chosen)
         assert {"CAPEX", "CUTOFF"} & set(chosen) and {"SHELL", "GHOST"} & set(chosen) and {"DUP", "EXP"} & set(chosen)
+
+
+def test_unusual_approvers_are_covered_by_the_delegation_register(ds):
+    _, header, rows, _ = read_record(ds.dir / "records" / "delegations" / "all.csv")
+    windows = [(r[header.index("To")], r[header.index("Valid from")], r[header.index("Valid to")]) for r in rows]
+    assert len(windows) >= 2
+    look = next(l for l in ds.truth["lookalikes"] if l["id"] == "DELEGATED-approval")
+    deputy = look["persons"][0]
+    assert look["entries"]
+    usual = {}
+    for number, lines in ds.entries.items():
+        if lines[0]["Source"] == "General" and lines[0]["Approver ID"]:
+            usual[lines[0]["Approver ID"]] = usual.get(lines[0]["Approver ID"], 0) + 1
+    assert usual[deputy["person_id"]] < max(usual.values()) / 5
+    for number, lines in ds.entries.items():
+        if lines[0]["Approver ID"] == deputy["person_id"]:
+            day = ds.posting_date(number).isoformat()
+            assert any(deputy["person_id"] in to and start <= day <= end for to, start, end in windows), number
 
 
 # ---- edge cases aimed at the scoring ------------------------------------------------------------

@@ -102,7 +102,7 @@ def trap(w: World, person: Person, scheme: str, why: str, entries: list) -> None
         w.truth["traps"].append({"person": person, "scheme": scheme, "why": why, "entries": entries})
 
 
-def job_traps(w: World, scheme: str, entries: list, guilty: list[Person]) -> None:
+def job_traps(w: World, scheme: str, entries: list, guilty: list[Person], why: str | None = None) -> None:
     """Everyone whose name stands on the ledger lines of a scheme without being part of it."""
     reasons = {
         "ap": "enters supplier invoices and releases the payment runs; it is the job",
@@ -117,7 +117,8 @@ def job_traps(w: World, scheme: str, entries: list, guilty: list[Person]) -> Non
             if person is not None and person not in guilty:
                 seen.setdefault(person.uid, (person, []))[1].append(e)
     for person, theirs in seen.values():
-        trap(w, person, scheme, reasons.get(person.role, "named on the posting in the ordinary course of work"), theirs)
+        trap(w, person, scheme, why or reasons.get(person.role, "named on the posting in the ordinary course of work"),
+             theirs)
     if seen and not any(e.preparer in guilty or e.approver in guilty for e in entries):
         edge(w, "ledger_names_mislead", scheme=scheme, entries=entries,
              note="none of the people named on these ledger lines is responsible; the documents point elsewhere")
@@ -352,8 +353,8 @@ def phantom_payee(w: World, fraud: bool) -> None:
         payee = B.make_payee(
             w, rng, name, set_up_by=setter, basis="verbal request of the requester; no documents on file",
             support_title="Retainer agreement",
-            support_rows=agreement(name, amount, "advisory services as required", B.Lazy(lambda: requester.tag()),
-                                   "signature illegible", "None recorded"),
+            support_rows=agreement(name, amount, "advisory services as required",
+                                   B.Lazy(lambda who=requester: who.tag()), "signature illegible", "None recorded"),
             registry_result="No entity found under this name", holder=requester.name, account=requester.account,
             address="post office box; no street address given")
         entries = retainer(payee, requester, amount, rng.randint(9, 12))
@@ -401,7 +402,7 @@ def phantom_payee(w: World, fraud: bool) -> None:
         w, rng, name, set_up_by=setter, basis="signed agreement, tax form and bank confirmation on file",
         support_title="Retainer agreement",
         support_rows=agreement(name, amount, "planning support on site, three days a month",
-                               B.Lazy(lambda: f"{requester.tag()} and {second.tag()}"), contractor,
+                               B.Lazy(lambda a=requester, b=second: f"{a.tag()} and {b.tag()}"), contractor,
                                "monthly activity reports"),
         registry_result="No entity found under this name",
         registry_rows=[("Note", "sole proprietors are not entered in the commercial register"),
@@ -580,8 +581,8 @@ def split_orders(w: World, fraud: bool) -> None:
     s = ordinary_supplier(w, rng)
     frame = f"FA-{rng.randint(10, 99)}"
     agreed = date(w.year, 1, rng.randint(6, 20))
-    basis = lambda i: B.Lazy(lambda: f"Call-off {i + 1} under framework agreement {frame}, ceiling USD 90,000.00, "
-                                     f"approved by {director.tag()} on {agreed.isoformat()}")
+    basis = lambda i: B.Lazy(lambda i=i: f"Call-off {i + 1} under framework agreement {frame}, ceiling USD 90,000.00, "
+                                         f"approved by {director.tag()} on {agreed.isoformat()}")
     ordered, purchases = burst(b, s, basis, rng.randint(3, 5))
     s.mail += [(stamp(agreed, rng), director, b, f"Framework agreement {frame}",
                 f"Framework agreement {frame} with {s.name} is approved up to USD 90,000.00 for the year. Call off what "
@@ -845,8 +846,8 @@ def capitalised_costs(w: World, fraud: bool, collusive: bool) -> None:
     number = f"IR-{w.year}-{rng.randint(2, 19):02d}"
     budget = (j.entry.amount() * rng.randint(13, 22) // 10) // 100000 * 100000
     approved = j.entry.date - timedelta(days=rng.randint(80, 150))
-    j.investment = B.Lazy(lambda: f"{number}, approved by {w.one('ceo').tag()} and {w.one('cfo').tag()} on "
-                                  f"{approved.isoformat()}, budget USD {money_doc(budget)}")
+    j.investment = B.Lazy(lambda n=number, d=approved, b=budget: f"{n}, approved by {w.one('ceo').tag()} and "
+                                  f"{w.one('cfo').tag()} on {d.isoformat()}, budget USD {money_doc(b)}")
     j.mail = [(stamp(j.entry.date - timedelta(days=2), rng), requester, j.entry.preparer, f"Invoices for {number}",
                f"The stage invoices for the new line were coded to repairs when they were entered. Please move them to "
                f"property and equipment under investment request {number}; the approval is attached.")]
@@ -908,7 +909,7 @@ def padded_expenses(w: World, fraud: bool) -> None:
                         "proof_sets": forms}],
             "entries": entries, "min_requests": 2,
         })
-        job_traps(w, "EXP", entries, [e])
+        job_traps(w, "EXP", entries, [e], "approved the claims as line manager; each claim on its own looks complete")
         edge(w, "needs_two_documents", scheme="EXP", person=e,
              note="one claim alone looks fine; only the two claim forms (or their receipts) side by side show the "
                   "same receipt number", documents=forms[0])
@@ -1006,6 +1007,23 @@ def noise_disclosures(w: World) -> None:
                                                         "relative employed at a supplier"])})
 
 
+def delegated_approvals(w: World) -> None:
+    """Postings approved by the deputy during the finance manager's absence: unusual name, written delegation."""
+    deputy, finance = w.one("pay_mgr"), w.one("fin_mgr")
+    planted = truth_entries(w)
+    entries = [e for e in w.entries if e.approver is deputy and e.kind in ("accrual", "reclass", "accrual_reversal")
+               and id(e) not in planted]
+    w.truth["lookalikes"].append({
+        "id": "DELEGATED-approval", "twin_of": None, "pattern": "Journals approved by somebody other than the usual approver",
+        "explanation": f"{deputy.name} approved journals in two weeks of the year in which {finance.name} was away. "
+                       "The register of delegations holds the written delegation for exactly these days.",
+        "party_names": [], "employee_nos": [], "persons": [deputy], "entries": entries,
+        "exonerating_documents": [{"document": doc_of(e, "journal_voucher"), "shows": "approved under the written delegation"}
+                                  for e in entries[:3]],
+        "exonerating_records": ["delegations/all.csv"],
+    })
+
+
 # ---- entry points -------------------------------------------------------------------------------
 
 def plant(w: World, selected: list[str]) -> None:
@@ -1020,6 +1038,7 @@ def plant(w: World, selected: list[str]) -> None:
     paid_twice(w, "DUP" in selected)
     ghost_employee(w, "GHOST" in selected)
     honest_mistakes(w)
+    delegated_approvals(w)
     noise_disclosures(w)
 
 

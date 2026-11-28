@@ -37,7 +37,7 @@ _BALKAN_B = ["ovic", "escu", "akis", "enko", "opoulos", "evski", "idis", "ulescu
 _BRAND_A = ["Ak", "Bri", "Cal", "Dy", "Ev", "Fy", "Gal", "Hel", "Iri", "Ju", "Kal", "Lu", "Mo", "Nim", "Ory",
             "Pra", "Qua", "Ry", "Sol", "Tun", "Um", "Vy", "Wa", "Xy", "Yo", "Ze", "Ax", "Bo", "Cy", "Do", "El",
             "Fi", "Gy", "Ha", "Io", "Ky", "Li", "My", "No", "Op", "Py", "Ro", "Sy", "Ty", "Ul", "Vo"]
-_BRAND_B = ["vex", "trona", "lix", "mera", "dyn", "zent", "quor", "nova", "tix", "lume", "sera", "kova",
+_BRAND_B = ["vex", "trona", "lix", "mera", "dyn", "zent", "quant", "nova", "tix", "lume", "sera", "kova",
             "ridia", "plex", "tera", "nexa", "vion", "stra", "mund", "corra", "lyte", "fera", "zio", "thos",
             "gen", "rion", "valis", "dexa", "morph", "sonic"]
 LEGAL_FORMS = ["LLC", "Inc", "Ltd", "Corp", "LP", "Co"]

@@ -33,6 +33,26 @@ def boss(w: World, person: Person) -> Person:
     return person.manager or w.one("cfo")
 
 
+def delegations(w: World) -> None:
+    """Twice a year the finance manager is away for the last week of a month and a deputy approves in writing."""
+    rng = w.rng("delegations")
+    finance, deputy = w.one("fin_mgr"), w.one("pay_mgr")
+    windows = []
+    for month in sorted(rng.sample([2, 4, 5, 8, 10, 11], 2)):
+        days = w.month_days(w.year, month)
+        windows.append((days[-5], days[-1]))
+        w.delegations.append({"from": finance, "to": deputy, "valid_from": days[-5], "valid_to": days[-1],
+                              "scope": "journal and payment approval during absence"})
+    w.company["deputy_windows"] = windows
+
+
+def finance_approver(w: World, when: date) -> Person:
+    """Who approves journals, wires and credit notes on a given day."""
+    if any(start <= when <= end for start, end in w.company.get("deputy_windows", [])):
+        return w.one("pay_mgr")
+    return w.one("fin_mgr")
+
+
 def approver_for(w: World, requester: Person, total: int) -> Person | None:
     """Who has to approve an order of this size (None: the requester's own limit covers it)."""
     limit = company.approval_limit(w, requester)
@@ -295,7 +315,7 @@ def make_credit_note(w: World, rng, sale, when: date, *, reason: str, requested_
             returned=returned, return_ref=f"RN-{rng.randint(1000, 9999)}", returned_on=when - timedelta(days=rng.randint(1, 4)),
             received_by=rng.choice(w.role("wh")), condition=condition, requested_by=requested_by,
             requested_on=requested_on or when - timedelta(days=rng.randint(1, 5)), clerk=w.one("ar"),
-            approver=w.one("fin_mgr"))
+            approver=finance_approver(w, when))
     revenue = "SERVICE REVENUE 001" if sale.product else "SERVICE REVENUE 002"
     lines = [(revenue, net, 0), ("SALES TAX 001", tax, 0), ("AR 001", 0, net + tax)]
     if returned:
@@ -480,8 +500,8 @@ def make_journal(w: World, rng, when: date, memo: Any, lines: list, *, kind: str
     j = Obj(uid=w.uid(), jv=w.num("JV", when, "JV-{:05d}"), requested_by=requested_by, reason=reason, mail=[],
             investment=None, **fields)
     j.entry = w.post(when, "General", "Not applicable - internal journal", memo, lines,
-                     preparer=preparer or rng.choice(w.role("gl")), approver=approver or w.one("fin_mgr"), kind=kind,
-                     obj=j)
+                     preparer=preparer or rng.choice(w.role("gl")), approver=approver or finance_approver(w, when),
+                     kind=kind, obj=j)
     docs = [w.doc(f"jv/{j.uid}", "journal_voucher", lambda: f"journal-voucher-{j.jv}", lambda: P.journal_voucher(w, j))]
     if kind == "accrual":
         docs.append(w.doc(f"accrual/{j.uid}", "accrual_schedule", lambda: f"accrual-calculation-{j.jv}",
@@ -564,7 +584,7 @@ def make_wire(w: World, rng, when: date, payee, amount: int, purpose: str, accou
             period=period_tag, basis=basis)
     x.entry = w.post(when, source, x.wire, memo or f"Wire payment - {payee.name} {purpose}",
                      [(account, amount, 0), ("CASH 001", 0, amount)], preparer=rng.choice(w.role("gl")),
-                     approver=w.one("fin_mgr"), kind=kind, obj=x)
+                     approver=finance_approver(w, when), kind=kind, obj=x)
     x.entry.docs = [w.doc(f"wire/{x.uid}", "wire_request", lambda: f"wire-request-{x.wire}", lambda: P.wire_request(w, x))]
     if kind == "wire":
         x.entry.docs += payee_docs(w, payee)
@@ -646,7 +666,7 @@ def bank_and_loan(w: World) -> None:
         interest = balance * c["loan_rate"] // 120000
         w.post(days[-1], "Treasury", f"{loan}-INT-{tag}", f"Interest accrual {loan} {tag}",
                [("INTEREST EXPENSE 001", interest, 0), ("ACCRUED INTEREST 001", 0, interest)], preparer=rng.choice(gl),
-               approver=w.one("fin_mgr"), kind="loan")
+               approver=finance_approver(w, days[-1]), kind="loan")
         pay_on = w.shift(days[-1], rng.randint(3, 5))
         if pay_on:
             w.post(pay_on, "Treasury", w.num("WIRE", pay_on, "WIRE-{:04d}"), f"Interest {loan} {tag} {bank}",
@@ -656,7 +676,7 @@ def bank_and_loan(w: World) -> None:
             number += 1
             w.post(days[-1], "Treasury", w.num("WIRE", days[-1], "WIRE-{:04d}"), f"Instalment {number} {loan} {bank}",
                    [("LOAN 001", instalment, 0), ("CASH 001", 0, instalment)], preparer=rng.choice(gl),
-                   approver=w.one("fin_mgr"), kind="loan")
+                   approver=finance_approver(w, days[-1]), kind="loan")
             balance -= instalment
 
 
@@ -786,6 +806,7 @@ def run(w: World) -> None:
     c["depreciation"] = c["fixed_assets"] // 120 // 100 * 100 + rng.randint(0, 99)
     c["loan_opening"] = rng.randint(80, 160) * 1000000
     c["loan_rate"] = rng.choice([465, 510, 540, 585])  # basis points a year
+    delegations(w)
     payroll(w)
     purchasing(w)
     selling(w)

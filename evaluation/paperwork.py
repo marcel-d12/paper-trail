@@ -35,6 +35,12 @@ def _messages(mail: list) -> list[str]:
     return out
 
 
+def _approved(w: World, person) -> str:
+    """Approval line of the finance workflow; a deputy signs under the written delegation."""
+    usual = w.one("fin_mgr")
+    return person.tag() if person is usual else f"{person.tag()}, under the written delegation of {usual.tag()}"
+
+
 def _lines_table(lines) -> list[str]:
     return D.table(["Item", "Description", "Quantity", "Unit price", "Amount"],
                    [(item, text, qty, money_doc(price), money_doc(amount)) for item, text, qty, price, amount in lines],
@@ -262,7 +268,7 @@ def credit_note_request(w: World, n) -> str:
         *D.h1("Credit note request", f"For credit note {n.cn}"),
         *D.kv([("Requested by", n.requested_by.tag()), ("Requested on", long_date(n.requested_on)),
                ("Original invoice", f"{n.sale.inv} of {n.sale.date.isoformat()}"), ("Reason given", resolve(n.reason)),
-               ("Goods returned", returned), ("Entered by", n.clerk.tag()), ("Approved by", n.approver.tag())]),
+               ("Goods returned", returned), ("Entered by", n.clerk.tag()), ("Approved by", _approved(w, n.approver))]),
     ])
 
 
@@ -368,7 +374,7 @@ def journal_voucher(w: World, j) -> str:
     return D.page(f"Journal voucher {j.jv}", [
         *_company_head(w),
         *D.h1("Journal voucher", f"No. {j.jv} · Posting date {j.entry.date.isoformat()}"),
-        *D.kv([("Prepared by", j.entry.preparer.tag()), ("Approved by", j.entry.approver.tag()),
+        *D.kv([("Prepared by", j.entry.preparer.tag()), ("Approved by", _approved(w, j.entry.approver)),
                ("Requested by", j.requested_by.tag() if j.requested_by else "period-end routine"),
                ("Reason", j.reason)]),
         *D.table(["Account", "Debit", "Credit"],
@@ -404,7 +410,7 @@ def wire_request(w: World, x) -> str:
         *D.kv([("Beneficiary", x.payee.name), ("Beneficiary account", x.payee.account),
                ("Amount", "USD " + money_doc(x.entry.amount())), ("Purpose", x.purpose),
                ("Requested by", x.requested_by.tag()), ("Approved by", x.approval),
-               ("Entered by", x.entry.preparer.tag()), ("Released by", x.entry.approver.tag())]),
+               ("Entered by", x.entry.preparer.tag()), ("Released by", _approved(w, x.entry.approver))]),
     ])
 
 
