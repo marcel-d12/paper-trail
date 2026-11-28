@@ -987,6 +987,26 @@ def build_run(
             next_requests.append(item)
             break
 
+    # One probe per kind of case before the stop line may cut it. A family of which no entry was ever asked has shown
+    # nothing: its low expectation is an assumption, not a measurement. Its best request stays above the line, once: as
+    # soon as one entry of the family is sent, or the family has an answer of any kind, the stop line applies to it again.
+    tested = {priority.family_label(f) for f, b in beliefs.items() if b.answered}
+    tested |= {priority.family_label(info["family"]) for info in case_info.values()
+               if any(x["entry_number"] in already_sent for x in info["sigs"])}
+    by_family: dict[str, list[dict]] = defaultdict(list)
+    for item in next_requests:
+        by_family[item["family"]].append(item)
+    family_probes = []
+    for family, items in by_family.items():
+        if family in tested or not all(i["below_stop_line"] for i in items):
+            continue
+        probe = max(items, key=lambda i: (i["expected_gain"], flagged_of.get(i["transaction_id"], 0.0), i["transaction_id"]))
+        probe["below_stop_line"] = False
+        probe["reason"] = (probe["reason"][:440].rstrip() + " Probe: no entry of this kind of case was asked yet, so the stop "
+                           "line does not cut it before one answer.")
+        family_probes.append({"family": family, "transaction_id": probe["transaction_id"], "expected_persons": probe["expected_persons"]})
+    notes["family_probes"] = family_probes
+
     # provability before request count: a half-proven case is finished first; what no longer pays its unit comes last
     next_requests.sort(key=lambda r: (not r.get("follow_up", False), r["below_stop_line"], -r["expected_gain"],
                                       -flagged_of.get(r["transaction_id"], 0.0), r["transaction_id"]))

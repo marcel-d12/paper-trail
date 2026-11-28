@@ -12,6 +12,7 @@ from tests.test_documents import ENTRIES, FILLED_REGISTER, HISTORY, HTML, REGIST
 from tests.test_export import NOT_COVERED, ONE, TWO, self_approvals, sent
 
 SEVEN = "TX-2026-0000017"
+SIX = "TX-2026-0000016"
 ROUTINE = "Record,Journal voucher\nEntered by,Example Person One (U1)\nApproved by,Example Person Two (U2)\n\nA,B\n1,2\n"
 
 
@@ -171,8 +172,18 @@ def test_follow_ups_come_first_but_not_for_ever():
 def test_the_stop_line_splits_the_queue_and_says_what_is_left():
     signals = duplicates() + sibling()        # 33 percent with a person, 29 percent for the single self-approval
     high = {**DOC_CONFIG, "layer_b": {"stop_below_expected_persons_per_unit": 0.3}}
+    # one probe per kind of case: no self-approval entry was ever asked, so its best request stays above the line, once
     run, notes = build(signals, config=high)
-    assert [r["below_stop_line"] for r in run["next_requests"]] == [False, True]
+    assert [r["below_stop_line"] for r in run["next_requests"]] == [False, False]
+    probe = run["next_requests"][1]
+    assert "Probe: no entry of this kind of case was asked yet" in probe["reason"] and probe["expected_persons"] < 0.3
+    assert notes["family_probes"] == [{"family": probe["family"], "transaction_id": SEVEN, "expected_persons": probe["expected_persons"]}]
+    assert validate(run) == []
+    # as soon as one entry of that family is sent (here: another case of it, still unanswered) the stop line cuts the family
+    asked = [signal("10_self_approval", SIX, "U1", "Vendor Six", exoneration=NOT_COVERED, amount=10.0, line=6)]
+    signals = signals + asked
+    run, notes = build(signals, ledger=sent(SIX), config=high)
+    assert [r["below_stop_line"] for r in run["next_requests"]] == [False, True] and notes["family_probes"] == []
     stop = notes["stop"]
     assert stop["position"] == 1 and stop["requests_above"] == 1 and stop["cases_below"] == 1
     assert abs(stop["expected_persons_below"] - 0.29) < 0.005
@@ -180,14 +191,14 @@ def test_the_stop_line_splits_the_queue_and_says_what_is_left():
     assert "Residual risk: 1 open case(s) stay unasked" in stop["sentence"]
 
     low = {**DOC_CONFIG, "layer_b": {"stop_below_expected_persons_per_unit": 0.01}}
-    _, notes = build(signals, config=low)
+    _, notes = build(signals, ledger=sent(SIX), config=low)
     assert notes["stop"]["cases_below"] == 0 and notes["stop"]["sentence"].startswith("No stop yet")
     assert priority.stop_summary([], DOC_CONFIG)["sentence"].startswith("The queue is empty")
 
     # what no longer pays its unit goes behind everything that does, whatever its damage weight
     weighted = {**high, "damage_weight": {"exponent": 1.0, "min": 1.0, "max": 50.0}}
     big = [signal("10_self_approval", SEVEN, "U2", "Vendor Seven", exoneration=NOT_COVERED, amount=9e6, line=7)]
-    run, _ = build(duplicates() + big, config=weighted)
+    run, _ = build(duplicates() + big + asked, ledger=sent(SIX), config=weighted)
     assert [r["below_stop_line"] for r in run["next_requests"]] == [False, True]
 
 
