@@ -414,6 +414,9 @@ def read_csv(text: str) -> tuple[str, list[Field]]:
 
 # ---- PDF ----------------------------------------------------------------------------------
 
+PDF_MIN_TEXT = 60   # characters; below this a PDF is a scan (the practice PDFs with text hold several hundred)
+
+
 def read_pdf(raw: bytes) -> list[Field]:
     from pypdf import PdfReader
 
@@ -459,7 +462,12 @@ def read_bytes(raw: bytes, filename: str, content_type: str = "", path: str = ""
             document.title, document.fields = read_csv(raw.decode("utf-8-sig", errors="replace"))
         elif kind == "pdf":
             document.fields = read_pdf(raw)
-            if not document.fields:
+            text_length = sum(len(f.value) for f in document.fields)
+            if text_length < PDF_MIN_TEXT:      # a scan: no text layer, or only a printed footer or page number
+                if document.fields:
+                    document.note = (f"the PDF holds only {text_length} characters of text "
+                                     f"({'; '.join(f.value for f in document.fields)[:80]}): a scan, it needs a vision read")
+                document.fields = []
                 document.status = UNREADABLE
         else:
             document.status = UNREADABLE
