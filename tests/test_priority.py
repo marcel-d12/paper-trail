@@ -142,7 +142,7 @@ def test_a_case_cleared_for_a_reason_of_its_own_leaves_the_queue_and_counts_half
     family = next(f for f in notes["families"] if f["family"].startswith("fast payment"))
     assert family["cleared"] == 1 and family["cleared_for_own_reason"] == 1 and family["own_reason_weight"] == 0.5
     assert family["mean"] < family["prior_mean"] and "for a reason of its own" in family["evidence"]
-    told = [e["summary"] for e in run["events"] if e["type"] == "probability_changed" and "for own_reason" in e["summary"].replace("_for_own", " for own")]
+    told = [e["summary"] for e in run["events"] if e["type"] == "probability_changed" and "cleared_for_own_reason" in e["summary"]]
     assert told and "each for a reason of its own, and none is confirmed" in told[0] and "0.5 of an observation" in told[0]
     assert item_for(run, "Vendor Six")["optimism_bonus"] == 0.0                     # but the family is no longer untested
     assert notes["curve"]["points"][-1] == {"requests": 1, "persons_proven": 0, "persons_accused": 0, "cases_resolved": 1}
