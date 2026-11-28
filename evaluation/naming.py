@@ -40,6 +40,7 @@ _BRAND_A = ["Ak", "Bri", "Cal", "Dy", "Ev", "Fy", "Gal", "Hel", "Iri", "Ju", "Ka
 _BRAND_B = ["vex", "trona", "lix", "mera", "dyn", "zent", "quant", "nova", "tix", "lume", "sera", "kova",
             "ridia", "plex", "tera", "nexa", "vion", "stra", "mund", "corra", "lyte", "fera", "zio", "thos",
             "gen", "rion", "valis", "dexa", "morph", "sonic"]
+_BRAND_MID = ["", "", "", "ra", "li", "to", "ne", "vi", "ka"]  # an optional middle syllable widens the space
 LEGAL_FORMS = ["LLC", "Inc", "Ltd", "Corp", "LP", "Co"]
 
 _CITY_A = ["Juniper", "Larch", "Sumac", "Yarrow", "Thistle", "Heron", "Osprey", "Kestrel", "Plover", "Marten",
@@ -111,9 +112,9 @@ def person_names(rng: Random, count: int, taken: set[str] | None = None) -> list
 
 
 def brand(rng: Random, taken: set[str]) -> str:
-    """A made-up company stem such as 'Solvex' that no other company of this dataset uses."""
+    """A made-up company stem such as 'Solvex' or 'Kalitrona' that no other company of this dataset uses."""
     while True:
-        stem = rng.choice(_BRAND_A) + rng.choice(_BRAND_B)
+        stem = rng.choice(_BRAND_A) + rng.choice(_BRAND_MID) + rng.choice(_BRAND_B)
         if stem not in taken:
             taken.add(stem)
             return stem
