@@ -111,8 +111,12 @@ class Document:
         return {**self.summary(), "path": self.path, "field_list": [asdict(f) for f in self.fields]}
 
 
+LEADERS = re.compile(r"\s*[.\u2026\u00b7_]{2,}\s*$")   # dot leaders after a label: "Accepted by ......."
+
+
 def norm_key(key: str) -> str:
-    return " ".join(key.strip().rstrip(":").lower().split())
+    """A label for comparison: lower case, without a trailing colon and without dot leaders ('No.' keeps its dot)."""
+    return " ".join(LEADERS.sub("", key.strip()).rstrip(":").lower().split())
 
 
 def squash(text: str) -> str:
@@ -126,6 +130,9 @@ SKIP = {"script", "style", "head", "svg", "title", "template"}
 HEADINGS = {"h1", "h2", "h3", "h4"}
 LABEL_CLASSES = {"lb", "label", "key"}
 INLINE_SEPARATORS = "·|•:;,–-"
+TO_LINE = re.compile(r"^to\s*:\s*(?P<to>\S.*)$", re.I)
+FROM_PREFIX = re.compile(r"^from\s*:\s*", re.I)
+STAMP = re.compile(r"^(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{2,4})(?:[ T,]+\d{1,2}:\d{2}(?::\d{2})?)?$")
 
 
 class _Node:
@@ -203,7 +210,7 @@ class _HtmlFields:
             table: int = 0, row: int = 0) -> None:
         key = squash(key)
         if kind == "pair":
-            key = key.rstrip(":").strip()
+            key = LEADERS.sub("", key).rstrip(":").strip()
         text = squash(value if value is not None else (node.text() if node else ""))
         if kind in ("pair", "cell") and (not key or not text):
             return
@@ -230,6 +237,8 @@ class _HtmlFields:
             if child.tag == "table":
                 self.table(child)
                 continue
+            if self.message(child):
+                continue
             if child.classes & LABEL_CLASSES or child.tag == "dt":
                 if index < len(children):
                     self.add(child.text(), children[index])
@@ -241,6 +250,50 @@ class _HtmlFields:
                 self.add("text", child, kind="text")
                 continue
             self.walk(child)
+
+    def message(self, node: _Node) -> bool:
+        """One mail of a mail archive: sender and time, a line 'To: ...', a subject, then the text.
+
+        Recognised by its shape, not by class names: one direct child of the block reads 'To: <addressee>'; what stands
+        before it is the sender (and a time stamp, if one is printed); the elements after it are the subject and the
+        paragraphs of the text. Emitted as the pairs From, Sent, To and Subject and one text field per paragraph, so
+        that sender, addressee, date and sentence stay together.
+        """
+        if node.tag in ("table", "tr", "td", "th", "thead", "tbody", "tfoot", "p", "ul", "ol"):
+            return False
+        children = node.elements()
+        at = next((i for i, c in enumerate(children) if TO_LINE.match(c.text())), None)
+        if at is None or at == 0 or at == len(children) - 1:
+            return False
+        head = [piece for c in children[:at] for piece in c.pieces()]
+        sender = next(((line, FROM_PREFIX.sub("", text)) for line, text in head if not STAMP.match(text)), None)
+        if sender is None or not sender[1]:
+            return False
+
+        def paragraphs(below: _Node) -> list[_Node]:
+            if below.tag == "p":
+                return [below]
+            return [p for c in below.elements() for p in paragraphs(c)]
+
+        after = children[at + 1:]
+        with_text = [c for c in after if paragraphs(c)]
+        if with_text:
+            subject = [c for c in after[: after.index(with_text[0])] if c.text()]
+            body = [p for c in with_text for p in paragraphs(c) if p.text()]
+        else:
+            subject, body = ([c for c in after[:1] if c.text()], after[1:]) if len(after) > 1 else ([], after)
+        if not body:
+            return False
+        sent = next(((line, text) for line, text in head if STAMP.match(text)), None)
+        self.add("From", None, value=sender[1], line=sender[0])
+        if sent:
+            self.add("Sent", None, value=sent[1], line=sent[0])
+        self.add("To", None, value=TO_LINE.match(children[at].text()).group("to"), line=children[at].first_line())
+        if subject:
+            self.add("Subject", None, value=" ".join(c.text() for c in subject), line=subject[0].first_line())
+        for paragraph in body:
+            self.add("text", paragraph, kind="text")
+        return True
 
     def inline_pairs(self, node: _Node) -> bool:
         """``Label <b>value</b> · Label <b>value</b>`` inside one element."""
