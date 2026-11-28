@@ -25,13 +25,22 @@ from __future__ import annotations
 from typing import Any
 
 BREACH_CODES = {"approval_route_override", "prepared_and_approved_by_same_person", "approval_recorded_by_preparer",
-                "approval_set_by_preparer", "payroll_record_changed_after_leave", "payment_to_other_account"}
+                "approval_set_by_preparer", "payroll_record_changed_after_leave", "payment_to_other_account",
+                # an active bypass of a control by a named person is not a routine role:
+                "duplicate_check_overridden", "payee_account_entered_by_preparer"}
 SELF_APPROVAL_CODES = {"prepared_and_approved_by_same_person", "approval_recorded_by_preparer", "approval_set_by_preparer"}
 DECLARED, DECLARED_LATE = "interest_disclosed", "interest_disclosed_late"
 NOT_DECLARED = {"no_disclosure_on_file", "no_disclosure_in_register"}
-EXONERATING_CODES = {DECLARED, "later_adjustment_recorded", "contract_on_file", "related_party_disclosed", "rehire_recorded",
-                     "unpaid_leave_recorded"}
+RETURN_CODES = {"rehire_recorded", "unpaid_leave_recorded", "resignation_withdrawn_recorded"}
+# The organisers' own description of a phantom on the payroll: no manager, no time records, or a shared bank account.
+PHANTOM_CODES = {"no_manager_recorded", "no_time_records", "no_time_record_for_pay_period", "pay_account_held_by_other",
+                 "pay_account_shared_with_other_employee"}
+PRESENT_CODES = {"manager_recorded", "time_record_for_pay_period", "payment_to_employees_own_account"}
+PAYROLL_RULES = {"payroll_gap", "pay_after_final_pay", "headcount_control_total"}
+EXONERATING_CODES = {DECLARED, "later_adjustment_recorded", "contract_on_file", "related_party_disclosed", "paid_on_contract_terms"} | RETURN_CODES
 RECEIPT_CODES = {"claim_exceeds_receipt", "same_receipt_claimed_twice", "amount_exceeds_policy_rate"}
+BREACH_SOURCE = {"duplicate_check_overridden": "the override records", "payee_account_entered_by_preparer": "the payee setup record",
+                 "payroll_record_changed_after_leave": "the change records", "payment_to_other_account": "the payment records"}
 LEVEL_NAMES = ["anomaly only", "control breach documented", "a document names the person",
                "innocent explanation refuted", "two independent sources agree"]
 
@@ -52,38 +61,69 @@ EXPLANATIONS: list[dict[str, str]] = [
      "refuted": "no delegation covers the date and a document records an approval route outside the workflow",
      "undecided": "no delegation covers the date, but no document shows an approval outside the workflow",
      "follow_up": "any"},
-    {"key": "interest", "situation": "an employee is tied to the counterparty (owner, partner, shareholder, officer, account, address)",
+    {"key": "interest", "situation": "an employee is tied to the counterparty (owner, partner, shareholder, officer, account, address, household)",
      "innocent": "the interest was declared before the counterparty was taken on",
      "holds": "the register of disclosed interests carries a declaration by that employee for that counterparty, filed on or "
               "before the onboarding date",
      "refuted": "the whole register holds no such declaration, or it was filed after the onboarding date",
      "undecided": "no register of disclosed interests could be read",
      "follow_up": "none"},
+    {"key": "early_payment", "situation": "a supplier is paid early far more often than others",
+     "innocent": "the contract terms are short: the supplier is simply paid on time",
+     "holds": "the order, the invoice or the master data state payment terms under which the payment was at most a week early",
+     "refuted": "never by the payment date alone: only a tie between the supplier and an employee decides (see 'interest')",
+     "undecided": "the payment was well before the stated terms, or no terms are on file; that alone shows neither who caused it nor who benefits",
+     "follow_up": "none",
+     "probe_if_correct": "an early payment against long terms, requested and received by one person, is enough here to hold that person responsible",
+     "probe_if_wrong": "the people on the order and the receipt only did their job: look for an undeclared tie between the supplier and an employee"},
     {"key": "duplicate_payment", "situation": "an invoice was entered or paid twice",
-     "innocent": "the duplicate was caught: a refund, credit or correction is recorded",
+     "innocent": "the duplicate was a slip and was caught: a refund, credit or correction is recorded",
      "holds": "the ledger or the voucher records a refund, credit or later adjustment",
-     "refuted": "a document shows the payment went to an account that is not the supplier's own, keyed by or tied to the person",
-     "undecided": "no refund is recorded and the money went to the supplier's own account: an override alone may be an error",
-     "follow_up": "paired_entry"},
+     "refuted": "the same person overrode the duplicate check on more than one invoice and no correction exists by the end of the "
+                "ledger period (a repeated bypass is not a slip); or a document shows the payment went to an account that is not "
+                "the supplier's own, keyed by or tied to the person",
+     "undecided": "one override is documented and no correction is recorded: the person who overrode the check bypassed a control "
+                  "(level 2), but a single override may be a slip",
+     "follow_up": "any",
+     "probe_if_correct": "one documented override of the duplicate check without a later correction is enough: the row may go to "
+                         "'refuted' on a single override, which saves the second request",
+     "probe_if_wrong": "the person who overrode the check is on the lines only: look for who benefits (the requester, the supplier's "
+                       "owner, a changed account)"},
     {"key": "expense_claims", "situation": "an employee's expense claims stand out",
      "innocent": "the claims are what was spent, or the overclaim was repaid",
      "holds": "a repayment or later adjustment is recorded",
      "refuted": "a document shows a claim above its receipt, one receipt claimed twice, or an amount above a rate in a policy record",
      "undecided": "an allowance or claim without a receipt just under the second-approval threshold is suspicion, not proof",
-     "follow_up": "none"},
+     "follow_up": "none",
+     "probe_if_correct": "claims without receipt just under the second-approval threshold are the scheme itself: the claimant is "
+                         "responsible without a receipt mismatch",
+     "probe_if_wrong": "such claims are ordinary allowances here: the row needs a receipt mismatch, as it says now"},
     {"key": "payee_not_in_master", "situation": "money went to a payee outside the master data",
      "innocent": "an agreement is on file, or the payee is a disclosed related party",
      "holds": "a contract or agreement is on file, or the register of disclosed interests names the payee",
-     "refuted": "the payee's account or address ties it to an employee who is not the named payee",
-     "undecided": "no agreement is on file and nothing ties the payee to an employee",
-     "follow_up": "none"},
-    {"key": "payroll_gap", "situation": "pay starts again after a break",
-     "innocent": "a rehire or an unpaid leave is recorded",
-     "holds": "the personnel file records a rehire or a leave",
-     "refuted": "a leave date precedes the pay, no rehire is recorded, and a document names who changed the record or whose account is paid",
-     "undecided": "the personnel file does not decide it, or it shows the pay after the leave date but not who caused it",
+     "refuted": "the payee's account, address or owner ties it to an employee (or to that employee's household) who is not the named payee",
+     "undecided": "no agreement is on file and nothing ties the payee to an employee yet; the personnel file of the person who "
+                  "entered the payee's account (home address, accounts, household) would decide, and it comes with that person's "
+                  "own payroll or expense entries",
+     "follow_up": "personnel_file",
+     "probe_if_correct": "setting up the payee's account oneself and paying it is the scheme: the preparer is responsible even "
+                         "without a proven tie to the payee",
+     "probe_if_wrong": "the preparer is on the lines only: the tie between the payee and an employee must be shown, or another "
+                       "person stands behind it"},
+    {"key": "payroll_gap", "situation": "pay starts again after a break, continues after a final pay, or exceeds the stated headcount",
+     "innocent": "the employee came back: a rehire, an unpaid leave or a withdrawn resignation is recorded",
+     "holds": "the personnel file records the rehire, the leave or the withdrawal, and none of the three marks of a phantom is documented",
+     "refuted": "one of the organisers' marks of a phantom is documented (no manager, no time records for the pay period, a pay "
+                "account held by or shared with somebody else), or a leave date precedes the pay with no rehire on file; and a "
+                "document names who changed the record or whose account is paid",
+     "undecided": "the personnel file does not decide it, or it shows a mark of a phantom but not who caused it",
      "follow_up": "any"},
 ]
+for _row in EXPLANATIONS:
+    # A cleared case says something about its siblings only when the reason is of a kind that applies to them too.
+    # Every clearing in this table rests on a detail of the one counterparty or employee (its declaration, its
+    # contract terms, its rehire), so it clears that case and tells nothing about the next one.
+    _row.setdefault("clearing_scope", "case")
 EXPLANATION_BY_KEY = {row["key"]: row for row in EXPLANATIONS}
 
 
@@ -154,17 +194,38 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         else:
             decide("interest", UNDECIDED, EXPLANATION_BY_KEY["interest"]["undecided"])
 
+    if "fast_payment" in rules:
+        on_terms = with_code({"paid_on_contract_terms"})
+        early = with_code({"paid_well_before_terms"})
+        if on_terms:
+            decide("early_payment", HOLDS, _get(on_terms[0], "statement"), on_terms, "the contract terms")
+        else:
+            decide("early_payment", UNDECIDED, (_get(early[0], "statement") + " That alone shows neither who caused it nor who benefits.")
+                   if early else EXPLANATION_BY_KEY["early_payment"]["undecided"])
+
     if "duplicate_payment" in rules:
         adjusted = with_code({"later_adjustment_recorded"})
         elsewhere = with_code({"payment_to_other_account"})
+        overrides = with_code({"duplicate_check_overridden"}, my_breaches)
+        records = sorted({str((_get(f, "detail") or {}).get("record") or _get(f, "document_id")) for f in overrides})
         if adjusted or free.get("duplicate_payment") == HOLDS:
             decide("duplicate_payment", HOLDS, _get(adjusted[0], "statement") if adjusted else
                    "the ledger records a refund or correction for this invoice", adjusted, "the payment records")
         elif elsewhere and (identity or any(is_mine(f) for f in elsewhere)):
             decide("duplicate_payment", REFUTED, "a document shows the payment went to an account that is not the supplier's own",
                    elsewhere, "the payment records")
+        elif len(records) >= 2 and free.get("duplicate_payment") == REFUTED:
+            decide("duplicate_payment", REFUTED,
+                   f"{who} overrode the duplicate check on {len(records)} invoices ({', '.join(records)}) and neither the vouchers nor "
+                   "the ledger record a correction by the end of the period: a repeated bypass, not a slip",
+                   overrides + with_code({"no_later_adjustment_recorded"}), None, "duplicate_payment")
+        elif overrides:
+            decide("duplicate_payment", UNDECIDED,
+                   f"one override of the duplicate check by {who} is documented ({', '.join(records)}) and no correction is recorded; "
+                   "a second unresolved duplicate overridden by the same person would make it a repeated bypass")
         else:
-            decide("duplicate_payment", UNDECIDED, EXPLANATION_BY_KEY["duplicate_payment"]["undecided"])
+            decide("duplicate_payment", UNDECIDED, "no refund is recorded and the money went to the supplier's own account; "
+                   "nothing shows that this person overrode the duplicate check")
 
     if "expense_claims" in rules:
         repaid = with_code({"later_adjustment_recorded", "repayment_recorded"})
@@ -189,11 +250,22 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         else:
             decide("payee_not_in_master", UNDECIDED, EXPLANATION_BY_KEY["payee_not_in_master"]["undecided"])
 
-    if "payroll_gap" in rules:
-        back = with_code({"rehire_recorded", "unpaid_leave_recorded"})
+    if rules & PAYROLL_RULES:
+        back = with_code(RETURN_CODES)
+        phantom = with_code(PHANTOM_CODES)
         after = with_code({"paid_after_leave_date"})
-        if back:
-            decide("payroll_gap", HOLDS, _get(back[0], "statement"), back, "the personnel file")
+        if phantom:
+            marks = "; ".join(dict.fromkeys(_get(f, "statement") for f in phantom[:3]))
+            if my_breaches or identity:
+                decide("payroll_gap", REFUTED, marks, phantom, "the personnel records")
+            else:
+                decide("payroll_gap", UNDECIDED, marks + " No document shows who caused it or who receives the pay.")
+        elif back:
+            present = with_code(PRESENT_CODES)
+            seen = sorted({{"manager_recorded": "a manager is named", "time_record_for_pay_period": "hours are recorded for the pay period",
+                            "payment_to_employees_own_account": "the pay goes to the employee's own account"}[code(f)] for f in present})
+            decide("payroll_gap", HOLDS, _get(back[0], "statement") + (f" None of the marks of a phantom is documented: {', '.join(seen)}."
+                                                                      if seen else ""), back + present[:4], "the personnel file")
         elif after and (my_breaches or identity):
             decide("payroll_gap", REFUTED, "a leave date precedes the pay and no rehire is recorded", after, "the personnel file")
         else:
@@ -239,8 +311,16 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     resting_on = lambda used: {(_get(f, "document_id"), _get(f, "code")) for f in used}
     sources: dict[str, set] = {}
     if my_breaches:
-        own = "approval records" if with_code(SELF_APPROVAL_CODES | {"approval_route_override"}, my_breaches) else "the change records"
-        sources[own] = resting_on(my_breaches)
+        approval = with_code(SELF_APPROVAL_CODES | {"approval_route_override"}, my_breaches)
+        if approval:
+            sources["approval records"] = resting_on(approval)
+        for f in my_breaches:
+            if f in approval:
+                continue
+            name = BREACH_SOURCE.get(code(f), "the change records")
+            if code(f) == "duplicate_check_overridden":      # two overridden invoices are two documents that agree
+                name = f"the override on {(_get(f, 'detail') or {}).get('record') or _get(f, 'document_id')}"
+            sources.setdefault(name, set()).update(resting_on([f]))
     if identity:
         sources["the tie between counterparty and person"] = resting_on(identity)
     for d in refuted:
@@ -273,7 +353,7 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     elif level == 2 and outcome == UNDECIDED:
         note = "Undecided, so no higher than level 2: " + "; ".join(dict.fromkeys(d["why"] for d in decided)) + "."
     hints = [d["follow_up"] for d in decided if d["outcome"] == UNDECIDED]
-    follow_up = "paired_entry" if "paired_entry" in hints else "any" if "any" in hints else "none"
+    follow_up = next((kind for kind in ("paired_entry", "personnel_file", "any") if kind in hints), "none")
     return {"level": level, "steps": steps, "note": note,
             "ratios": [{"name": name, "fact_index": index[id(f)] if f is not None else None} for name, f in ratios],
             "explanation": {"outcome": outcome, "follow_up": follow_up,

@@ -132,7 +132,9 @@ def names(result):
 
 def test_the_table_has_a_row_for_every_kind_the_engine_decides():
     table = proof.explanation_table()
-    assert [r["key"] for r in table] == ["self_approval", "interest", "duplicate_payment", "expense_claims", "payee_not_in_master", "payroll_gap"]
+    assert [r["key"] for r in table] == ["self_approval", "interest", "early_payment", "duplicate_payment", "expense_claims",
+                                         "payee_not_in_master", "payroll_gap"]
+    assert all(r["clearing_scope"] == "case" for r in table)
     assert all(r[k] for r in table for k in ("situation", "innocent", "holds", "refuted", "undecided", "follow_up"))
 
 
@@ -202,8 +204,10 @@ def test_duplicate_payment_holds_with_an_adjustment_and_is_refuted_only_by_anoth
     override_only = facts_of({"history.csv": DUPLICATE_HISTORY})
     assert "duplicate_check_overridden" in codes(override_only)
     clerk = proof.assess("U1", override_only, rules=rules, free_checks={"duplicate_payment": proof.REFUTED})
-    assert outcome(clerk, "duplicate_payment") == proof.UNDECIDED and clerk["level"] == 2 and "Capped at level 2" in clerk["note"]
-    assert clerk["explanation"]["follow_up"] == "paired_entry" and names(clerk) == [proof.RATIO_ROUTINE]
+    # one override is an active bypass of a control by a named person (not a routine role), but a single one may be a slip
+    assert outcome(clerk, "duplicate_payment") == proof.UNDECIDED and clerk["level"] == 2
+    assert "one override of the duplicate check" in clerk["note"] and "Capped" not in clerk["note"]
+    assert clerk["explanation"]["follow_up"] == "any" and names(clerk) == [proof.RATIO_BREACH]
 
 
 # ---- expense claims and the claimant's own account ------------------------------------------------------------------------

@@ -32,6 +32,9 @@ OWNERSHIP_WORDS = ("member", "owner", "shareholder", "holder", "holding", "direc
 DISCLOSURE_WORDS = ("disclos", "outside interest", "conflict of interest")
 PAYROLL_WORDS = ("payroll", "salar", "wage", "expense")
 
+EARLY_TOLERANCE_DAYS = 7   # paid up to a week before the due date is ordinary: the company pays in two runs a week
+SHORT_TERMS_DAYS = 10      # terms this short make "paid within days" the contract, when the dates themselves are not on file
+
 COUNTERPARTY_KEYS = ("supplier", "vendor", "payee", "beneficiary name", "entity", "counterparty", "customer")
 NAME_ON_ACCOUNT_KEYS = ("payee name as keyed", "payee name", "account holder", "holder", "beneficiary name", "beneficiary",
                         "counterparty", "payee", "name", "supplier")
@@ -40,6 +43,18 @@ DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%d.%m.%Y", "%d %b %Y", "%d %B %Y", "%B 
 # what a fact is about, for the question "do two independent sources agree?"
 ACTING, IDENTITY, REGISTER, CORRESPONDENCE, CONTROL, REFERENCE = "acting", "identity", "register", "correspondence", "control", "reference"
 RECEIPT, PERSONNEL = "receipt", "personnel"
+
+# A person named under one of these labels did not act on the entry: they are its subject, its payee or somebody's
+# manager. Such a naming is a reference, never an acting role.
+PASSIVE_ROLE_KEYS = ("manager", "supervisor", "line manager", "reports to", "counterparty", "claimant", "employee", "payee",
+                     "beneficiary", "account holder", "holder")
+TIME_WORDS = ("timesheet", "attendance", "time record", "time sheet")
+HOUR_WORDS = ("hours", "hrs", "days worked")
+WITHDRAWN_WORDS = ("resignation_withdrawn", "resignation withdrawn", "withdrawn", "withdrawal of resignation", "rescind")
+LEAVING_WORDS = ("terminat", "resign", "leaver", "dismiss", "end of contract")
+OWNER_TABLE_WORDS = ("member", "shareholder", "partner", "owner", "director", "officer", "manager", "proprietor", "signator",
+                     "beneficial")
+HOUSEHOLD_WORDS = ("household", "emergency contact", "next of kin", "dependant", "dependent", "spouse", "partner")
 
 
 def parse_any_date(text: str | None) -> date | None:
@@ -152,6 +167,12 @@ def _is_none(value: str) -> bool:
     return value.strip().lower() == NONE_RECORDED
 
 
+def _days(value: str) -> int | None:
+    """A number of days out of a terms value such as '30 days', 'net 30' or '5'; None when it is not one."""
+    found = re.fullmatch(r"(?:net\s*)?(\d{1,3})(?:\s*days?)?(?:\s*net)?", value.strip().lower())
+    return int(found.group(1)) if found else None
+
+
 def document_facts(document: Document, document_id: str, transaction_id: str, ctx: Context) -> list[Fact]:
     """Everything one document says that code can read literally."""
     if document.status != READ:
@@ -193,8 +214,10 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                     f"{title}: an entry is on file for {ctx.name_of(user)} ({f.key}: {value}).", REGISTER, user)
             else:
                 roles.setdefault(key, (user, f))
-                add("person_in_role", "person_in_role", f,
-                    f"{title} names {ctx.name_of(user)} under '{f.key}'.", REGISTER if is_register else ACTING, user, role=f.key)
+                passive = key in PASSIVE_ROLE_KEYS
+                add("person_in_role", "person_in_passive_role" if passive else "person_in_role", f,
+                    f"{title} names {ctx.name_of(user)} under '{f.key}'.",
+                    REGISTER if is_register else REFERENCE if passive else ACTING, user, role=f.key)
         elif value in ctx.by_name and key not in MESSAGE_KEYS:
             user = ctx.by_name[value]
             context = f"{f.section} {f.key}".lower()
@@ -223,8 +246,21 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
             add("register", "leave_date_recorded", f, f"{title} records a leave date of {value}.", PERSONNEL,
                 leave_date=parse_any_date(value).isoformat())
         if f.kind == "pair" and "duplicate check" in key and "overrid" in key and user and named:
+            about = document.get("journal entry")
             add("control", "duplicate_check_overridden", f,
-                f"{title}: the duplicate check was overridden by {ctx.name_of(user)}.", CONTROL, user)
+                f"{title}: the duplicate check was overridden by {ctx.name_of(user)}"
+                f"{' on ' + about.value if about else ''}.", CONTROL, user, record=about.value if about else None)
+        if f.kind == "pair" and key in ("manager", "line manager", "supervisor", "reports to"):
+            if _is_none(value) or value.strip() in ("-", ""):
+                add("control", "no_manager_recorded", f, f"{title} records no manager for this employee ('{value}').", PERSONNEL)
+            else:
+                add("register", "manager_recorded", f, f"{title} records a manager: {value}.", PERSONNEL)
+        if "account entered" in key and user and named:
+            add("control", "payee_account_entered_by", f,
+                f"{title}: the payee's account was entered by {ctx.name_of(user)} ('{f.key}').", CONTROL, user)
+        if ("payment terms" in key or key.startswith("terms")) and (days := _days(value)) is not None:
+            add("register", "payment_terms_stated", f, f"{title} states payment terms of {days} days ('{f.key}': {value}).",
+                REGISTER, days=days)
 
     # ---- who did what on this one document
     prepared, approved, recorded = roles.get("prepared by"), roles.get("approved by"), roles.get("approval recorded by")
@@ -249,6 +285,13 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
             what = first_cell.section if first_cell.section and first_cell.section != document.title else first_cell.key
             add("weakness", "empty_table", first_cell, f"{title}: '{what}' holds no entry ('None recorded').", CONTROL,
                 table=number, heading=what)
+            empty_heading = norm_text(f"{title} {what} {' '.join(norm_key(k) for k in first)}")
+            if "adjustment" in empty_heading:
+                add("register", "no_later_adjustment_recorded", first_cell,
+                    f"{title}: no later adjustment is recorded for this entry ('None recorded').", REGISTER, table=number)
+            if any(w in empty_heading for w in TIME_WORDS) or any(w in empty_heading for w in HOUR_WORDS):
+                add("control", "no_time_records", first_cell, f"{title}: no time record is on file ('None recorded').", PERSONNEL,
+                    table=number)
             filtered = document.get("filter")
             user = ctx.person(filtered.value) if filtered else None
             if is_disclosure and user:
@@ -270,10 +313,48 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
             if any(w in heading for w in ("hr action", "personnel action")):
                 for r in real:
                     text = norm_text(" ".join(c.value for c in r.values()))
-                    if any(w in text for w in ("rehire", "re-hire", "reinstat", "returned from leave")):
-                        add("register", "rehire_recorded", next(iter(r.values())), f"{title}: a rehire is recorded ({said(r)}).", PERSONNEL)
+                    when = next((d.isoformat() for d in (parse_any_date(c.value) for c in r.values()) if d), None)
+                    if any(w in text for w in WITHDRAWN_WORDS):
+                        add("register", "resignation_withdrawn_recorded", next(iter(r.values())),
+                            f"{title}: a resignation was withdrawn ({said(r)}).", PERSONNEL, effective_on=when)
+                    elif any(w in text for w in ("rehire", "re-hire", "reinstat", "returned from leave")):
+                        add("register", "rehire_recorded", next(iter(r.values())), f"{title}: a rehire is recorded ({said(r)}).", PERSONNEL,
+                            effective_on=when)
                     elif any(w in text for w in ("unpaid leave", "leave of absence", "sabbatical")):
-                        add("register", "unpaid_leave_recorded", next(iter(r.values())), f"{title}: a leave is recorded ({said(r)}).", PERSONNEL)
+                        add("register", "unpaid_leave_recorded", next(iter(r.values())), f"{title}: a leave is recorded ({said(r)}).", PERSONNEL,
+                            effective_on=when)
+                    elif any(w in text for w in LEAVING_WORDS):
+                        add("register", "termination_recorded", next(iter(r.values())), f"{title}: a leaving is recorded ({said(r)}).", PERSONNEL,
+                            effective_on=when)
+            # time records: which periods carry hours
+            hour_columns = [k for k in first if any(w in norm_key(k) for w in HOUR_WORDS)]
+            if hour_columns and (any(w in f"{norm_text(title)} {heading}" for w in TIME_WORDS) or len(hour_columns) >= 1):
+                period_column = next((k for k in first if any(w in norm_key(k) for w in ("period", "month", "week", "date"))), next(iter(first)))
+                worked: dict[str, dict] = {}
+                for r in real:
+                    hours = sum((parse_decimal(r[k].value) or 0) for k in hour_columns if k in r)
+                    if hours > 0 and period_column in r:
+                        worked[norm_text(r[period_column].value)] = {"locator": r[period_column].locator, "quote": r[period_column].quote or r[period_column].value}
+                if worked:
+                    periods = list(worked)
+                    add("register", "time_records_present", lead,
+                        f"{title}: time records with hours are on file for {len(periods)} period(s), {periods[0]} to {periods[-1]}.", PERSONNEL,
+                        periods=periods, period_rows=worked)
+                else:
+                    add("control", "no_time_records", lead, f"{title}: the time records carry no hours.", PERSONNEL, table=number)
+            if any("new account" in c for c in columns) and not any("remittance" in c for c in columns):
+                new_column = next(k for k in first if "new account" in norm_key(k))
+                for r in real:
+                    add("control", "payroll_bank_changed", r[new_column], f"{title}: the pay account was changed ({said(r)}).", PERSONNEL,
+                        new_account=r[new_column].value)
+            shown_column = next((k for k in first if "shown to" in norm_key(k)), None)
+            if shown_column:
+                items = [r[shown_column].value for r in real if shown_column in r]
+                add("register", "approval_basis", lead, f"{title}: shown to the approver: {'; '.join(items)}.", REGISTER, items=items)
+                if not any(w in norm_text(" ".join(items)) for w in ("contract", "agreement", "invoice", "purchase order", "order")):
+                    add("weakness", "approved_without_agreement", lead,
+                        f"{title}: nothing shown to the approver was a contract, an agreement, an order or an invoice ({'; '.join(items)}).",
+                        CONTROL, items=items)
             if any("remittance account" in c and "new" in c for c in columns):
                 add("control", "bank_details_changed", lead, f"{title}: the remittance account was changed ({said(real[0])}).", CONTROL,
                     table=number)
@@ -316,7 +397,7 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                     f"{title}: {who.value} set '{what.value}' to '{new.value}'"
                     f"{' on ' + cells['record'].value if 'record' in cells else ''}.", CONTROL, user, changed_at=changed_at,
                     record=cells["record"].value if "record" in cells else None)
-            elif any(w in record_type for w in ("payroll", "employee", "personnel", "hr")) and any(
+            elif any(w in record_type for w in ("payroll", "employee", "personnel", "hr", "people", "staff")) and any(
                     w in what.value.lower() for w in ("status", "bank", "account", "leave", "active")):
                 add("control", "payroll_record_changed", new,
                     f"{title}: {who.value} set '{what.value}' to '{new.value}' on a {record_type} record.", CONTROL, user,
@@ -380,7 +461,8 @@ def unconfirmed_facts(documents: list[tuple[str, Document]], transaction_id: str
     return out
 
 
-def answer_facts(documents: Iterable[tuple[str, Document]], transaction_id: str, ctx: Context) -> list[Fact]:
+def answer_facts(documents: Iterable[tuple[str, Document]], transaction_id: str, ctx: Context,
+                 extra: list[Fact] | None = None) -> list[Fact]:
     """The facts of all documents behind one entry, plus the cross-checks that need several of them.
 
     Only fields that are verified count: a vision read's unconfirmed fields are left out of every fact and
@@ -391,6 +473,7 @@ def answer_facts(documents: Iterable[tuple[str, Document]], transaction_id: str,
     facts: list[Fact] = []
     for document_id, document in documents:
         facts.extend(document_facts(document, document_id, transaction_id, ctx))
+    facts.extend(extra or [])   # ties between a counterparty here and an employee's private details in another answer
 
     # who prepared the requested entry: the documents say it, else the ledger
     preparer = next((f.person_id for f in facts if f.type == "person_in_role" and norm_key(f.label) == "prepared by"), None)
@@ -400,6 +483,11 @@ def answer_facts(documents: Iterable[tuple[str, Document]], transaction_id: str,
         if fact.person_id and fact.person_id == preparer:
             facts.append(Fact(**{**fact.as_dict(), "code": "approval_set_by_preparer",
                                  "statement": fact.statement + f" {fact.person_name} also prepared the entry."}))
+    for fact in [f for f in facts if f.code == "payee_account_entered_by"]:
+        if fact.person_id and fact.person_id == preparer:
+            facts.append(Fact(**{**fact.as_dict(), "code": "payee_account_entered_by_preparer",
+                                 "statement": fact.statement + f" {fact.person_name} also prepared the payment: the payee was set up "
+                                                               "and paid by the same person."}))
 
     # ---- an account that received the requested payment and that an employee was paid on
     by_document: dict[str, list[Fact]] = {}
@@ -631,6 +719,70 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
                 out.append(Fact(**{**change.as_dict(), "code": "payroll_record_changed_after_leave",
                                    "statement": change.statement + f" This was after the recorded leave date {left.isoformat()}."}))
 
+    # ---- paid on the contract terms, or well before them
+    terms = [f for f in facts if f.code == "payment_terms_stated" and isinstance(f.detail.get("days"), int)]
+    if terms:
+        shortest = min(terms, key=lambda f: f.detail["days"])
+        days = shortest.detail["days"]
+        first_date = lambda *keys: next((d for _, _, f in fields(lambda k, f: k in keys) if (d := parse_any_date(f.value))), None)
+        invoiced, paid = first_date("invoice date"), first_date("payment date", "value date", "paid on")
+        told = {"terms_days": days, "invoice_date": invoiced.isoformat() if invoiced else None, "payment_date": paid.isoformat() if paid else None}
+        if invoiced and paid:
+            after = (paid - invoiced).days
+            early_by = days - after
+            if early_by <= EARLY_TOLERANCE_DAYS:
+                out.append(Fact(**{**shortest.as_dict(), "code": "paid_on_contract_terms", "detail": {**told, "days_after_invoice": after},
+                                   "statement": f"{shortest.document_title} states payment terms of {days} days; the invoice of {invoiced.isoformat()} "
+                                                f"was paid on {paid.isoformat()}, {after} day(s) after its date"
+                                                f"{', ' + str(early_by) + ' day(s) before it was due' if early_by > 0 else ''}: on the contract terms."}))
+            else:
+                out.append(Fact(**{**shortest.as_dict(), "type": "weakness", "code": "paid_well_before_terms", "family": CONTROL,
+                                   "detail": {**told, "days_after_invoice": after, "early_by": early_by},
+                                   "statement": f"{shortest.document_title} states payment terms of {days} days; the invoice of {invoiced.isoformat()} "
+                                                f"was paid on {paid.isoformat()}, {early_by} days before it was due."}))
+        elif days <= SHORT_TERMS_DAYS:
+            out.append(Fact(**{**shortest.as_dict(), "code": "paid_on_contract_terms", "detail": told,
+                               "statement": f"{shortest.document_title} states payment terms of {days} days: paying within days is on the "
+                                            "contract terms for this supplier."}))
+
+    # ---- the pay period of the requested entry against the time records, and whose name the pay account is keyed under
+    entry = ctx.entries.get(transaction_id) or {}
+    paid_on = parse_any_date(entry.get("posting_date"))
+    period_field = next((f for _, _, f in fields(lambda k, f: k in ("pay period", "period") and f.kind == "pair")), None)
+    period = norm_text(period_field.value) if period_field else (paid_on.strftime("%Y-%m") if paid_on else None)
+    for records in [f for f in facts if f.code == "time_records_present"]:
+        if not period:
+            continue
+        row = (records.detail.get("period_rows") or {}).get(period)
+        if row:
+            out.append(Fact(**{**records.as_dict(), "code": "time_record_for_pay_period", "locator": row["locator"], "quote": row["quote"],
+                               "detail": {"period": period},
+                               "statement": f"{records.document_title}: hours are recorded for the pay period {period} of {transaction_id}."}))
+        else:
+            out.append(Fact(**{**records.as_dict(), "type": "control", "code": "no_time_record_for_pay_period", "detail": {"period": period},
+                               "statement": f"{records.document_title}: no hours are recorded for the pay period {period} of {transaction_id}, "
+                                            f"although other periods carry hours."}))
+    subject_user = next((ctx.person(f.value) for _, document in documents if document.status == READ for f in document.pairs()
+                         if norm_key(f.key) in ("person id", "employee number", "employee no") and ctx.person(f.value)), None)
+    if subject_user:
+        names_on = account_names(documents)
+        own = norm_text(ctx.name_of(subject_user))
+        for _, document, f in fields(lambda k, f: k in ("paid to account", "payroll account", "pay account") and ACCOUNT_VALUE.match(f.value)):
+            names = names_on.get(f.value, set())
+            others = sorted(n for n in names if n != own)
+            if others:
+                holder = next((u for u in (ctx.by_name.get(n.title()) for n in others) if u), None)
+                holder = holder or next((u for u, row in ctx.staff.items() if norm_text(row.get("name")) in others), None)
+                fact = Fact(type="link" if holder else "control", code="pay_account_held_by_other", label=f.key, value=f.value,
+                            statement=f"{document.title or document.filename}: the pay of {ctx.name_of(subject_user)} goes to account {f.value}, "
+                                      f"which the documents key under the name '{others[0]}'.",
+                            family=IDENTITY if holder else PERSONNEL, person_id=holder, person_name=ctx.name_of(holder),
+                            document_id=next(i for i, d in documents if d is document), filename=document.filename,
+                            document_title=document.title or document.filename, transaction_id=transaction_id,
+                            detail={"account": f.value, "names_on_account": sorted(names)}, **_source(f))
+                out.append(fact)
+                break
+
     # ---- the free register of disclosed interests
     register = ctx.disclosures
     if register and register.get("files"):
@@ -678,6 +830,185 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
                                          f"in full ({total} entr{'y' if total == 1 else 'ies'}): it holds no declaration by {who} for {about}.",
                                          None, user, rows_searched=total))
     return out
+
+
+PERSONNEL_TITLE_WORDS = ("personnel", "employee file", "staff file", "hr file", "employee record")
+
+
+def _owner_of(document: Document, ctx: Context) -> str | None:
+    """The employee a document is about (it carries their person ID or employee number as a field), else None."""
+    return next((ctx.person(f.value) for f in document.pairs()
+                 if norm_key(f.key) in ("person id", "employee number", "employee no") and ctx.person(f.value)), None)
+
+
+def private_details(stored: list[tuple[str, list[tuple[str, Document]]]], ctx: Context) -> list[dict]:
+    """What the personnel files on disk say about employees' private side: home address, accounts, household members."""
+    out: list[dict] = []
+
+    def note(user: str, kind: str, f: Field, tid: str, document_id: str, document: Document, **more: Any) -> None:
+        out.append({"user": user, "kind": kind, "value": norm_text(f.value), "raw": f.value, "label": f.key, "transaction_id": tid,
+                    "document_id": document_id, "title": document.title or document.filename, "unit": f.unit, "locator": f.locator,
+                    "quote": f.quote or f.value, **more})
+
+    for tid, documents in stored:
+        for document_id, document in documents:
+            if document.status != READ or not any(w in norm_text(document.title) for w in PERSONNEL_TITLE_WORDS):
+                continue
+            owner = _owner_of(document, ctx)
+            if not owner:
+                continue
+            for f in document.pairs():
+                key = norm_key(f.key)
+                if _is_none(f.value) or f.value.strip() in ("", "-"):
+                    continue
+                if "address" in key and len(norm_text(f.value)) > 8:
+                    note(owner, "address", f, tid, document_id, document)
+                elif "account" in key and ACCOUNT_VALUE.match(f.value):
+                    note(owner, "account", f, tid, document_id, document)
+            for rows in document.tables().values():
+                first = rows[0] if rows else {}
+                first_cell = next(iter(first.values()), None)
+                columns = [norm_key(k) for k in first]
+                heading = norm_text(f"{first_cell.section if first_cell else ''} {' '.join(columns)}")
+                if not (any(w in heading for w in HOUSEHOLD_WORDS) or "relationship" in columns):
+                    continue
+                for r in rows:
+                    cells = {norm_key(k): v for k, v in r.items()}
+                    name = cells.get("contact") or cells.get("name")
+                    relation = cells.get("relationship")
+                    if name is None or _is_none(name.value) or name.value.strip() in ("", "-"):
+                        continue
+                    note(owner, "household_name", name, tid, document_id, document, relation=relation.value if relation else "")
+                    address = next((v for k, v in cells.items() if "address" in k), None)
+                    if address is not None and len(norm_text(address.value)) > 8 and not _is_none(address.value):
+                        note(owner, "household_address", address, tid, document_id, document, relation=relation.value if relation else "",
+                             of=name.value)
+    return out
+
+
+def counterparty_details(documents: list[tuple[str, Document]], ctx: Context) -> list[dict]:
+    """Names, owners, addresses and accounts of the counterparties in the documents behind one entry."""
+    out: list[dict] = []
+    for document_id, document in documents:
+        if document.status != READ or _owner_of(document, ctx):
+            continue                                        # a document about an employee is not about a counterparty
+        title = norm_text(document.title)
+        about_party = any(w in title for w in ("supplier", "vendor", "payee", "registry", "bank details", "account holder", "customer"))
+        own_names = {norm_text(PERSON_VALUE.match(f.value).group("name") if PERSON_VALUE.match(f.value) else f.value)
+                     for f in document.pairs() if any(k in norm_key(f.key) for k in ("payee name", "account holder", "entity", "beneficiary name"))}
+
+        def note(kind: str, f: Field, **more: Any) -> None:
+            out.append({"kind": kind, "value": norm_text(f.value), "raw": f.value, "label": f.key, "document_id": document_id,
+                        "document": document, "title": document.title or document.filename, "names": own_names, "field": f, **more})
+
+        for f in document.fields:
+            if f.kind not in ("pair", "cell") or _is_none(f.value) or f.value.strip() in ("", "-"):
+                continue
+            key = norm_key(f.key)
+            section = norm_text(f.section)
+            if "address" in key and len(norm_text(f.value)) > 8 and (about_party or any(w in key for w in ("registered", "keyed", "holder", "invoicing"))):
+                note("address", f)
+            elif "account" in key and ACCOUNT_VALUE.match(f.value) and (about_party or any(w in key for w in ("benefici", "remittance", "payee"))):
+                note("account", f)
+            elif f.kind == "cell" and key == "name" and any(w in section for w in OWNER_TABLE_WORDS):
+                note("owner_name", f, role=f.section)
+    return out
+
+
+def entity_ties(stored: list[tuple[str, list[tuple[str, Document]]]], ctx: Context) -> dict[str, list[Fact]]:
+    """Ties between a counterparty and an employee, found across ALL documents on disk.
+
+    A tie is stated whenever one of an employee's private details (home address, pay or expense account, a household
+    member or that member's address, all from a personnel file) equals a detail of a counterparty (registered or keyed
+    address, account, an owner, member, partner or officer). The two documents usually come from different requests:
+    the personnel file arrives with the employee's own payroll or expense entries. Each tie cites both quotes.
+    Returns the facts per transaction ID of the answer that holds the counterparty's document.
+    """
+    private = private_details(stored, ctx)
+    if not private:
+        return {}
+    by_value: dict[tuple[str, str], list[dict]] = {}
+    for item in private:
+        group = {"address": "address", "household_address": "address", "account": "account", "household_name": "name"}[item["kind"]]
+        by_value.setdefault((group, item["value"]), []).append(item)
+    out: dict[str, list[Fact]] = {}
+    seen: set[tuple] = set()
+    for tid, documents in stored:
+        for detail in counterparty_details(documents, ctx):
+            group = {"address": "address", "account": "account", "owner_name": "name"}[detail["kind"]]
+            for mine in by_value.get((group, detail["value"]), []):
+                user = mine["user"]
+                if norm_text(ctx.name_of(user)) in detail["names"]:
+                    continue                                 # the employee's own account or address, keyed under their own name
+                key = (tid, detail["document_id"], group, detail["value"], user, mine["kind"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                who = ctx.name_of(user)
+                if mine["kind"] == "household_name":
+                    code = "counterparty_owner_is_household_member"
+                    told = (f"{detail['title']} names {detail['raw']} under '{detail.get('role') or detail['label']}'; the personnel file of {who} "
+                            f"lists {mine['raw']} as {mine.get('relation') or 'a household member'}.")
+                elif mine["kind"] == "household_address":
+                    code = "counterparty_address_is_household_address"
+                    told = (f"{detail['title']} gives the address '{detail['raw']}' under '{detail['label']}'; the personnel file of {who} "
+                            f"lists the same address for {mine.get('of') or 'a household member'} ({mine.get('relation') or 'household'}).")
+                elif mine["kind"] == "address":
+                    code = "counterparty_address_is_employee_address"
+                    told = (f"{detail['title']} gives the address '{detail['raw']}' under '{detail['label']}'; the same address is the "
+                            f"'{mine['label']}' in the personnel file of {who}.")
+                else:
+                    code = "counterparty_account_is_employee_account"
+                    told = (f"{detail['title']} gives account {detail['raw']} under '{detail['label']}'; the same account is the "
+                            f"'{mine['label']}' in the personnel file of {who}.")
+                f = detail["field"]
+                fact = Fact(type="link", code=code, label=f.key, value=f.value, statement=told, family=IDENTITY, person_id=user,
+                            person_name=who, document_id=detail["document_id"], filename=detail["document"].filename,
+                            document_title=detail["title"], transaction_id=tid, detail={"matched": mine["kind"], "value": detail["raw"]},
+                            **_source(f))
+                fact.support = [{"source_type": "requested_document", "id": mine["document_id"], "transaction_id": mine["transaction_id"],
+                                 "unit": mine["unit"], "locator": mine["locator"], "quote": mine["quote"],
+                                 "statement": f"{mine['title']} of {who}: '{mine['label']}' is '{mine['raw']}'."}]
+                staff_source = ctx.staff_source(user)
+                if staff_source:
+                    fact.support.append(staff_source)
+                out.setdefault(tid, []).append(fact)
+    return out
+
+
+def latest_personal_entries(ledger_path: Path | None, staff: dict[str, dict], users: set[str]) -> dict[str, dict]:
+    """For each wanted employee the most recent payroll (else expense) entry in the ledger file.
+
+    The documents behind such an entry include the employee's personnel file (home address, accounts, household),
+    which is what decides a tie between that person and a payee. One pass over the ledger file, no database.
+    """
+    from engine.parse import open_text
+
+    wanted = {str(staff[u]["employee_no"]): u for u in users if u in staff and staff[u].get("employee_no")}
+    if not wanted or ledger_path is None or not Path(ledger_path).exists():
+        return {}
+    token = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(re.escape(n) for n in wanted) + r")(?![A-Za-z0-9])")
+    found: dict[str, dict] = {}
+    with open_text(ledger_path) as fh:
+        reader = csv.reader(fh)
+        header = [snake(h) for h in next(reader, [])]
+        index = lambda *words: next((i for i, h in enumerate(header) if all(w in h for w in words)), None)
+        entry_col = index("entry", "number") if index("entry", "number") is not None else 0
+        memo_col = index("memo") if index("memo") is not None else index("descr")
+        doc_col, source_col, date_col = index("document"), index("source"), index("date")
+        for row in reader:
+            text = " ".join(row[i] for i in (memo_col, doc_col) if i is not None and i < len(row))
+            hit = token.search(text)
+            if not hit:
+                continue
+            source = row[source_col] if source_col is not None and source_col < len(row) else ""
+            payroll = any(w in f"{source} {text}".lower() for w in ("payroll", "payslip", "salar", "wage"))
+            user = wanted[hit.group(1)]
+            current = found.get(user)
+            if current is None or payroll or not current["payroll"]:
+                found[user] = {"entry_number": row[entry_col], "memo": row[memo_col] if memo_col is not None else "", "source": source,
+                               "posting_date": row[date_col] if date_col is not None and date_col < len(row) else "", "payroll": payroll}
+    return found
 
 
 def disclosure_matches(row: dict, names: set[str], ids: set[str]) -> bool:
