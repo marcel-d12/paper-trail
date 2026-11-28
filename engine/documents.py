@@ -129,6 +129,7 @@ VOID = {"br", "img", "hr", "meta", "link", "input", "col", "area", "base", "sour
 SKIP = {"script", "style", "head", "svg", "title", "template"}
 HEADINGS = {"h1", "h2", "h3", "h4"}
 LABEL_CLASSES = {"lb", "label", "key"}
+LABEL_VALUE_TAGS = {"span", "b", "strong", "em", "i", "label"}
 INLINE_SEPARATORS = "·|•:;,–-"
 TO_LINE = re.compile(r"^to\s*:\s*(?P<to>\S.*)$", re.I)
 FROM_PREFIX = re.compile(r"^from\s*:\s*", re.I)
@@ -249,6 +250,8 @@ class _HtmlFields:
             if child.tag == "p":
                 self.add("text", child, kind="text")
                 continue
+            if self.label_value(child):
+                continue
             self.walk(child)
 
     def message(self, node: _Node) -> bool:
@@ -293,6 +296,26 @@ class _HtmlFields:
             self.add("Subject", None, value=" ".join(c.text() for c in subject), line=subject[0].first_line())
         for paragraph in body:
             self.add("text", paragraph, kind="text")
+        return True
+
+    def label_value(self, node: _Node) -> bool:
+        """``<div><span>Net pay</span><span>USD 3,290.41</span></div>``: a label and its value as the only two children.
+
+        Recognised by its shape, not by class names: exactly two inline elements of the same kind with text, nothing
+        nested in them and no loose text beside them; the first reads like a label (short, letters, no digits). A bold
+        company name followed by a reference in a page header is not such a pair.
+        """
+        if node.tag in ("table", "tr", "td", "th", "thead", "tbody", "tfoot", "ul", "ol", "p"):
+            return False
+        if any(not isinstance(c, _Node) and squash(c[1]) for c in node.children):
+            return False
+        children = node.elements()
+        if len(children) != 2 or children[0].tag != children[1].tag or any(c.tag not in LABEL_VALUE_TAGS or c.elements() for c in children):
+            return False
+        label, value = children[0].text(), children[1].text()
+        if not label or not value or len(label) > 40 or not any(ch.isalpha() for ch in label) or any(ch.isdigit() for ch in label):
+            return False
+        self.add(label, children[1])
         return True
 
     def inline_pairs(self, node: _Node) -> bool:
