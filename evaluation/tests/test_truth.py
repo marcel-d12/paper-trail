@@ -176,9 +176,12 @@ def test_traps_are_named_on_the_ledger_but_not_guilty(ds):
         for trap in traps:
             assert trap["person"]["person_id"] not in culprits
             assert set(trap["entries"]) <= set(scheme["entries"])
+            names = ds.truth["document_names"]
             for entry in trap["entries"]:
                 line = ds.entries[entry][0]
-                assert trap["person"]["person_id"] in (line["Preparer ID"], line["Approver ID"])
+                on_ledger = trap["person"]["person_id"] in (line["Preparer ID"], line["Approver ID"])
+                in_papers = any(trap["person"]["person_id"] in names.get(d["document_id"], []) for d in ds.documents(entry))
+                assert on_ledger or in_papers, (scheme["id"], trap["person"]["name"], entry)
 
 
 def test_nobody_plays_two_parts(ds):

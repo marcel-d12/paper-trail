@@ -26,6 +26,15 @@ def _meta(w: World, title: str, number: str, filter_: str | None = None) -> list
     return meta
 
 
+def _messages(mail: list) -> list[str]:
+    """Mails or file notes: (sent, sender, recipient, subject, text); people are printed with their person ID."""
+    party = lambda who: who if isinstance(who, str) else who.tag()
+    out: list[str] = []
+    for sent, sender, to, subject, text in sorted(mail, key=lambda m: m[0]):
+        out += D.message(sent, party(sender), party(to), resolve(subject), resolve(text))
+    return out
+
+
 def _lines_table(lines) -> list[str]:
     return D.table(["Item", "Description", "Quantity", "Unit price", "Amount"],
                    [(item, text, qty, money_doc(price), money_doc(amount)) for item, text, qty, price, amount in lines],
@@ -136,9 +145,7 @@ def correspondence(w: World, term: str, mail: list) -> str:
     body = [*_company_head(w), *D.h1(f"Correspondence export {term}"),
             *D.kv([("Mail archive search", term), ("Messages found", str(len(mail))), ("Page", "1"),
                    ("Further pages", "no")])]
-    for sent, sender, to, subject, text, _ in mail:
-        body += D.message(sent, sender if isinstance(sender, str) else sender.tag(),
-                          to if isinstance(to, str) else to.tag(), subject, text)
+    body += _messages(mail)
     return D.page(f"Correspondence export {term}", body)
 
 
@@ -167,7 +174,7 @@ def supplier_statement(w: World, s) -> str:
             if pay.account == s.bank_account:  # money sent elsewhere never reaches the supplier
                 events.append((pay.date + timedelta(days=1), 1, f"Payment received, your ref {pay.ref}", 0, pay.amount))
     for when, text, charge, received in s.statement_notes:
-        events.append((when, 2, text, charge, received))
+        events.append((when, 2, resolve(text), charge, received))
     events.sort(key=lambda e: (e[0], e[1], e[2]))
     for when, _, text, charge, received in events:
         balance += charge - received
@@ -176,7 +183,7 @@ def supplier_statement(w: World, s) -> str:
     shown = rows[-14:]
     return D.page(f"Statement of account {s.sid}", [
         *D.letterhead(s.name, [s.address, s.city, s.reg_no]),
-        *D.h1("Statement of account", f"Customer {w.company['name']} · as at {w.end.isoformat()}"),
+        *D.h1("Statement of account", f"Customer {w.company['name']} · as at {(w.end + timedelta(days=12)).isoformat()}"),
         *D.kv([("Entries shown", f"last {len(shown)} of {len(rows)}"), ("Balance due to us", "USD " + money_doc(balance))]),
         *D.table(["Date", "Entry", "Charge", "Received", "Balance"], shown, right=(2, 3, 4)),
     ])
@@ -234,9 +241,7 @@ def customer_file(w: World, c) -> str:
     body += D.h2("File notes and correspondence")
     if not c.file_notes:
         body += D.para(NONE)
-    for sent, sender, to, subject, text, _ in c.file_notes:
-        body += D.message(sent, sender if isinstance(sender, str) else sender.tag(),
-                          to if isinstance(to, str) else to.tag(), subject, text)
+    body += _messages(c.file_notes)
     return D.page(f"Customer file extract {c.cid}", body)
 
 
@@ -245,7 +250,7 @@ def credit_note(w: World, n) -> str:
         *_company_head(w),
         *D.h1("Credit note", f"No. {n.cn} · Date {n.date.isoformat()}"),
         *D.kv([("Customer", f"{n.sale.customer.name} ({n.sale.customer.cid})"), ("Original invoice", str(n.sale.inv)),
-               ("Reason", n.reason), ("Net", "USD " + money_doc(n.net)), ("Sales tax", "USD " + money_doc(n.tax)),
+               ("Reason", resolve(n.reason)), ("Net", "USD " + money_doc(n.net)), ("Sales tax", "USD " + money_doc(n.tax)),
                ("Total credited", "USD " + money_doc(n.net + n.tax))]),
     ])
 
@@ -256,7 +261,7 @@ def credit_note_request(w: World, n) -> str:
         *_company_head(w),
         *D.h1("Credit note request", f"For credit note {n.cn}"),
         *D.kv([("Requested by", n.requested_by.tag()), ("Requested on", long_date(n.requested_on)),
-               ("Original invoice", f"{n.sale.inv} of {n.sale.date.isoformat()}"), ("Reason given", n.reason),
+               ("Original invoice", f"{n.sale.inv} of {n.sale.date.isoformat()}"), ("Reason given", resolve(n.reason)),
                ("Goods returned", returned), ("Entered by", n.clerk.tag()), ("Approved by", n.approver.tag())]),
     ])
 
@@ -288,7 +293,7 @@ def expense_claim(w: World, c) -> str:
         *_company_head(w),
         *D.h1("Expense claim", f"No. {c.ec} · Submitted on {long_date(c.date)}"),
         *D.kv([("Employee", c.claimant.tag()), ("Employee no", c.claimant.emp_no), ("Approved by", c.approver.tag()),
-               ("Reimbursed to account", c.claimant.account), ("Note", c.note or "-")]),
+               ("Reimbursed to", "the employee's registered account"), ("Note", c.note or "-")]),
         *D.table(["Date", "Category", "Merchant", "Receipt no.", "Amount"],
                  [(line.when.isoformat(), line.category, line.merchant, line.receipt_no or "no receipt required",
                    money_doc(line.amount)) for line in c.lines], right=(4,)),
@@ -317,7 +322,7 @@ def payslip(w: World, slip) -> str:
         *D.h1("Payslip", f"Period {slip.period} · Employee no {e.emp_no}"),
         *D.kv([("Employee", e.tag()), ("Title", e.title), ("Gross pay", "USD " + money_doc(slip.gross)),
                ("Withholdings", "USD " + money_doc(slip.withheld)), ("Net pay", "USD " + money_doc(slip.gross - slip.withheld)),
-               ("Paid to account", e.account), ("Remark", slip.remark or "-"),
+               ("Paid to", "the account on the employee master record"), ("Remark", slip.remark or "-"),
                ("Payroll run released by", slip.released_by.tag())]),
     ])
 
@@ -326,12 +331,12 @@ def employee_record(w: World, e) -> str:
     manager = e.manager.tag() if e.manager and e.manager_shown else "-"
     return D.record_csv(_meta(w, "Employee master record", e.emp_no),
                         ["Person ID", "Employee no", "Name", "Title", "Department", "Manager", "Start date", "End date",
-                         "Payroll account", "Account holder per bank", "Record created by", "Created on",
-                         "Hiring request"],
+                         "Payroll account", "Account holder per bank", "Bank details entered by", "Record created by",
+                         "Created on", "Hiring request"],
                         [[e.pid, e.emp_no, e.name, e.title, e.department, manager, e.start.isoformat(),
                           e.end.isoformat() if e.end else "-", e.account, e.account_holder or e.name,
-                          e.created_by.tag(), (e.created_on or e.start - timedelta(days=9)).isoformat(),
-                          e.hiring_request or NONE]])
+                          w.one("pay").tag(), e.created_by.tag(),
+                          (e.created_on or e.start - timedelta(days=9)).isoformat(), e.hiring_request or NONE]])
 
 
 def time_records(w: World, e) -> str:
@@ -353,9 +358,7 @@ def personnel_notes(w: World, e) -> str:
             *D.kv([("Employee", e.tag()), ("Notes on file", str(len(e.notes)))])]
     if not e.notes:
         body += D.para(NONE)
-    for sent, sender, to, subject, text, _ in e.notes:
-        body += D.message(sent, sender if isinstance(sender, str) else sender.tag(),
-                          to if isinstance(to, str) else to.tag(), subject, text)
+    body += _messages(e.notes)
     return D.page(f"Personnel file notes {e.emp_no}", body)
 
 

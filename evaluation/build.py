@@ -399,6 +399,8 @@ def truth_document(w: World, name: str, version: str, selected: list[str]) -> di
         "lookalikes": plain(w.truth["lookalikes"]),
         "traps": plain(w.truth["traps"]),
         "honest_mistakes": plain(w.truth["honest_mistakes"]),
+        "phantoms": plain(w.truth.get("phantoms", [])),
+        "edge_cases": plain(w.truth.get("edge_cases", [])),
         "document_names": {doc.doc_id: [p.pid for p in doc.names] for doc in sorted(w.docs.values(), key=lambda d: d.doc_id)
                            if doc.names},
         "unreadable_documents": sorted(doc.doc_id for doc in w.docs.values() if not doc.readable),

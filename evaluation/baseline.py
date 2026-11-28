@@ -106,11 +106,12 @@ def _safe(value: Any) -> str:
 def make_purchase(w: World, rng, supplier: Supplier, requester: Person, total: int, posted: date, *, clerk=None,
                   terms: int | None = None, basis: str | None = None, approver: Any = "auto", accepted_by=None,
                   stores_log: Any = "auto", account: str | None = None, lines=None, post: bool = True,
-                  ship_to: str | None = None, inv_date: date | None = None, service_text: str | None = None):
+                  ship_to: str | None = None, inv_date: date | None = None, service_text: str | None = None,
+                  po_date: date | None = None):
     """One order, its supplier invoice and (when ``post``) the accounts payable entry."""
     goods = supplier.category != "services"
     inv_date = inv_date or posted - timedelta(days=rng.randint(1, 4))
-    po_date = inv_date - timedelta(days=rng.randint(8, 30))
+    po_date = po_date or inv_date - timedelta(days=rng.randint(8, 30))
     accepted_on = inv_date - timedelta(days=rng.randint(0, 5))
     if stores_log == "auto":
         stores_log = (rng.choice(w.role("wh")), f"Bay {rng.randint(1, 14)}", rng.choice(CARRIERS),
@@ -189,6 +190,8 @@ def purchasing(w: World) -> None:
     weights = [s.weight for s in suppliers]
     buyers = w.role("buyer")
     owner = {s.uid: (rng.choice(buyers) if s.category == "goods" else s.onboarded_by) for s in suppliers}
+    for s in suppliers:
+        s.buyer = owner[s.uid]  # who normally orders from this supplier
     days = w.bdays
     for _ in range(rng.randint(600, 680)):
         s = rng.choices(suppliers, weights=weights)[0]
@@ -235,8 +238,9 @@ def make_sale(w: World, rng, customer, when: date, net: int, *, product: bool = 
         tax=tax, product=product, order_ref=f"{rng.choice('ABCDEFGHKLMNPRTUVWXYZ')}{rng.randint(100000, 999999)}",
         order_date=order_date, requested_delivery=requested_delivery or long_date(when - timedelta(days=rng.randint(0, 3))),
         lines=sale_lines(w, rng, net, product), keyed_by=keyed_by, dn=None, shipped_on=when, picked_by=None,
-        carrier=rng.choice(CARRIERS[1:]), hold=hold or [], entry=None, cogs_entry=None, credited=0, cost=0,
+        carrier=rng.choice(CARRIERS[1:]), hold=[], entry=None, cogs_entry=None, credited=0, cost=0,
     )
+    s.hold = hold(s) if callable(hold) else (hold or [])
     w.sales.append(s)
     if not post:
         return s
@@ -556,7 +560,7 @@ def make_wire(w: World, rng, when: date, payee, amount: int, purpose: str, accou
     """A wire payment outside the payables run, entered by the ledger team on a written request."""
     approver = approver_for(w, requested_by, amount)
     x = Obj(uid=w.uid(), wire=w.num("WIRE", when, "WIRE-{:04d}"), payee=payee, purpose=purpose, requested_by=requested_by,
-            approval=_Lazy(lambda: approver.tag()) if approver else "within the requester's own limit",
+            approval=Lazy(lambda: approver.tag()) if approver else "within the requester's own limit",
             period=period_tag, basis=basis)
     x.entry = w.post(when, source, x.wire, memo or f"Wire payment - {payee.name} {purpose}",
                      [(account, amount, 0), ("CASH 001", 0, amount)], preparer=rng.choice(w.role("gl")),
@@ -570,8 +574,8 @@ def make_wire(w: World, rng, when: date, payee, amount: int, purpose: str, accou
     return x
 
 
-class _Lazy:
-    """Text that is only known once person IDs exist."""
+class Lazy:
+    """Text that is only known once person IDs and document numbers exist."""
 
     def __init__(self, fn) -> None:
         self.fn = fn
@@ -587,7 +591,7 @@ def wires(w: World) -> None:
     landlord = make_payee(
         w, rng, c["landlord"], set_up_by=setter, basis="lease agreement on file", support_title="Lease summary",
         support_rows=[("Premises", f"{c['sites'][1][1]}, {c['sites'][1][2]}"), ("Lessee", c["name"]),
-                      ("Monthly rent", "see wire requests"), ("Signed for the lessee by", _Lazy(lambda: w.one("coo").tag()))],
+                      ("Monthly rent", "see wire requests"), ("Signed for the lessee by", Lazy(lambda: w.one("coo").tag()))],
         registry_result="1 entity found", registry_rows=[("Legal form", "Company"), ("Status", "active")],
         reg_no="REG-" + naming.digits(rng, 8))
     insurer = make_payee(
@@ -600,7 +604,7 @@ def wires(w: World) -> None:
         w, rng, c["association"], set_up_by=setter, basis="membership confirmation on file",
         support_title="Membership confirmation",
         support_rows=[("Member", c["name"]), ("Member since", str(w.year - rng.randint(3, 12))),
-                      ("Dues", "quarterly"), ("Confirmed by", _Lazy(lambda: w.one("sales_dir").tag()))],
+                      ("Dues", "quarterly"), ("Confirmed by", Lazy(lambda: w.one("sales_dir").tag()))],
         registry_result="1 entity found", registry_rows=[("Legal form", "Registered association"), ("Status", "active")],
         reg_no="REG-" + naming.digits(rng, 8))
     c["payees"] = [landlord, insurer, association]
