@@ -20,7 +20,7 @@ export interface AppState {
   openSource: (source: Source) => void;
   openRef: (id: string) => void;
   openRelation: (fromUserId: string, toType: RelationTargetType, toId: string) => void;
-  /** Opens the case file of a person, optionally scrolled to one case. */
+  /** Opens the case file of a person: with a case ID that case is the open one, else the person's strongest. */
   openPerson: (personId: string, caseId?: string) => void;
   goToStep: (step: number) => void;
   goToTab: (tab: TabId) => void;

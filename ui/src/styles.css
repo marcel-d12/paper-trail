@@ -2431,3 +2431,117 @@ table.data .badge {
   border: 0;
   background: none;
 }
+
+/* ------------------------------------------------------------------ one open case, the others as a list */
+
+/* The open case scrolls into view below the sticky tab bar. */
+.open-case {
+  scroll-margin-top: 56px;
+  min-width: 0;
+}
+
+.case-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: 0.9rem;
+  color: var(--ink-2);
+}
+
+.case-switch strong {
+  color: var(--ink);
+}
+
+.case-switch .spacer {
+  flex: 1;
+}
+
+#person-cases {
+  scroll-margin-top: 56px;
+}
+
+table.data.case-list td {
+  vertical-align: baseline;
+}
+
+/* A block that starts closed under its title; the title is the button. */
+.disclosure .sub-title {
+  margin: 0;
+}
+
+.disclosure-head {
+  appearance: none;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.disclosure-head:hover {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.disclosure-head .marker {
+  color: var(--accent);
+}
+
+.disclosure-head .disclosure-hint {
+  margin-left: auto;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.disclosure-body {
+  margin-top: 12px;
+}
+
+/* ------------------------------------------------------------------ from a citation to the original record */
+
+.original-link {
+  display: inline-block;
+  margin-top: 8px;
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  text-underline-offset: 2px;
+}
+
+.original-link:hover {
+  text-decoration-color: var(--accent);
+}
+
+.cite-with-original {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.original-link.compact {
+  justify-self: end;
+  margin-top: 0;
+  font-size: 0.8rem;
+}
+
+@media print {
+  .case-switch,
+  .original-link {
+    display: none;
+  }
+}

@@ -1,8 +1,9 @@
-// Case file per person: from the conclusion back to the record. For each case of the person:
-// the auditor's decision, the evidence chain (signals with their exoneration test, evidence with
-// its source), the open suspicion calculation, the proof level and the amount formula.
+// Case file per person: from the conclusion back to the record. One case of the person is shown in
+// full (the one asked for, else the strongest): the conclusion, the proof chain with its sources,
+// the open suspicion calculation, the auditor's decision and the amount formula; everything else
+// recorded for it sits behind a disclosure. The person's other cases are a compact list.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useApp } from "../app-context";
 import { evidenceDecision, evidenceDecisionKey, linkDecision, linkDecisionKey, type EffectiveDecision } from "../lib/decisions";
 import {
@@ -27,6 +28,7 @@ import { evidenceOfCase, firstStep, linksOfPerson, personsWithLinks, personsWith
 import type { Evidence, ExonerationResult, Person, Signal } from "../types";
 import {
   Card,
+  Disclosure,
   Empty,
   NoCitation,
   ProofPips,
@@ -38,6 +40,7 @@ import {
   StatusGlyph,
   StepLink,
   Suspicion,
+  useShowMore,
 } from "./bits";
 import { AmountFormula, SuspicionCalculation } from "./Calculations";
 import { AuditorSummary } from "./Overview";
@@ -266,7 +269,7 @@ function ProofChain({ link }: { link: ReplayLink }) {
             {clearingEvidence.length > 0 && (
               <div className="cites">
                 {clearingEvidence.map((item) => (
-                  <SourceCite key={item.evidence_id} source={item.source} />
+                  <SourceCite key={item.evidence_id} source={item.source} original />
                 ))}
               </div>
             )}
@@ -275,7 +278,7 @@ function ProofChain({ link }: { link: ReplayLink }) {
                 <div className="small muted">
                   Exoneration test of <span className="mono">{signal.signal_id}</span>: {humanize(signal.exoneration_test.name)}
                 </div>
-                <SourceList sources={signal.exoneration_test.sources} />
+                <SourceList sources={signal.exoneration_test.sources} original />
               </div>
             ))}
           </li>
@@ -300,7 +303,7 @@ function ProofChain({ link }: { link: ReplayLink }) {
               {quoted.length > 0 && (
                 <div className="cites">
                   {quoted.map((item) => (
-                    <SourceCite key={item.evidence_id} source={item.source} />
+                    <SourceCite key={item.evidence_id} source={item.source} original />
                   ))}
                 </div>
               )}
@@ -535,16 +538,33 @@ function proposalText(link: ReplayLink, minP: number, minLevel: number): ReactNo
   }
 }
 
+/** Every signal and evidence item of the case in the order of the event log. Built only when the disclosure is opened. */
+function RecordedChain({ link }: { link: ReplayLink }) {
+  const { view } = useApp();
+  const chain = [
+    ...signalsOfCase(view, link.case_id).map((signal) => ({ kind: "signal" as const, step: firstStep(view, signal.signal_id), signal })),
+    ...evidenceOfCase(view, link.case_id).map((item) => ({ kind: "evidence" as const, step: firstStep(view, item.evidence_id), evidence: item })),
+  ].sort((a, b) => a.step - b.step || (a.kind === b.kind ? 0 : a.kind === "signal" ? -1 : 1));
+  if (chain.length === 0) return <p className="small muted">Nothing is recorded for this case at this step of the replay.</p>;
+  return (
+    <ol className="chain">
+      {chain.map((item) =>
+        item.kind === "signal" ? (
+          <SignalItem key={item.signal.signal_id} signal={item.signal} linkUserId={link.user_id} />
+        ) : (
+          <EvidenceItem key={item.evidence.evidence_id} evidence={item.evidence} link={link} />
+        ),
+      )}
+    </ol>
+  );
+}
+
 function LinkSection({ link }: { link: ReplayLink }) {
   const { view, session, goToStep } = useApp();
   const { index, run } = view;
   const c = index.cases.get(link.case_id);
   const signals = signalsOfCase(view, link.case_id);
   const evidence = evidenceOfCase(view, link.case_id);
-  const chain = [
-    ...signals.map((signal) => ({ kind: "signal" as const, step: firstStep(view, signal.signal_id), signal })),
-    ...evidence.map((item) => ({ kind: "evidence" as const, step: firstStep(view, item.evidence_id), evidence: item })),
-  ].sort((a, b) => a.step - b.step || (a.kind === b.kind ? 0 : a.kind === "signal" ? -1 : 1));
   const decision = linkDecision(session, link);
   const sessionEntry = session[linkDecisionKey(link.person_id, link.case_id)];
   const contested = link.proof_evidence_ids.filter((id) => evidenceDecision(session, view.state, id)?.verdict === "rejected");
@@ -658,23 +678,11 @@ function LinkSection({ link }: { link: ReplayLink }) {
       </div>
 
       <div className="block" style={{ marginTop: 20 }}>
-        <h4 className="sub-title">
-          Everything recorded for this case · {signals.length} signal{signals.length === 1 ? "" : "s"}, {evidence.length} evidence item
-          {evidence.length === 1 ? "" : "s"}
-        </h4>
-        {chain.length === 0 ? (
-          <p className="small muted">Nothing is recorded for this case at this step of the replay.</p>
-        ) : (
-          <ol className="chain">
-            {chain.map((item) =>
-              item.kind === "signal" ? (
-                <SignalItem key={item.signal.signal_id} signal={item.signal} linkUserId={link.user_id} />
-              ) : (
-                <EvidenceItem key={item.evidence.evidence_id} evidence={item.evidence} link={link} />
-              ),
-            )}
-          </ol>
-        )}
+        <Disclosure
+          title={`Everything recorded for this case · ${signals.length} signal${signals.length === 1 ? "" : "s"}, ${evidence.length} evidence item${evidence.length === 1 ? "" : "s"}`}
+        >
+          {() => <RecordedChain link={link} />}
+        </Disclosure>
       </div>
 
       {timeline.length > 0 && (
@@ -790,7 +798,108 @@ function PersonHeader({ person, personId }: { person: Person | null; personId: s
   );
 }
 
-export function CaseFile({ focusCaseId }: { focusCaseId: string | null }) {
+/** Which of the person's cases is open, and the way to the next one without scrolling to the list. */
+function CaseSwitch({ links, position, onOpen }: { links: ReplayLink[]; position: number; onOpen: (caseId: string) => void }) {
+  const toList = () => {
+    const list = document.getElementById("person-cases");
+    if (list && typeof list.scrollIntoView === "function") list.scrollIntoView({ block: "start", behavior: "auto" });
+  };
+  return (
+    <div className="case-switch" role="group" aria-label="Which case of this person is open">
+      <span>
+        Case <strong>{position + 1}</strong> of <strong>{links.length}</strong> of this person, strongest first. One case is open at a
+        time.
+      </span>
+      <span className="spacer" />
+      <button type="button" className="btn small" disabled={position <= 0} onClick={() => onOpen(links[position - 1]!.case_id)}>
+        ‹ Previous case
+      </button>
+      <button
+        type="button"
+        className="btn small"
+        disabled={position >= links.length - 1}
+        onClick={() => onOpen(links[position + 1]!.case_id)}
+      >
+        Next case ›
+      </button>
+      <button type="button" className="linkish" onClick={toList}>
+        All {links.length} cases ↓
+      </button>
+    </div>
+  );
+}
+
+/** How many cases of one person are listed before the rest is asked for. */
+const CASES_LISTED = 25;
+
+/** The person's cases in one compact table, strongest first. The open one is marked; selecting a row opens that case. */
+function CasesOfPerson({ links, openCaseId, onOpen }: { links: ReplayLink[]; openCaseId: string; onOpen: (caseId: string) => void }) {
+  const { view } = useApp();
+  const { shown, more } = useShowMore(links.length, "cases", CASES_LISTED, 100);
+  const listed = links.slice(0, shown);
+  const open = links.find((link) => link.case_id === openCaseId);
+  if (open && !listed.includes(open)) listed.push(open); // the open case is always in the list
+  return (
+    <Card
+      id="person-cases"
+      title={`All cases of this person (${links.length})`}
+      hint="strongest first; the open case is shown in full above, select another to open it"
+    >
+      <div className="table-wrap">
+        <table className="data case-list">
+          <thead>
+            <tr>
+              <th>Case</th>
+              <th>Title</th>
+              <th>Status</th>
+              <th className="r">Suspicion</th>
+              <th>Proof level</th>
+            </tr>
+          </thead>
+          <tbody>
+            {listed.map((link) => {
+              const c = view.index.cases.get(link.case_id);
+              const current = link.case_id === openCaseId;
+              return (
+                <tr key={link.case_id} className={current ? "clickable current" : "clickable"} onClick={() => onOpen(link.case_id)}>
+                  <td className="nowrap">
+                    <button
+                      type="button"
+                      className="linkish mono"
+                      aria-current={current ? "true" : undefined}
+                      title={current ? "This case is open above" : `Open case ${link.case_id}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onOpen(link.case_id);
+                      }}
+                    >
+                      {link.case_id}
+                    </button>
+                  </td>
+                  <td>
+                    {c ? c.title : "case not in run file"} {current && <span className="tag strong">open</span>}
+                  </td>
+                  <td className="nowrap">
+                    <StatusBadge status={link.status} />
+                  </td>
+                  <td className="r">
+                    <Suspicion p={link.posterior_probability} />
+                  </td>
+                  <td className="nowrap">
+                    <ProofPips level={link.proof_level} compact />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {more}
+    </Card>
+  );
+}
+
+export function CaseFile({ focus }: { focus: { caseId: string; nonce: number } | null }) {
   const { view, selectedPersonId, openPerson } = useApp();
   const [query, setQuery] = useState("");
   const allRows = personsWithLinks(view);
@@ -805,12 +914,26 @@ export function CaseFile({ focusCaseId }: { focusCaseId: string | null }) {
   const without = personsWithoutLinks(view).filter((person) => matches(person.person_id, person));
   const personId = selectedPersonId ?? allRows[0]?.person_id ?? null;
   const links = personId === null ? [] : linksOfPerson(view, personId);
+  // One case is rendered in full: the one asked for, else the person's strongest link (the links are sorted
+  // strongest first). A case that does not exist at this step of the replay falls back to the strongest.
+  const asked = focus === null ? -1 : links.findIndex((link) => link.case_id === focus.caseId);
+  const position = asked >= 0 ? asked : 0;
+  const openLink = links[position] ?? null;
+  const openCase = (caseId: string) => {
+    if (personId !== null) openPerson(personId, caseId);
+  };
 
+  // A case asked for from inside the app (a row of the list, a link elsewhere) is brought into view. A page
+  // opened by its address (nonce 0) stays at the top, with the person above the case.
+  const openRef = useRef<HTMLDivElement>(null);
+  const nonce = focus?.nonce ?? 0;
   useEffect(() => {
-    if (focusCaseId === null) return;
-    const element = document.getElementById(`case-${focusCaseId}`);
-    if (element && typeof element.scrollIntoView === "function") element.scrollIntoView({ block: "start", behavior: "auto" });
-  }, [focusCaseId, personId]);
+    if (nonce === 0) return;
+    const element = openRef.current;
+    if (!element || typeof element.scrollIntoView !== "function") return;
+    const top = element.getBoundingClientRect().top;
+    if (top < 0 || top > window.innerHeight / 2) element.scrollIntoView({ block: "start", behavior: "auto" });
+  }, [nonce, personId]);
 
   return (
     <div>
@@ -890,10 +1013,16 @@ export function CaseFile({ focusCaseId }: { focusCaseId: string | null }) {
           ) : (
             <>
               <PersonHeader person={view.index.persons.get(personId) ?? null} personId={personId} />
-              {links.length === 0 ? (
+              {openLink === null ? (
                 <Empty>No finding for this person at this step of the replay.</Empty>
               ) : (
-                links.map((link) => <LinkSection key={link.case_id} link={link} />)
+                <>
+                  <div className="open-case stack" ref={openRef}>
+                    {links.length > 1 && <CaseSwitch links={links} position={position} onOpen={openCase} />}
+                    <LinkSection key={openLink.case_id} link={openLink} />
+                  </div>
+                  {links.length > 1 && <CasesOfPerson links={links} openCaseId={openLink.case_id} onOpen={openCase} />}
+                </>
               )}
             </>
           )}

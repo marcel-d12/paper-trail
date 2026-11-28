@@ -20,7 +20,7 @@ import { personOfUser, resolveRef, type Citation } from "../lib/model";
 import { ledgerDetails } from "../lib/report";
 import { firstStep, isVisible } from "../lib/view";
 import type { Source } from "../types";
-import { NoCitation, PersonLink, Quote, RefChip, SourceCite, SourceList, StepLink } from "./bits";
+import { NoCitation, OriginalLink, PersonLink, Quote, RefChip, SourceCite, SourceList, StepLink } from "./bits";
 import { ExonerationResultLabel } from "./CaseFile";
 
 const ROLE_LABEL: Record<Citation["role"], string> = {
@@ -158,6 +158,7 @@ function SourceDetail({ source }: { source: Source }) {
           Copied from the source by code, not typed by a model. {whereToFind(source)} The run file carries the quote, not
           the document itself.
         </p>
+        <OriginalLink source={source} />
         {evidenceHere.map(
           (e) =>
             e && (

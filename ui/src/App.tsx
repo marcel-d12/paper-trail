@@ -74,6 +74,20 @@ function initialSelection(): { personId: string | null; caseId: string | null } 
   return { personId: query.get("person"), caseId: query.get("case") };
 }
 
+/** Keeps `?person=` and `?case=` in the address bar in step with the open case file, so that the link can be shared. */
+function writeSelection(personId: string | null, caseId: string | null): void {
+  try {
+    const url = new URL(window.location.href);
+    if (personId === null) url.searchParams.delete("person");
+    else url.searchParams.set("person", personId);
+    if (personId === null || caseId === null) url.searchParams.delete("case");
+    else url.searchParams.set("case", caseId);
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // The address bar is a convenience only.
+  }
+}
+
 function initialTab(): TabId {
   const hash = window.location.hash.replace(/^#/, "");
   return TABS.some((t) => t.id === hash) ? (hash as TabId) : "overview";
@@ -161,6 +175,7 @@ export function App({ initialRun }: { initialRun?: Run }) {
     if (!keepSelection) {
       setSelectedPersonId(null);
       setFocusCase(null);
+      writeSelection(null, null);
     }
     setPanel([]);
     setSession(loadSessionDecisions(next));
@@ -278,6 +293,7 @@ export function App({ initialRun }: { initialRun?: Run }) {
       openPerson: (personId: string, caseId?: string) => {
         setSelectedPersonId(personId);
         setFocusCase(caseId === undefined ? null : { caseId, nonce: Date.now() });
+        writeSelection(personId, caseId ?? null);
         goToTab("cases");
         if (caseId === undefined && typeof window.scrollTo === "function") {
           try {
@@ -458,7 +474,7 @@ export function App({ initialRun }: { initialRun?: Run }) {
 
           <ViewBoundary resetKey={`${fileName}:${run.dataset.generated_at}:${tab}:${view.state.step}`}>
             {tab === "overview" && <Overview />}
-            {tab === "cases" && <CaseFile focusCaseId={focusCase ? focusCase.caseId : null} key={focusCase?.nonce ?? "cases"} />}
+            {tab === "cases" && <CaseFile focus={focusCase} />}
             {tab === "next" && <NextRequests />}
             {tab === "ledger" && <RequestLedger />}
             {tab === "events" && <EventsView />}

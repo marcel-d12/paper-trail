@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { gainCheck } from "./lib/calc";
 import { checkRun } from "./lib/load";
@@ -19,6 +19,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const load = (name: string) => JSON.parse(readFileSync(resolve(here, "test/engine", name), "utf8")) as Run;
 const TABS = ["Overview", "Case files", "Next request", "Request ledger", "Event log", "Cleared and errors", "Report"];
 
+// Opening a case file writes `?person=` and `?case=` to the address bar: every test starts from a clean address.
+beforeEach(() => window.history.replaceState(null, "", "/"));
 afterEach(cleanup);
 
 describe.each(["engine-proven.json", "engine-half.json", "engine-named.json"])("exporter run %s", (name) => {

@@ -13,7 +13,8 @@ let errors: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   window.localStorage.clear();
-  window.history.replaceState(null, "", "#overview");
+  // Path and query too: opening a case file writes `?person=` and `?case=` to the address bar.
+  window.history.replaceState(null, "", "/#overview");
   errors = vi.spyOn(console, "error");
 });
 
@@ -28,6 +29,16 @@ function tab(name: string): HTMLElement {
 
 function slider(): HTMLInputElement {
   return screen.getByRole("slider", { name: "Replay step" }) as HTMLInputElement;
+}
+
+/** The disclosure that holds every signal and evidence item of the open case; it starts closed. */
+function record(): HTMLElement {
+  return screen.getByRole("button", { name: /Everything recorded for this case/ });
+}
+
+/** The cases rendered in full on the page: there must only ever be one. */
+function openCases(): string[] {
+  return [...document.querySelectorAll("section.card[id^='case-']")].map((section) => section.id);
 }
 
 function walkAllViews(run: Run) {
@@ -89,6 +100,13 @@ describe("App on the contract fixture", () => {
     expect(within(panel).getByText("11,900.00 EUR")).toBeTruthy();
     expect(within(panel).getByText("The sum of the cited lines equals the net amount.")).toBeTruthy();
 
+    // Everything recorded for the case sits behind a disclosure with its counts; it is opened on demand.
+    expect(record().textContent).toContain("1 signal, 1 evidence item");
+    expect(record().getAttribute("aria-expanded")).toBe("false");
+    expect(within(panel).queryByText("Evidence")).toBeNull();
+    fireEvent.click(record());
+    expect(record().getAttribute("aria-expanded")).toBe("true");
+
     // The evidence item cites its source; clicking opens the source panel with the verbatim quote.
     const cite = within(panel)
       .getAllByRole("button", { name: /DOC-TX-1001-1/ })
@@ -108,6 +126,7 @@ describe("App on the contract fixture", () => {
     fireEvent.change(screen.getByLabelText(/^Auditor/), { target: { value: "M. H." } });
     fireEvent.click(tab("Case files"));
     const panel = screen.getByRole("tabpanel");
+    fireEvent.click(record());
     // Pre-filled from the run file.
     expect(within(panel).getByText(/recorded in the run file/)).toBeTruthy();
 
@@ -125,6 +144,7 @@ describe("App on the contract fixture", () => {
     render(<App initialRun={loadFixture()} />);
     fireEvent.click(tab("Case files"));
     expect(screen.getByText("proof contested")).toBeTruthy();
+    fireEvent.click(record());
     fireEvent.click(screen.getByRole("button", { name: "Restore recorded decision" }));
     expect(screen.queryByText("proof contested")).toBeNull();
   });
@@ -184,12 +204,16 @@ describe("App on the edge run", () => {
     const cases = screen.getByRole("tabpanel");
     expect(within(cases).getByRole("heading", { name: "Example Person Alpha" })).toBeTruthy();
     expect(within(cases).getAllByText("Accused").length).toBeGreaterThan(0);
+    fireEvent.click(record());
     expect(within(cases).getAllByText("no citation in run file").length).toBeGreaterThan(0);
     expect(within(cases).getByText(/does not count for this person/)).toBeTruthy();
     // Optional proof steps: why the level is what it is, level by level.
     expect(within(cases).getAllByText("Reached because:").length).toBe(3);
     expect(within(cases).getByText(/The ledger line and the approval form agree\./)).toBeTruthy();
     fireEvent.click(within(cases).getByRole("button", { name: /Example Person Beta/ }));
+    // The remark belongs to this person's second case: it is shown once that case is the open one.
+    expect(screen.queryByText("Named only in a routine role (release of a credit note).")).toBeNull();
+    fireEvent.click(within(screen.getByRole("heading", { name: "All cases of this person (2)" }).closest("section")!).getByRole("button", { name: "C-1" }));
     expect(screen.getByText("Named only in a routine role (release of a credit note).")).toBeTruthy();
   });
 
@@ -221,6 +245,157 @@ describe("App on the edge run", () => {
     // Verbatim inside a code span whose fence is longer than the backticks in the quote.
     expect(md).toContain('Quote: `` <b>Approved</b> | by: U_ALPHA & "nobody" else `sic` ``');
     expect(md).toContain("Stamp illegible \\| see \\<scan\\> \\`p.2\\`");
+  });
+});
+
+describe("one open case per person", () => {
+  const persons = () => within(screen.getByRole("navigation", { name: "Persons" }));
+  const list = () => within(screen.getByRole("heading", { name: /^All cases of this person/ }).closest("section")!);
+
+  it("renders the strongest case in full and the person's other cases as a list", () => {
+    render(<App initialRun={loadEdgeRun()} />);
+    fireEvent.click(tab("Case files"));
+    // Example Person Alpha has two cases: the accused one is open, the other is a row of the list.
+    expect(openCases()).toEqual(["case-C-1"]);
+    expect(screen.getByRole("group", { name: "Which case of this person is open" }).textContent).toContain("Case 1 of 2 of this person");
+    expect(screen.getByRole("heading", { name: "All cases of this person (2)" })).toBeTruthy();
+    expect(list().getByRole("button", { name: "C-1" }).getAttribute("aria-current")).toBe("true");
+    expect(list().getByRole("button", { name: "C-5" }).getAttribute("aria-current")).toBeNull();
+    const row = list().getByRole("button", { name: "C-5" }).closest("tr")!;
+    expect(row.textContent).toContain("Candidate");
+    expect(row.textContent).toContain("13 %");
+    expect(row.textContent).toContain("1/4");
+    // The full record of the open case is not built until it is asked for.
+    expect(record().getAttribute("aria-expanded")).toBe("false");
+    expect(record().textContent).toContain("2 signals, 3 evidence items");
+    expect(document.querySelector("ol.chain")).toBeNull();
+    fireEvent.click(record());
+    expect(document.querySelectorAll("ol.chain > li").length).toBe(5);
+    fireEvent.click(record());
+    expect(document.querySelector("ol.chain")).toBeNull();
+  });
+
+  it("opens the case selected in the list and keeps the address bar in step", () => {
+    render(<App initialRun={loadEdgeRun()} />);
+    fireEvent.click(tab("Case files"));
+    fireEvent.click(list().getByRole("button", { name: "C-5" }));
+    expect(openCases()).toEqual(["case-C-5"]);
+    expect(new URLSearchParams(window.location.search).get("person")).toBe("P-ALPHA");
+    expect(new URLSearchParams(window.location.search).get("case")).toBe("C-5");
+    expect(window.location.hash).toBe("#cases");
+    expect(list().getByRole("button", { name: "C-5" }).getAttribute("aria-current")).toBe("true");
+    // The switch above the case walks through the list without scrolling to it.
+    expect((screen.getByRole("button", { name: /Next case/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /Previous case/ }));
+    expect(openCases()).toEqual(["case-C-1"]);
+    expect(new URLSearchParams(window.location.search).get("case")).toBe("C-1");
+    fireEvent.click(list().getByRole("button", { name: "C-5" }).closest("tr")!);
+    expect(openCases()).toEqual(["case-C-5"]);
+
+    // Another person: their strongest case, and no case in the address any more.
+    fireEvent.click(persons().getByRole("button", { name: /Example Person Beta/ }));
+    expect(openCases()).toEqual(["case-C-2"]);
+    expect(window.location.search).toBe("?person=P-BETA");
+    // A person with a single case has neither switch nor list.
+    fireEvent.click(persons().getByRole("button", { name: /Example Person Gamma/ }));
+    expect(openCases()).toEqual(["case-C-3"]);
+    expect(screen.queryByRole("group", { name: "Which case of this person is open" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^All cases of this person/ })).toBeNull();
+  });
+
+  it("opens the case named in the address, and falls back to the strongest where the replay has not reached it", () => {
+    window.history.replaceState(null, "", "/?person=P-ALPHA&case=C-5#cases");
+    const run = loadEdgeRun();
+    render(<App initialRun={run} />);
+    expect(openCases()).toEqual(["case-C-5"]);
+    expect(screen.getByRole("group", { name: "Which case of this person is open" }).textContent).toContain("Case 2 of 2");
+    // Every step of the replay shows at most one case in full, whatever the address asks for.
+    for (let step = run.events.length; step >= 0; step--) {
+      fireEvent.change(slider(), { target: { value: String(step) } });
+      expect(openCases().length).toBeLessThanOrEqual(1);
+      expect(screen.queryByText(/could not be rendered/)).toBeNull();
+    }
+    fireEvent.change(slider(), { target: { value: String(run.events.length) } });
+    expect(openCases()).toEqual(["case-C-5"]);
+  });
+
+  it("lists a person's many cases in portions and always keeps the open one in the list", () => {
+    const run = loadFixture();
+    const template = run.person_case_links.find((link) => link.person_id === "P-ALPHA")!;
+    for (let i = 0; i < 60; i++) {
+      const id = `C-X${String(i).padStart(2, "0")}`;
+      run.cases.push({ case_id: id, title: `Synthetic case ${i}`, kind: "control_breach", queue: "fraud_candidate", summary: "Synthetic.", amount: null, materiality_ratio: null, standard_refs: [] });
+      run.person_case_links.push({
+        ...template,
+        case_id: id,
+        suspicion: { prior_odds: 0.05, likelihood_ratios: [{ name: "synthetic_rule", ratio: 2, signal_id: null, evidence_id: null }], posterior_probability: 0.0909 },
+        proof_level: 0,
+        proof_evidence_ids: [],
+        status: "candidate",
+        auditor_decision: null,
+      });
+      const base = { ts: "2026-01-01T11:00:00+0100", person_id: "P-ALPHA", case_id: id, refs: [] as string[] };
+      run.events.push(
+        { ...base, seq: run.events.length, type: "signal_found", summary: "Synthetic signal.", data: {} },
+        { ...base, seq: run.events.length + 1, type: "probability_changed", summary: "Suspicion up.", data: { likelihood_ratio: "synthetic_rule", from: 0.0476, to: 0.0909 } },
+      );
+    }
+    window.history.replaceState(null, "", "/?person=P-ALPHA&case=C-X59#cases");
+    render(<App initialRun={run} />);
+    expect(screen.queryByText(/does not reproduce person_case_links/)).toBeNull();
+    expect(openCases()).toEqual(["case-C-X59"]);
+    expect(screen.getByRole("heading", { name: "All cases of this person (61)" })).toBeTruthy();
+    // 25 are listed, plus the open one although it is the last of the 61.
+    expect(list().getAllByRole("row").length).toBe(1 + 25 + 1);
+    expect(list().getByRole("button", { name: "C-X59" }).getAttribute("aria-current")).toBe("true");
+    expect(list().getByText(/25 of 61 cases are listed/)).toBeTruthy();
+    fireEvent.click(list().getByRole("button", { name: /Show 36 more/ }));
+    expect(list().getAllByRole("row").length).toBe(1 + 61);
+  });
+});
+
+describe("from a citation to the original", () => {
+  const LINK = /Open the original, passage marked/;
+
+  it("links every quoted source of the proof chain and the source panel to the cockpit's document view", () => {
+    window.history.replaceState(null, "", "/ui/#cases");
+    render(<App initialRun={loadEdgeRun()} />);
+    const panel = screen.getByRole("tabpanel");
+    const links = within(panel).getAllByRole("link", { name: LINK }) as HTMLAnchorElement[];
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) {
+      expect(link.getAttribute("href")).toMatch(/^\/source\?type=(requested_document|free_file|ledger)&id=[^&]+&unit=[^&]+&value=[^&]+&q=[^&]*&tx=[^&]*$/);
+      expect(link.target).toBe("_blank");
+      expect(link.rel).toBe("noopener");
+    }
+    // One link per quoted source of the proof chain: the link stands under its citation.
+    expect(panel.querySelectorAll(".proofchain .cite-with-original").length).toBe(links.length);
+    const first = panel.querySelector(".proofchain .cite-with-original")!;
+    const cite = first.querySelector("button.cite")!;
+    const source = loadEdgeRun().evidence.map((e) => e.source).find((s) => cite.textContent!.includes(s.id) && cite.textContent!.includes(s.quote))!;
+    const query = new URLSearchParams(first.querySelector("a")!.getAttribute("href")!.split("?")[1]);
+    expect(Object.fromEntries(query)).toEqual({
+      type: source.source_type,
+      id: source.id,
+      unit: source.locator.unit,
+      value: source.locator.value,
+      q: source.quote,
+      tx: source.transaction_id ?? "",
+    });
+    // The source panel carries the same link for the citation it shows.
+    fireEvent.click(cite);
+    const side = screen.getByRole("complementary", { name: "Source panel" });
+    expect((within(side).getByRole("link", { name: LINK }) as HTMLAnchorElement).getAttribute("href")).toBe(first.querySelector("a")!.getAttribute("href"));
+  });
+
+  it("offers no link where no server is behind the page", () => {
+    render(<App initialRun={loadEdgeRun()} />);
+    fireEvent.click(tab("Case files"));
+    const panel = screen.getByRole("tabpanel");
+    expect(within(panel).queryByRole("link", { name: LINK })).toBeNull();
+    expect(panel.querySelector(".cite-with-original")).toBeNull();
+    fireEvent.click(panel.querySelector(".proofchain button.cite")!);
+    expect(within(screen.getByRole("complementary", { name: "Source panel" })).queryByRole("link", { name: LINK })).toBeNull();
   });
 });
 
@@ -354,6 +529,7 @@ describe("exports", () => {
       render(<App initialRun={loadEdgeRun()} />);
       fireEvent.change(screen.getByLabelText(/^Auditor/), { target: { value: "M. H." } });
       fireEvent.click(tab("Case files"));
+      fireEvent.click(record());
       fireEvent.click(screen.getAllByRole("button", { name: /Accept evidence/ }).at(-1)!);
       fireEvent.click(tab("Report"));
       fireEvent.click(screen.getByRole("button", { name: "Report as HTML" }));

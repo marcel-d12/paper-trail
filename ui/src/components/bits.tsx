@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { useApp } from "../app-context";
 import { SOURCE_TYPE_LABEL, STATUS_HINT, STATUS_LABEL, fmtPct, label, proofLabel } from "../lib/format";
+import { ORIGINAL_LINK_TEXT, originalUrl } from "../lib/original";
 import { firstStep } from "../lib/view";
 import type { LinkStatus, Source } from "../types";
 
@@ -123,13 +124,33 @@ export function Quote({ text }: { text: string }) {
 }
 
 /**
- * One citation: source type, file or document ID, locator unit and value, verbatim quote.
- * Clicking opens the source panel.
+ * The way from a citation to the record itself: the cockpit's view of the source with the passage
+ * marked, in a new tab. Nothing is shown where no server is behind the page (the static preview).
  */
-export function SourceCite({ source }: { source: Source | null }) {
+export function OriginalLink({ source, compact = false }: { source: Source; compact?: boolean }) {
+  const url = originalUrl(source);
+  if (url === null) return null;
+  return (
+    <a
+      className={compact ? "original-link compact" : "original-link"}
+      href={url}
+      target="_blank"
+      rel="noopener"
+      onClick={(event) => event.stopPropagation()}
+    >
+      {ORIGINAL_LINK_TEXT} <span aria-hidden="true">↗</span>
+    </a>
+  );
+}
+
+/**
+ * One citation: source type, file or document ID, locator unit and value, verbatim quote.
+ * Clicking opens the source panel. With `original`, the link to the record itself stands under it.
+ */
+export function SourceCite({ source, original = false }: { source: Source | null; original?: boolean }) {
   const { openSource } = useApp();
   if (!source) return <NoCitation />;
-  return (
+  const cite = (
     <button
       type="button"
       className="cite"
@@ -153,15 +174,44 @@ export function SourceCite({ source }: { source: Source | null }) {
       <Quote text={source.quote} />
     </button>
   );
+  if (!original || originalUrl(source) === null) return cite;
+  return (
+    <div className="cite-with-original">
+      {cite}
+      <OriginalLink source={source} compact />
+    </div>
+  );
 }
 
-export function SourceList({ sources }: { sources: readonly Source[] }) {
+export function SourceList({ sources, original = false }: { sources: readonly Source[]; original?: boolean }) {
   if (sources.length === 0) return <NoCitation />;
   return (
     <div className="cites">
       {sources.map((source, i) => (
-        <SourceCite key={i} source={source} />
+        <SourceCite key={i} source={source} original={original} />
       ))}
+    </div>
+  );
+}
+
+/**
+ * A block that starts closed under its title. Its content is built only once it is opened, so a
+ * long list costs nothing until somebody asks for it.
+ */
+export function Disclosure({ title, children }: { title: ReactNode; children: () => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="disclosure">
+      <h4 className="sub-title">
+        <button type="button" className="disclosure-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span className="marker" aria-hidden="true">
+            {open ? "▾" : "▸"}
+          </span>
+          <span>{title}</span>
+          <span className="disclosure-hint">{open ? "hide" : "show"}</span>
+        </button>
+      </h4>
+      {open && <div className="disclosure-body">{children()}</div>}
     </div>
   );
 }
