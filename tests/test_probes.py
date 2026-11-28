@@ -182,3 +182,11 @@ def test_a_correct_answer_states_the_matching_entries(tmp_path, capsys):
     assert accuse.calibration(folder, drafts, question="alpha-claims", everything=False, send=True, client_factory=lambda d: client) == 0
     assert len(client.calls) == 1
     assert "CORRECT  2 of 3 cited entries" in capsys.readouterr().out
+
+
+def test_a_rejected_question_is_not_reported_as_a_verdict():
+    draft = {"calibration_id": "q", "name": "Example Person Alpha"}
+    line = accuse.verdict_line(draft, {"http_status": 422, "error_code": "DOCUMENTS_NOT_HELD"})
+    assert "REJECTED" in line and "no verdict" in line and "wrong" not in line
+    assert "wrong" in accuse.verdict_line(draft, {"http_status": 200, "correct": False})
+    assert "CORRECT  3 of 4" in accuse.verdict_line(draft, {"http_status": 200, "correct": True, "entries_matched": 3, "entries_cited": 4})

@@ -86,6 +86,9 @@ def make_client(dataset: str):
 def verdict_line(draft: dict, answer: dict) -> str:
     if answer.get("error"):
         return f"{draft['calibration_id']:28} {draft['name']:22} NOT SENT: {answer['error']}"
+    if answer.get("http_status", 200) != 200 or "correct" not in answer:   # rejected: no verdict, and it costs no try
+        detail = json.dumps({k: v for k, v in answer.items() if k != "http_status"}, ensure_ascii=False)[:240]
+        return f"{draft['calibration_id']:28} {draft['name']:22} REJECTED by the API (HTTP {answer.get('http_status')}), no verdict: {detail}"
     if answer.get("correct"):
         result = f"CORRECT  {answer.get('entries_matched')} of {answer.get('entries_cited')} cited entries are part of what this person did"
     else:
@@ -136,7 +139,7 @@ def calibration(dataset_dir: Path, drafts: list[dict], *, question: str | None, 
                          "transaction_ids": draft["transaction_ids"], "hypothesis": draft.get("situation"),
                          "control": bool(draft.get("control")), "answer": answer})
         verdicts_path.write_text(json.dumps(verdicts, indent=1, ensure_ascii=False), encoding="utf-8")
-    last = next((v["answer"] for v in reversed(verdicts) if not v["answer"].get("error")), {})
+    last = next((v["answer"] for v in reversed(verdicts) if "found" in v["answer"]), {})
     if last:
         print(f"\nPractice case now: {last.get('found')} of {last.get('culprits')} found, {last.get('wrong')} wrong accusation(s).")
     print(f"Answers kept in {verdicts_path} and in the request ledger.")
