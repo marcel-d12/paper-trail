@@ -1,0 +1,15 @@
+{
+ "dataset": "practice",
+ "note": "Fifth round of calibration questions for the practice API (28 Nov, night): the one actor around the resumed pay who was not asked yet. Built by engine.probes; sent by the watcher Marcel started; practice only.",
+ "probes": [
+  {
+   "id": "payroll-rehire-recorder",
+   "person_id": "p-00081",
+   "kind": "payroll_gap",
+   "hypothesis": "He is named on the rehire of an employee whose personnel file still carries the leave date and whose pay resumed after a break; the person who reset the payroll status and the employee himself were not held responsible",
+   "select": [{"rules": ["payroll_gap", "headcount_control_total", "pay_after_final_pay"], "subject": "employee 700018"}],
+   "if_correct": "the resumed pay is a scheme after all, and the person who recorded the rehire is responsible: the personnel file's HR actions decide a payroll case",
+   "if_wrong": "all three actors around the resumed pay are cleared: a recorded rehire with timesheets is the innocent version, and the headcount difference is the organisation record lagging behind"
+  }
+ ]
+}
