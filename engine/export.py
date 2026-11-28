@@ -111,7 +111,25 @@ def build_run(
         _, case_p = calculation(basis, {}, config, cleared=not open_sigs)
         drafts.append({"subject": subject, "signals": sigs, "open": open_sigs, "p": case_p,
                        "flagged": round(sum({s["entry_number"]: s["entry_amount"] for s in open_sigs}.values()), 2)})
-    open_drafts = sorted((d for d in drafts if d["open"]), key=lambda d: (-d["p"], -d["flagged"], d["subject"]))
+    # Damage weight (Marcel's decision): suspicion first, financial damage as a damped second factor.
+    # Only entries flagged by a cash-out or profit rule count as damage; a pure control breach has no measured loss.
+    dw = config.get("damage_weight", {})
+    exponent = float(dw.get("exponent", 0.0))
+    for d in drafts:
+        monetary = {s["entry_number"]: s["entry_amount"] for s in d["open"]
+                    if rules_meta.get(s["rule"], {}).get("kind") in ("cash_out", "profit_overstated")}
+        d["damage"] = round(sum(monetary.values()), 2)
+    damages = sorted(d["damage"] for d in drafts if d["open"] and d["damage"] > 0)
+    reference = damages[len(damages) // 2] if damages else 1.0
+
+    def damage_weight(damage: float) -> float:
+        if not exponent or damage <= 0:
+            return 1.0
+        return round(min(float(dw.get("max", 1e9)), max(float(dw.get("min", 0.0)), (damage / reference) ** exponent)), 4)
+
+    for d in drafts:
+        d["weight"] = damage_weight(d["damage"])
+    open_drafts = sorted((d for d in drafts if d["open"]), key=lambda d: (-d["p"] * d["weight"], -d["flagged"], d["subject"]))
     cleared_drafts = sorted((d for d in drafts if not d["open"]), key=lambda d: (-len(d["signals"]), d["subject"]))
     notes["cleared_cases_left_out"] = max(0, len(cleared_drafts) - limits["max_cleared_cases"])
     cleared_drafts = cleared_drafts[: limits["max_cleared_cases"]]
@@ -280,8 +298,9 @@ def build_run(
                     "transaction_id": s["entry_number"],
                     "reason": f"{case_id} {subject}: {s['detail']}"[:600],
                     "expected": rules_meta.get(s["rule"], {}).get("expect", "the documents behind this entry"),
-                    "expected_gain": gain, "cost": 1.0,
+                    "expected_gain": round(gain * draft["weight"], 4), "cost": 1.0,
                     "moves_person_ids": [l["person_id"] for l in open_links],
+                    "probability": gain, "flagged_amount": draft["damage"] or draft["flagged"], "damage_weight": draft["weight"],
                 })
                 break
 
@@ -432,4 +451,5 @@ if __name__ == "__main__":
           f"relations {len(run['relations'])}, events {len(run['events'])}, queue {len(run['next_requests'])}")
     print("notes:", json.dumps(notes, ensure_ascii=False)[:600])
     for i, r in enumerate(run["next_requests"][:12], start=1):
-        print(f"{i:>2}. {r['expected_gain']:.1%}  {r['transaction_id']}  {r['reason'][:150]}")
+        print(f"{i:>2}. priority {r['expected_gain']:.2f} = suspicion {r['probability']:.0%} x weight {r['damage_weight']:.2f}"
+              f"  {r['transaction_id']}  {r['reason'][:110]}")

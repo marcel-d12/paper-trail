@@ -40,5 +40,11 @@
   "export": {
     "max_signals_per_case": 25,
     "max_cleared_cases": 80
+  },
+  "damage_weight": {
+    "exponent": 0.25,
+    "min": 1.0,
+    "max": 3.0,
+    "note": "priority = probability x damage weight; damage weight = (damage / median damage of the open cases) ^ exponent, kept between min and max. Damage counts only entries flagged by a cash-out or profit rule (a pure control breach has no measured loss, weight 1). With min 1 a small amount never lowers the priority: fraud is material by nature. Preliminary."
   }
 }

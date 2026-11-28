@@ -97,7 +97,7 @@
   <section><h2><span class="n">2</span>Data collected</h2><div id="s2"></div></section>
   <section><h2><span class="n">3</span>Rules <small>free data only</small></h2><div id="s3" class="scroll"></div></section>
   <section><h2><span class="n">4</span>LLM pre-assessment</h2><div id="s4"></div></section>
-  <section class="wide"><h2><span class="n">5</span>Request queue <small>one entry per open case, ranked by probability; cost is one unit per entry</small></h2><div id="s5" class="scroll"></div></section>
+  <section class="wide"><h2><span class="n">5</span>Request queue <small>one entry per open case, ranked by priority = suspicion × damage weight; cost is one unit per entry</small></h2><div id="s5" class="scroll"></div></section>
   <section class="half"><h2><span class="n">6</span>Documents received and LLM assessment</h2><div id="s6" class="scroll"></div></section>
   <section class="half"><h2><span class="n">8</span>Metrics</h2><div id="s8"></div></section>
   <section class="wide"><h2><span class="n">7</span>Proof <small>two separate measures per person and case</small></h2><div id="s7" class="scroll"></div></section>
@@ -227,12 +227,21 @@ function render() {
     It returns text and verbatim quotes, never a number: the probabilities in the queue come from the open calculation only.</p>`;
 
   // 5 queue
-  const rows = ui.showAllQueue ? s.queue : s.queue.slice(0, 15);
-  $("s5").innerHTML = s.queue.length ? `<table><thead><tr><th>#</th><th>Probability</th><th>Entry</th><th>Case and reason</th><th>We expect to learn</th><th class="num">Cost</th><th>Auditor</th></tr></thead><tbody>
-    ${rows.map((q) => `<tr>
-      <td class="num">${q.rank}</td>
+  const sorters = {
+    priority: (a, b) => b.priority - a.priority,
+    probability: (a, b) => b.probability - a.probability || (b.flagged_amount || 0) - (a.flagged_amount || 0),
+    loss: (a, b) => b.probability * (b.flagged_amount || 0) - a.probability * (a.flagged_amount || 0),
+  };
+  const sorted = [...s.queue].sort(sorters[ui.queueSort || "priority"]);
+  const rows = ui.showAllQueue ? sorted : sorted.slice(0, 15);
+  const sortButton = (key, label) => `<button data-queuesort="${key}" ${(ui.queueSort || "priority") === key ? 'disabled' : ''}>${label}</button>`;
+  $("s5").innerHTML = s.queue.length ? `<div class="small muted" style="margin-bottom:6px">Sort by ${sortButton("priority", "priority")} ${sortButton("probability", "suspicion only")} ${sortButton("loss", "expected loss")}
+      &nbsp; priority = suspicion × (flagged amount ÷ median flagged amount)<sup>${esc(s.damage_exponent)}</sup>; expected loss = suspicion × flagged amount. Preliminary weights.</div>
+    <table><thead><tr><th>#</th><th>Suspicion</th><th>Entry</th><th>Case and reason</th><th>We expect to learn</th><th class="num">Cost</th><th>Auditor</th></tr></thead><tbody>
+    ${rows.map((q, i) => `<tr>
+      <td class="num">${i + 1}</td>
       <td><b>${pct(q.probability)}</b>${bar(q.probability, s.thresholds.accuse_min_probability)}${calc(q.calculation)}</td>
-      <td><code>${esc(q.transaction_id)}</code><div class="small muted">${esc(q.case_id || "")} · ${esc((q.kind || "").replace(/_/g, " "))}</div>${q.flagged_amount != null ? `<div class="small muted">flagged ${money(q.flagged_amount)}</div>` : ""}</td>
+      <td><code>${esc(q.transaction_id)}</code><div class="small muted">${esc(q.case_id || "")} · ${esc((q.kind || "").replace(/_/g, " "))}</div>${q.flagged_amount != null ? `<div class="small muted">flagged ${money(q.flagged_amount)}</div><div class="small muted">expected loss ${money(q.probability * q.flagged_amount)}</div>` : ""}<div class="small muted">priority ${Number(q.priority).toFixed(2)}${q.damage_weight != null ? ` (× ${Number(q.damage_weight).toFixed(2)})` : ""}</div></td>
       <td class="reason"><b>${esc(q.case_title)}</b><div class="small clip" title="${esc(q.reason)}">${esc(q.reason)}</div>
         ${q.on_the_lines.length ? `<div class="small muted">On the ledger lines, may only be doing their job: ${esc(q.on_the_lines.join(", "))}</div>` : ""}</td>
       <td class="small">${esc(q.expected)}</td>
@@ -296,6 +305,7 @@ document.addEventListener("click", (event) => {
   if (b.dataset.send) return void send(b.dataset.send);
   if (b.dataset.usage) return void readUsage();
   if (b.dataset.allqueue) { ui.showAllQueue = !ui.showAllQueue; return render(); }
+  if (b.dataset.queuesort) { ui.queueSort = b.dataset.queuesort; return render(); }
   if (b.dataset.allproof) { ui.showAllProof = !ui.showAllProof; return render(); }
 });
 document.addEventListener("input", (event) => { if (event.target.id === "pin") ui.pin = event.target.value; });

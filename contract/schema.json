@@ -1022,6 +1022,18 @@
           "items": {
             "type": "string"
           }
+        },
+        "probability": {
+          "type": "number",
+          "description": "Suspicion of the case this entry belongs to (highest open link)."
+        },
+        "flagged_amount": {
+          "type": "number",
+          "description": "Sum of the case's ledger entries flagged by a cash-out or profit rule, each counted once (all flagged entries if there are none)."
+        },
+        "damage_weight": {
+          "type": "number",
+          "description": "(damage / median damage of the open cases) ^ exponent, kept between a minimum and a maximum from the config; 1 for a pure control breach. expected_gain = probability x damage_weight."
         }
       },
       "required": [
@@ -1032,7 +1044,8 @@
         "cost",
         "moves_person_ids"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "description": "One proposed document request. expected_gain is the ranking score: probability times the damage weight."
     },
     "event": {
       "description": "Append-only engine log. Replay rule: a person-case link exists from the first event that names its person_id and case_id; it starts at prior_odds/(1+prior_odds), proof level 0, status candidate. probability_changed and proof_level_changed set the value to `to` (`from` must equal the value before). person_cleared and person_accused set the status. ready_to_accuse is derived: both thresholds met and neither cleared nor accused. Any other item is visible from the first event whose `refs` contain its ID.",

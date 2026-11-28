@@ -27,3 +27,6 @@ Rules the shape enforces:
 - v0 (Sat 28 Nov): first version, written before any real data was seen. Nothing in it is dataset-specific.
 - v0, Sat 28 Nov 12:30: `accusation_sent` / `accusation_answer` in the request ledger now use the API's own field
   names (`employee_id`, `transaction_ids`, `document_ids`, `reasoning`).
+- v0, Sat 28 Nov 14:50: `next_requests[]` gains three optional numbers, `probability`, `flagged_amount` and
+  `damage_weight`. `expected_gain` is now the ranking score `probability x damage_weight` (Marcel: weight the
+  queue by financial damage too). Files without the new fields stay valid.

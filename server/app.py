@@ -187,11 +187,12 @@ class Cockpit:
                     "rank": rank, "transaction_id": item["transaction_id"], "case_id": case_id,
                     "case_title": cases[case_id]["title"] if case_id in cases else "",
                     "kind": cases[case_id]["kind"] if case_id in cases else "",
-                    "probability": item["expected_gain"], "cost": item["cost"],
+                    "probability": item.get("probability", item["expected_gain"]), "cost": item["cost"],
+                    "priority": item["expected_gain"], "damage_weight": item.get("damage_weight"),
                     "reason": item["reason"], "expected": item["expected"],
                     "calculation": best["suspicion"] if best else None,
                     "on_the_lines": [persons[l["person_id"]]["name"] for l in open_links if l["person_id"] in persons],
-                    "flagged_amount": (cases[case_id]["amount"] or {}).get("net") if case_id in cases else None,
+                    "flagged_amount": item.get("flagged_amount", (cases[case_id]["amount"] or {}).get("net") if case_id in cases else None),
                     "already_sent": item["transaction_id"] in counted,
                 })
             for link in sorted(run["person_case_links"], key=lambda l: -l["suspicion"]["posterior_probability"]):
@@ -210,6 +211,7 @@ class Cockpit:
             "generated_at": run["dataset"]["generated_at"] if run else None,
             "preliminary": not self.config.get("calibrated", False), "config_note": self.config.get("_note", ""),
             "prior_odds": self.config["prior_odds"],
+            "damage_exponent": self.config.get("damage_weight", {}).get("exponent", 0),
             "switches": dict(self.switches),
             "interfaces": {
                 "cortea": {"on": self.switches["cortea"], "mode": self.mode,
