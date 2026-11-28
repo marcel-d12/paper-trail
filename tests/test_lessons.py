@@ -83,8 +83,16 @@ def test_the_three_marks_of_a_phantom_refute_it_but_only_for_whoever_a_document_
                                    "holder.csv": "Record,Bank details on file\nAccount,ACCT-000111222\nAccount holder,Example Person Two\n"})
     tie = next(f for f in foreign if f.code == "pay_account_held_by_other")
     assert tie.person_id == "U2" and tie.family == "identity" and "Example Person Two".lower() in tie.statement.lower()
+    # the name on the account alone is a tie without an act (a namesake is possible): undecided, level 2
     holder = proof.assess("U2", foreign, rules=["payroll_gap"], subject_user="U1", person_name="Example Person Two")
+    assert outcome(holder, "payroll_gap") == proof.UNDECIDED and holder["level"] == 2 and "a tie without an act" in holder["note"]
+    # the same holder also changed the employee's record: tie and act together refute
+    both = payroll_facts(extra={"payslip.csv": "Record,Payslip\nPerson ID,U1\nPaid to account,ACCT-000111222\n",
+                                "holder.csv": "Record,Bank details on file\nAccount,ACCT-000111222\nAccount holder,Example Person Two\n",
+                                "history.csv": REACTIVATED})
+    holder = proof.assess("U2", both, rules=["payroll_gap"], subject_user="U1", person_name="Example Person Two")
     assert outcome(holder, "payroll_gap") == proof.REFUTED and holder["level"] >= 3
+    assert proof.assess("U1", both, rules=["payroll_gap"], subject_user="U1")["level"] == 2      # the subject is never accused on this row
 
 
 # ---- 2. early payment and the contract terms -------------------------------------------------------------------------

@@ -9,7 +9,8 @@ per person, the family that learns from a clearing).
 from engine import proof
 from engine.documents import READ, SECOND_READ, UNVERIFIED, Document, Field, read_bytes
 from engine.export import build_run, merge_drafts, validate
-from engine.facts import Context, amount_of, answer_facts, classify_message, entry_pattern_from, labelled, period_bounds
+from engine.facts import (Context, amount_of, answer_facts, classify_message, entity_ties, entry_pattern_from, labelled,
+                          period_bounds)
 from tests.synthetic import DOC_CONFIG, signal, signals_doc
 from tests.test_documents import EMPTY_REGISTER, FILLED_REGISTER, REGISTRY, VOUCHER
 
@@ -1025,3 +1026,90 @@ def test_the_filer_of_a_bank_notice_is_linked_in_the_cases_of_both_suppliers_wit
     assert validate(run) == []
     assert [l["status"] for l in run["person_case_links"] if l["person_id"] == "U1"] == ["accused", "accused"]
     assert notes["accusation_drafts"] == [] and len(notes["accusations"]) == 2
+
+
+# ---- an employee record whose pay goes to an account held by somebody else: who made the record, and whose the holder is ----
+
+PAY_ENTRY = "TX-2026-0000301"
+FILE_ENTRY = "TX-2026-0000302"
+PAYSLIP = "Record,Payslip\nPerson ID,U1\nEmployee,Example Person One\nPaid to account,ACCT-000111222\n"
+PAY_HOLDER = "Record,Bank details on file\nAccount,ACCT-000111222\nAccount holder,{holder}\nHolder address,{address}\n"
+RECORD_HISTORY = ("Record,Change history about a ledger entry\n\nChanged at,Changed by,Record,Record type,Field,Old value,New value\n"
+                  "2025-05-07 17:07,{who},U1,people,{field},-,{new}\n")
+FILE_OF_TWO = """<html><body><h1>Personnel file</h1>
+<table class="kv"><tr><th>Person ID</th><td>U2</td></tr><tr><th>Home address</th><td>4 Quiet Road; Southville</td></tr>
+<tr><th>Payroll account</th><td>ACCT-000333444</td></tr></table>
+<h3>Emergency contacts and household</h3>
+<table><thead><tr><th>Contact</th><th>Relationship</th><th>Address</th></tr></thead>
+<tbody><tr><td>{contact}</td><td>partner</td><td>{address}</td></tr></tbody></table>
+</body></html>
+"""
+
+
+def ghost(holder="Outside Person", address="9 Far Street; Elsewhere", who="Example Person Two (U2)", field="record", new="created",
+          file_of_two=None):
+    """Facts of a payroll answer (payslip, bank's record of the account, change history), with the ties that the personnel
+    file of U2 in another answer adds, and the fact that this file is on hand."""
+    context = Context(people(), {}, entry_pattern_from(PAY_ENTRY))
+    pay = {"payslip.csv": PAYSLIP, "holder.csv": PAY_HOLDER.format(holder=holder, address=address),
+           "history.csv": RECORD_HISTORY.format(who=who, field=field, new=new)}
+    stored = [(PAY_ENTRY, [(f"d-pay-{i}", read_bytes(t.encode(), n)) for i, (n, t) in enumerate(pay.items(), start=1)])]
+    if file_of_two:
+        stored.append((FILE_ENTRY, [("d-file-1", read_bytes(file_of_two.encode(), "personnel.html"))]))
+    ties = entity_ties(stored, context)
+    facts = answer_facts(stored[0][1], PAY_ENTRY, context, extra=ties.get(PAY_ENTRY) or [])
+    if file_of_two:
+        facts += [f for f in answer_facts(stored[1][1], FILE_ENTRY, context) if f.code == "personnel_file_read"]
+    return facts
+
+
+def test_who_created_a_record_paid_to_another_holder_is_named_and_their_personnel_file_is_the_next_request():
+    facts = ghost()
+    created = one(facts, "employee_record_created_by")
+    assert created.person_id == "U2" and created.type == "register" and created.quote
+    foreign = one(facts, "pay_account_held_by_other")
+    assert "Outside Person" in foreign.statement and "not for the employee" in foreign.statement
+    assert foreign.support and foreign.support[0]["id"] == "d-pay-2" and foreign.support[0]["quote"]      # payslip and the bank's record
+    acted = one(facts, "acted_on_record_paid_to_another")
+    assert acted.person_id == "U2" and acted.document_id == "d-pay-3" and {s["id"] for s in acted.support} == {"d-pay-1", "d-pay-2"}
+    creator = proof.assess("U2", facts, rules=["pay_far_above_peers"], subject_user="U1", person_name="Example Person Two")
+    assert row(creator, "payroll_gap")["outcome"] == proof.UNDECIDED and creator["level"] == 2      # an act without a tie
+    assert creator["explanation"]["follow_up"] == "personnel_file" and "an act, not a benefit" in creator["note"]
+    subject = proof.assess("U1", facts, rules=["pay_far_above_peers"], subject_user="U1", person_name="Example Person One")
+    assert subject["level"] <= 2 and row(subject, "payroll_gap")["outcome"] == proof.UNDECIDED
+    # a bank or status change on such a record is the same kind of act; a record paid to the employee's own account is none
+    changed = ghost(field="payroll_bank_ref", new="ACCT-000111222")
+    assert one(changed, "acted_on_record_paid_to_another").detail["act"] == "payroll_record_changed"
+    own = ghost(holder="Example Person One")
+    assert "employee_record_created_by" in codes(own) and not {"acted_on_record_paid_to_another", "pay_account_held_by_other"} & codes(own)
+    assert proof.assess("U2", own, rules=["pay_far_above_peers"], subject_user="U1")["explanation"]["follow_up"] == "none"
+
+
+def test_the_personnel_file_without_a_tie_ends_the_follow_up():
+    facts = ghost(file_of_two=FILE_OF_TWO.format(contact="Somebody Else", address="1 Other Way; Otherton"))
+    creator = proof.assess("U2", facts, rules=["pay_far_above_peers"], subject_user="U1", person_name="Example Person Two")
+    assert row(creator, "payroll_gap")["outcome"] == proof.UNDECIDED and creator["level"] == 2
+    assert creator["explanation"]["follow_up"] == "none" and "shows no such tie" in creator["note"]
+
+
+def test_a_holder_in_the_household_of_whoever_created_the_record_refutes_at_level_four():
+    by_name = ghost(file_of_two=FILE_OF_TWO.format(contact="Outside Person", address="1 Other Way; Otherton"))
+    tie = one(by_name, "account_holder_is_household_member")
+    assert tie.person_id == "U2" and tie.family == "identity" and tie.support[0]["id"] == "d-file-1" and "partner" in tie.statement
+    by_address = ghost(holder="A Third Name", file_of_two=FILE_OF_TWO.format(contact="Outside Person", address="9 Far Street; Elsewhere"))
+    assert "counterparty_address_is_household_address" in codes(by_address, "U2")
+    for facts in (by_name, by_address):
+        creator = proof.assess("U2", facts, rules=["pay_far_above_peers"], subject_user="U1", person_name="Example Person Two")
+        assert row(creator, "payroll_gap")["outcome"] == proof.REFUTED and creator["level"] == 4
+        assert "created" in row(creator, "payroll_gap")["why"]
+        subject = proof.assess("U1", facts, rules=["pay_far_above_peers"], subject_user="U1", person_name="Example Person One")
+        assert subject["level"] <= 2                                         # the employee who is the subject is never accused
+
+
+def test_a_tie_without_an_act_and_an_act_without_a_tie_stay_at_level_two():
+    facts = ghost(who="Example Person Three (U3)", file_of_two=FILE_OF_TWO.format(contact="Outside Person", address="1 Other Way; Otherton"))
+    tied = proof.assess("U2", facts, rules=["pay_far_above_peers"], subject_user="U1", person_name="Example Person Two")
+    assert row(tied, "payroll_gap")["outcome"] == proof.UNDECIDED and tied["level"] == 2 and "a tie without an act" in tied["note"]
+    actor = proof.assess("U3", facts, rules=["pay_far_above_peers"], subject_user="U1", person_name="Example Person Three")
+    assert row(actor, "payroll_gap")["outcome"] == proof.UNDECIDED and actor["level"] == 2
+    assert actor["explanation"]["follow_up"] == "personnel_file"

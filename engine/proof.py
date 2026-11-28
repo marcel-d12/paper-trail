@@ -47,7 +47,9 @@ BREACH_CODES = {"approval_route_override", "prepared_and_approved_by_same_person
                 "approval_recorded_in_anothers_name", "payee_address_differs_from_registry",
                 # a bank notice filed by a named person switched a supplier's payments to an account the supplier does not hold
                 # (filing a notice is an act; the fact exists only together with the contradiction on the account)
-                "bank_notice_to_account_of_another"}
+                "bank_notice_to_account_of_another",
+                # whoever created or changed an employee's record whose pay goes to an account held by somebody else
+                "acted_on_record_paid_to_another"}
 RELEASE_CODES = {"billing_release_overridden", "release_hold_lifted"}
 SELF_APPROVAL_CODES = {"prepared_and_approved_by_same_person", "approval_recorded_by_preparer", "approval_set_by_preparer"}
 DECLARED, DECLARED_LATE = "interest_disclosed", "interest_disclosed_late"
@@ -57,7 +59,11 @@ RETURN_CODES = {"rehire_recorded", "unpaid_leave_recorded", "resignation_withdra
 PHANTOM_CODES = {"no_manager_recorded", "no_time_records", "no_time_record_for_pay_period", "pay_account_held_by_other",
                  "pay_account_shared_with_other_employee"}
 PRESENT_CODES = {"manager_recorded", "time_record_for_pay_period", "payment_to_employees_own_account"}
-PAYROLL_RULES = {"payroll_gap", "pay_after_final_pay", "headcount_control_total", "payroll_without_reporting_line"}
+PAYROLL_RULES = {"payroll_gap", "pay_after_final_pay", "headcount_control_total", "payroll_without_reporting_line",
+                 "pay_far_above_peers"}
+# what somebody did to an employee's record: created it, changed its bank details or its status
+RECORD_ACT_CODES = {"employee_record_created_by", "payroll_record_changed", "payroll_record_changed_after_leave",
+                    "acted_on_record_paid_to_another"}
 # "paid early" as an exception (rule 20) and "paid within days as a rule" (rules 25 and 26) ask the same question
 EARLY_PAYMENT_RULES = {"fast_payment", "supplier_paid_within_days", "new_supplier_paid_within_days"}
 # single odd amounts just under the threshold (rule 50) and the other near-threshold claims (rule 55) ask the same question
@@ -78,7 +84,8 @@ BREACH_SOURCE = {"duplicate_check_overridden": "the override records", "payee_ac
                  "own_order_accepted_without_stores_log": "the goods receipt and the stores log",
                  "billing_release_overridden": "the release records", "release_hold_lifted": "the release records",
                  "payee_address_differs_from_registry": "the payee record against the registry",
-                 "bank_notice_to_account_of_another": "the bank notice and the holder of the new account"}
+                 "bank_notice_to_account_of_another": "the bank notice and the holder of the new account",
+                 "acted_on_record_paid_to_another": "the change history and the holder of the pay account"}
 LEVEL_NAMES = ["anomaly only", "control breach documented", "a document names the person",
                "innocent explanation refuted", "two independent sources agree"]
 
@@ -235,13 +242,19 @@ EXPLANATIONS: list[dict[str, str]] = [
      "refuted": "no row yet: no answered case shows what the documents of a wrongful one look like",
      "undecided": "always, until a case of this kind has been answered: no test is invented for it",
      "follow_up": "none"},
-    {"key": "payroll_gap", "situation": "pay starts again after a break, continues after a final pay, or exceeds the stated headcount",
-     "innocent": "the employee came back: a rehire, an unpaid leave or a withdrawn resignation is recorded",
+    {"key": "payroll_gap", "situation": "pay starts again after a break, continues after a final pay, exceeds the stated headcount "
+                                         "or lies far above the pay of peers",
+     "innocent": "the employee is real and is paid themselves: the pay account is their own; after a break a rehire, an unpaid "
+                 "leave or a withdrawn resignation is recorded",
      "holds": "the personnel file records the rehire, the leave or the withdrawal, and none of the three marks of a phantom is documented",
-     "refuted": "one of the organisers' marks of a phantom is documented (no manager, no time records for the pay period, a pay "
-                "account held by or shared with somebody else), or a leave date precedes the pay with no rehire on file; and a "
-                "document shows whose account is paid (a tie). Having changed the payroll record is an act and does not suffice",
-     "undecided": "the personnel file does not decide it, or it shows a mark of a phantom but not who receives the pay",
+     "refuted": "the pay goes to an account that is not the employee's (the bank's record names another holder, or the account "
+                "is another employee's own), that holder is tied by name or address to a person or to that person's household "
+                "(their personnel file), AND that same person acted on the employee's record (created it, changed its bank "
+                "details or its status): that person. The bank's record and that person's personnel file are two independent "
+                "documents. Or a leave date precedes the pay with no rehire on file, with the same tie and act. The employee "
+                "who is the subject is never accused on this row; a manager named on the file is a role",
+     "undecided": "a mark of a phantom without both halves: a tie without an act, or an act without a tie (then the personnel "
+                  "file of whoever created or changed the record is the next request, once); or the personnel file does not decide it",
      "follow_up": "none"},
 ]
 for _row in EXPLANATIONS:
@@ -664,10 +677,32 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         back = with_code(RETURN_CODES)
         phantom = with_code(PHANTOM_CODES)
         after = with_code({"paid_after_leave_date"})
+        # The pay goes to an account that is not the employee's: the bank's record names another holder, or the account
+        # is this (other) person's own according to their personnel file.
+        foreign = with_code({"pay_account_held_by_other"})
+        elsewhere = foreign or with_code({"counterparty_account_is_employee_account"}, identity)
+        on_record = with_code(RECORD_ACT_CODES, mine)        # this person created or changed the employee's record
+        acted = said(on_record, 1) if on_record else f"{who} acts on the documents of this entry"
+        file_read = with_code({"personnel_file_read"}, mine)
         if phantom:
-            marks = "; ".join(dict.fromkeys(_get(f, "statement") for f in phantom[:3]))
-            if identity:
-                decide("payroll_gap", REFUTED, marks, phantom, "the personnel records")
+            marks = "; ".join(dict.fromkeys(_get(f, "statement") for f in (foreign[:1] + [f for f in phantom if f not in foreign])[:3]))
+            if elsewhere and identity and (acts or on_record):
+                # the conjunction: the money goes to this person's side, and this person made or changed the record
+                decide("payroll_gap", REFUTED, f"{marks} {said(identity, 1)} And {acted}".rstrip("."),
+                       elsewhere[:1] + identity[:2] + on_record[:1] + [f for f in phantom if f not in elsewhere][:2],
+                       "the record of the pay account", sources={f"the personnel file of {who}": file_read})
+            elif identity:
+                decide("payroll_gap", UNDECIDED, marks + (
+                    f" A document ties the pay account to {who}, but {who} appears on no document of the entry and on no change "
+                    "to the record: a tie without an act." if elsewhere else
+                    f" A document ties the employee's payee record to {who}, but the pay account is the employee's own as far as "
+                    "the documents say: sharing an address is not receiving the pay."), identity[:1] + phantom[:2])
+            elif foreign and on_record:
+                decide("payroll_gap", UNDECIDED, f"{marks} {acted} That is an act, not a benefit: no document ties the holder of "
+                       f"the account to {who}" + ("; the personnel file of " + who + " is on file and shows no such tie."
+                                                 if file_read else "; the personnel file of " + who + " (home address, household) "
+                                                 "would decide it."), foreign[:1] + on_record[:1], blocks=True,
+                       follow_up="none" if file_read else "personnel_file")
             else:
                 decide("payroll_gap", UNDECIDED, marks + " No document shows who receives the pay"
                        + (f"; that {who} changed the payroll record is an act, not a benefit." if my_breaches else "."))
@@ -677,8 +712,13 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
                             "payment_to_employees_own_account": "the pay goes to the employee's own account"}[code(f)] for f in present})
             decide("payroll_gap", HOLDS, _get(back[0], "statement") + (f" None of the marks of a phantom is documented: {', '.join(seen)}."
                                                                       if seen else ""), back + present[:4], "the personnel file")
+        elif after and identity and (acts or on_record):
+            decide("payroll_gap", REFUTED, "a leave date precedes the pay and no rehire is recorded; a document ties the paid "
+                   f"account to {who}, and {acted}", after + identity[:1] + on_record[:1], "the personnel file")
         elif after and identity:
-            decide("payroll_gap", REFUTED, "a leave date precedes the pay and no rehire is recorded", after, "the personnel file")
+            decide("payroll_gap", UNDECIDED, "a leave date precedes the pay and no rehire is recorded, and a document ties the paid "
+                   f"account to {who}, but {who} appears on no document of the entry and on no change to the record: a tie "
+                   "without an act", after + identity[:1])
         else:
             decide("payroll_gap", UNDECIDED, "a leave date precedes the pay and no rehire is recorded, but no document shows who "
                    "caused it" if after else EXPLANATION_BY_KEY["payroll_gap"]["undecided"])

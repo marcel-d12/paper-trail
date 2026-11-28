@@ -37,6 +37,7 @@ EARLY_TOLERANCE_DAYS = 7   # paid up to a week before the due date is ordinary: 
 SHORT_TERMS_DAYS = 10      # terms this short make "paid within days" the contract, when the dates themselves are not on file
 
 COUNTERPARTY_KEYS = ("supplier", "vendor", "payee", "beneficiary name", "entity", "counterparty", "customer")
+HOLDER_NAME_KEYS = ("account holder", "holder", "payee name as keyed", "payee name", "beneficiary name", "beneficiary")
 NAME_ON_ACCOUNT_KEYS = ("payee name as keyed", "payee name", "account holder", "holder", "beneficiary name", "beneficiary",
                         "counterparty", "payee", "name", "supplier")
 DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%d.%m.%Y", "%d %b %Y", "%d %B %Y", "%B %d, %Y", "%b %d, %Y")
@@ -620,7 +621,14 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                     f"{title}: {who.value} set '{what.value}' to '{new.value}'"
                     f"{' on ' + cells['record'].value if 'record' in cells else ''}.", CONTROL, user, changed_at=changed_at,
                     record=cells["record"].value if "record" in cells else None)
-            elif any(w in record_type for w in ("payroll", "employee", "personnel", "hr", "people", "staff")) and any(
+            elif (any(w in record_type for w in PEOPLE_RECORD_WORDS) and norm_text(what.value) in CREATED_FIELDS
+                  and norm_text(new.value).startswith("creat")):
+                # who created an employee's record: an act in the role of whoever keeps the staff data, and no more
+                record = cells["record"].value if "record" in cells else None
+                add("register", "employee_record_created_by", new,
+                    f"{title}: {who.value} created the {record_type} record{' ' + record if record else ''}.", REGISTER, user,
+                    changed_at=changed_at, record=record)
+            elif any(w in record_type for w in PEOPLE_RECORD_WORDS) and any(
                     w in what.value.lower() for w in ("status", "bank", "account", "leave", "active")):
                 add("control", "payroll_record_changed", new,
                     f"{title}: {who.value} set '{what.value}' to '{new.value}' on a {record_type} record.", CONTROL, user,
@@ -808,6 +816,14 @@ def answer_facts(documents: Iterable[tuple[str, Document]], transaction_id: str,
     facts.extend(bank_notice_checks(documents, facts, transaction_id, ctx))
     facts.extend(unconfirmed_facts(everything, transaction_id, ctx))
     return facts
+
+
+def holder_of_account(documents: list[tuple[str, Document]], account: str) -> tuple[str, Document, Field] | None:
+    """The bank's own record of exactly this account: (document ID, document, its 'Account holder' field), or None."""
+    return next(((document_id, document, held) for document_id, document in documents if document.status == READ
+                 for own in [document.get("account")] if own is not None and own.value.strip() == account.strip()
+                 for held in [document.get("account holder") or document.get("holder")] if held is not None
+                 and not _is_none(held.value)), None)
 
 
 def account_names(documents: list[tuple[str, Document]]) -> dict[str, set[str]]:
@@ -1014,14 +1030,37 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
             if others:
                 holder = next((u for u in (ctx.by_name.get(n.title()) for n in others) if u), None)
                 holder = holder or next((u for u, row in ctx.staff.items() if norm_text(row.get("name")) in others), None)
+                # the bank's own record of exactly this account says who holds it: the second document of this fact
+                record = holder_of_account(documents, f.value)
+                held_by = record[2].value if record and norm_text(record[2].value) != own else None
                 fact = Fact(type="link" if holder else "control", code="pay_account_held_by_other", label=f.key, value=f.value,
                             statement=f"{document.title or document.filename}: the pay of {ctx.name_of(subject_user)} goes to account {f.value}, "
-                                      f"which the documents key under the name '{others[0]}'.",
+                                      + (f"which {record[1].title or record[1].filename} holds for '{held_by}', not for the employee."
+                                         if held_by else f"which the documents key under the name '{others[0]}'."),
                             family=IDENTITY if holder else PERSONNEL, person_id=holder, person_name=ctx.name_of(holder),
                             document_id=next(i for i, d in documents if d is document), filename=document.filename,
                             document_title=document.title or document.filename, transaction_id=transaction_id,
-                            detail={"account": f.value, "names_on_account": sorted(names)}, **_source(f))
+                            detail={"account": f.value, "names_on_account": sorted(names), "holder": held_by,
+                                    "employee": subject_user}, **_source(f))
+                if held_by:
+                    fact.support = [_cited(transaction_id, record[0], record[1], record[2],
+                                           f"{record[1].title or record[1].filename}: the holder of account {f.value} is '{held_by}'.")]
                 out.append(fact)
+                # Who created that record, or changed its bank details or status, did something on a record whose pay goes
+                # to somebody else. That alone is an act; their personnel file (home address, household) says whether the
+                # holder belongs to them. Stated only for this conjunction, never for a change to a record by itself.
+                for change in [c for c in facts if c.code in RECORD_ACT_CODES and c.person_id and c.person_id != subject_user]:
+                    about = ctx.person((change.detail or {}).get("record"))
+                    if about not in (None, subject_user):
+                        continue                              # the change is on another person's record
+                    acted = Fact(**{**change.as_dict(), "type": "control", "code": "acted_on_record_paid_to_another", "family": CONTROL,
+                                    "statement": f"{change.statement.rstrip('.')}; the pay of {ctx.name_of(subject_user)} goes to account "
+                                                 f"{f.value}, held by '{held_by or others[0]}', not by the employee.",
+                                    "detail": {**(change.detail or {}), "account": f.value, "holder": held_by or others[0],
+                                               "employee": subject_user, "act": change.code}})
+                    acted.support = list(fact.support or []) + [_cited(transaction_id, fact.document_id, document, f,
+                                                                       f"{fact.document_title}: the pay goes to account {f.value}.")]
+                    out.append(acted)
                 break
 
     # ---- the free register of disclosed interests
@@ -1695,6 +1734,9 @@ def agreement_check(documents: list[tuple[str, Document]], facts: list[Fact], tr
                   f"documents behind the entry is that agreement ({titles}).", CONTROL, None, documents=len(documents))]
 
 
+PEOPLE_RECORD_WORDS = ("payroll", "employee", "personnel", "hr", "people", "staff")
+CREATED_FIELDS = ("record", "employee record", "personnel record", "employee", "person")
+RECORD_ACT_CODES = ("employee_record_created_by", "payroll_record_changed")
 PERSONNEL_TITLE_WORDS = ("personnel", "employee file", "staff file", "hr file", "employee record")
 
 
@@ -1775,6 +1817,11 @@ def counterparty_details(documents: list[tuple[str, Document]], ctx: Context) ->
                 note("account", f)
             elif f.kind == "cell" and key == "name" and any(w in section for w in OWNER_TABLE_WORDS):
                 note("owner_name", f, role=f.section)
+            elif f.kind == "pair" and key in HOLDER_NAME_KEYS and len(norm_text(f.value)) > 4:
+                named = PERSON_VALUE.match(f.value)      # the name an account is held or keyed under, against household members
+                out.append({"kind": "holder_name", "value": norm_text(named.group("name") if named else f.value), "raw": f.value,
+                            "label": f.key, "document_id": document_id, "document": document,
+                            "title": document.title or document.filename, "names": own_names, "field": f})
     return out
 
 
@@ -1798,7 +1845,7 @@ def entity_ties(stored: list[tuple[str, list[tuple[str, Document]]]], ctx: Conte
     seen: set[tuple] = set()
     for tid, documents in stored:
         for detail in counterparty_details(documents, ctx):
-            group = {"address": "address", "account": "account", "owner_name": "name"}[detail["kind"]]
+            group = {"address": "address", "account": "account", "owner_name": "name", "holder_name": "name"}[detail["kind"]]
             for mine in by_value.get((group, detail["value"]), []):
                 user = mine["user"]
                 if norm_text(ctx.name_of(user)) in detail["names"]:
@@ -1808,7 +1855,11 @@ def entity_ties(stored: list[tuple[str, list[tuple[str, Document]]]], ctx: Conte
                     continue
                 seen.add(key)
                 who = ctx.name_of(user)
-                if mine["kind"] == "household_name":
+                if mine["kind"] == "household_name" and detail["kind"] == "holder_name":
+                    code = "account_holder_is_household_member"
+                    told = (f"{detail['title']} names {detail['raw']} under '{detail['label']}'; the personnel file of {who} "
+                            f"lists {mine['raw']} as {mine.get('relation') or 'a household member'}.")
+                elif mine["kind"] == "household_name":
                     code = "counterparty_owner_is_household_member"
                     told = (f"{detail['title']} names {detail['raw']} under '{detail.get('role') or detail['label']}'; the personnel file of {who} "
                             f"lists {mine['raw']} as {mine.get('relation') or 'a household member'}.")

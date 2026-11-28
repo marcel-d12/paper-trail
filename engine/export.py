@@ -57,7 +57,9 @@ def ratio_name(rule: str) -> str:
 # name a 'process', so such a case holds only the answers to its own flagged entries.
 SUBJECTS_A_MEMO_NAMES = ("supplier", "payee", "customer", "employee", "site")
 # Facts that name the person whose personnel file could show a tie to the counterparty of the case.
-TIE_SEEKING_CODES = {"payee_account_entered_by", "own_order_accepted_without_stores_log", "approval_recorded_in_anothers_name"}
+TIE_SEEKING_CODES = {"payee_account_entered_by", "own_order_accepted_without_stores_log", "approval_recorded_in_anothers_name",
+                     # who created or changed an employee's record whose pay goes to an account held by somebody else
+                     "acted_on_record_paid_to_another"}
 
 
 def names_subject(subject: str, text: str) -> bool:
