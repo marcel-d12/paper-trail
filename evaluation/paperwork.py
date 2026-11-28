@@ -229,7 +229,7 @@ def delivery_note(w: World, s) -> str:
         *D.h1("Delivery note", f"No. {s.dn} · Shipped on {long_date(s.shipped_on)}"),
         *D.kv([("Invoice", str(s.inv)), ("Customer", s.customer.name), ("Ship to", f"{s.customer.address}; {s.customer.city}"),
                ("Shipped from", w.company["sites"][2][1]), ("Picked by", s.picked_by.tag()), ("Carrier", s.carrier)]),
-        *D.table(["Item", "Description", "Quantity"], [(item, text, qty) for item, text, qty, _, _ in s.lines]),
+        *D.table(["Item", "Description", "Quantity"], [(item, text, qty) for item, text, qty, _, _ in s.lines if item != "FRT"]),
     ])
 
 
@@ -279,7 +279,8 @@ def return_note(w: World, n) -> str:
         *D.kv([("Customer", n.sale.customer.name), ("Original invoice", str(n.sale.inv)),
                ("Original delivery note", str(n.sale.dn)), ("Received by", n.received_by.tag()),
                ("Condition", n.condition), ("Returned to stock at", w.company["sites"][2][1])]),
-        *D.table(["Item", "Description", "Quantity"], [(item, text, qty) for item, text, qty, _, _ in n.sale.lines]),
+        *D.table(["Item", "Description", "Quantity"],
+                 [(item, text, qty) for item, text, qty, _, _ in n.sale.lines if item != "FRT"]),
     ])
 
 

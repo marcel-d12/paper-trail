@@ -124,7 +124,7 @@ def lose_ordinary_paperwork(w: World, protected: set[int]) -> None:
     for entry in w.entries:
         for doc in entry.docs:
             uses[doc.key] += 1
-    candidates = [e for e in w.entries if e.docs and id(e) not in protected]
+    candidates = [e for e in w.entries if len(e.docs) > 1 and id(e) not in protected]
     for entry in rng.sample(candidates, max(8, len(candidates) // 90)):
         own = [d for d in entry.docs if uses[d.key] == 1 and d.readable and d.ext != "pdf"]
         if own:
