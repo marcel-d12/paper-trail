@@ -1302,6 +1302,9 @@ def test_a_net_pay_above_the_agreed_amount_or_none_to_compare_leaves_the_case_op
         result = proof.assess(user, over, rules=["pay_after_final_pay"], subject_user="U1")
         assert row(result, "payroll_gap")["outcome"] == proof.UNDECIDED and "exceeds" in row(result, "payroll_gap")["why"]
         assert result["level"] == 2 and result["explanation"]["outcome"] == proof.UNDECIDED
+    # the same contradiction is told where a mark of a phantom stands as well (the account is another employee's)
+    both = proof.assess("U2", leaver(net="10,000.00", holder="Example Person Three"), rules=["pay_after_final_pay"], subject_user="U1")
+    assert row(both, "payroll_gap")["outcome"] == proof.UNDECIDED and "exceeds the 9,915.37 agreed" in row(both, "payroll_gap")["why"]
     no_net = leaver(net=None)
     assert not {"net_pay_within_agreed_payment", "net_pay_exceeds_agreed_payment"} & codes(no_net)
     open_ = proof.assess("U1", no_net, rules=["pay_after_final_pay"], subject_user="U1")
@@ -1456,3 +1459,50 @@ def test_an_order_line_priced_away_from_the_item_master_is_told_with_both_quotes
     assert load_item_master(records) is None
     assert "order_price_differs_from_standard" not in codes(facts_of({"po.html": PRICED_ORDER.format(first="192.40")}))
 
+
+
+def test_facts_the_practice_case_never_showed_pass_through_the_exporter_and_the_contract(tmp_path):
+    """A net pay above the agreed amount, no hours after leaving and an order price away from the item master occur in
+    no practice answer: the run file must still be valid when they do, and the free file must arrive as a source."""
+    records = tmp_path / "records"
+    (records / "item_master").mkdir(parents=True)
+    (records / "item_master" / "list.csv").write_text(ITEM_MASTER, encoding="utf-8")
+    master = load_item_master(records)
+    pay, order = "TX-2026-0000001", "TX-2026-0000002"
+
+    def stored(tid, texts, entries, memo, source):
+        documents = [(f"d-{tid}-{i}", read_bytes(text.encode(), name)) for i, (name, text) in enumerate(texts.items(), start=1)]
+        facts = answer_facts(documents, tid, Context(people(), entries, entry_pattern_from(tid), None, master))
+        return {"transaction_id": tid, "status": "ready", "unavailable": [],
+                "entry": {"memo": memo, "document_number": "", "source": source, "posting_date": "01/25/2026"},
+                "documents": [{"document_id": i, "filename": d.filename, "content_type": d.content_type, "read_status": d.status,
+                               "title": d.title, "fields": len(d.fields)} for i, d in documents],
+                "facts": [f.as_dict() for f in facts]}
+
+    payroll = stored(pay, {
+        "payslip-1.html": LEAVER_PAYSLIP.format(net=NET_PAY.format(amount="10,000.00")).replace("2026-01</td>", "2026-02</td>"),
+        "personnel_file-1.csv": LEAVER_FILE.format(actions=SEVERANCE[0]),
+        "entry_change_history-1.csv": LEAVER_HISTORY.format(actions=SEVERANCE[1]),
+        "timesheet-1.csv": "Record,Timesheet and attendance summary\nPerson ID,U1\n\nPeriod,Regular hours,Overtime hours\n2025-12,160,0\n",
+        "account_holder-1.csv": f"Record,Bank details on file\nAccount,ACCT-000111222\nAccount holder,Example Person One\nHolder address,{SHARED}\n",
+        "payee_setup-1.csv": f"Record,Payee setup record\nAccount,ACCT-000111222\nPayee name as keyed,Example Person One\n"},
+        LEAVER_ENTRIES, "Payroll 2026-02 employee 1001 severance", "Payroll")
+    ordered = stored(order, {"purchase_order-1.html": PRICED_ORDER.format(first="192.40")}, {}, "Vendor Nine inv 1", "Accounts Payable")
+    carried = {f["code"] for a in (payroll, ordered) for f in a["facts"]}
+    assert {"net_pay_exceeds_agreed_payment", "no_time_record_after_leaving", "order_price_differs_from_standard"} <= carried
+
+    doc = signals_doc()
+    doc["signals"] = [{**signal("53_pay_after_final_pay", pay, "U2", "employee 1001", amount=10000.0, line=2), "subject_type": "employee"},
+                      signal("25_supplier_paid_within_days", order, "U4", "Vendor Nine", amount=500.0, line=3)]
+    ledger = [{"ts": "t", "case": "t", "event": "sent", "transaction_id": t, "reason": "r", "expected": None} for t in (pay, order)]
+    config = {**CONFIG, "likelihood_ratios": {**CONFIG["likelihood_ratios"], "53_pay_after_final_pay": 2}}
+    run, notes = build_run(dataset="t", signals_doc=doc, config=config, staff=people(), relations=[], request_ledger=ledger,
+                           currency="EUR", generated_at="2026-01-01T10:00:00+0100", synthetic=True, answers=[payroll, ordered])
+    assert validate(run) == []
+    told = " | ".join(e["statement"] for e in run["evidence"])
+    assert "exceeds the 9,915.37 agreed" in told and "none are expected" in told and "+10.0 percent" in told
+    from_master = [e for e in run["evidence"] if e["source"]["id"] == "item_master/list.csv"]
+    assert from_master and from_master[0]["source"]["quote"] == "P-01,Housing,each,174.91,SITE-1"
+    assert from_master[0]["source"]["source_type"] == "free_file" and from_master[0]["source"]["locator"]["value"] == "5"
+    # none of the three accuses or clears anybody
+    assert notes["accusation_drafts"] == [] and all(l["proof_level"] <= 2 and l["status"] == "candidate" for l in run["person_case_links"])

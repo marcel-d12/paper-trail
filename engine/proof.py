@@ -704,7 +704,8 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         own_account = [f for f in with_code(OWN_ACCOUNT_CODES) if subject_user is None or _get(f, "person_id") == subject_user]
         household = with_code({"account_holder_lives_with_employee"})
         aside = ((" " + _get(household[0], "statement")) if household else "") + (
-            (" The payment itself is agreed: " + _get((within or agreed)[0], "statement")) if agreed and not too_much else "")
+            (" The payment itself is agreed: " + _get((within or agreed)[0], "statement")) if agreed and not too_much else "") + (
+            (" " + _get(too_much[0], "statement")) if too_much else "")
         if agreed and within and own_account and not too_much and not phantom:
             decide("payroll_gap", HOLDS, f"{_get(agreed[0], 'statement')} {_get(within[0], 'statement')} The pay account is the "
                    f"employee's own: {_get(own_account[0], 'statement')}", agreed[:1] + within[:1] + own_account[:1] + after[:1],
