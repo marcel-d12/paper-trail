@@ -186,11 +186,15 @@ def show(request: dict) -> str:
     return json.dumps(plain(request), ensure_ascii=False, indent=2)
 
 
-def cli_parser(description: str) -> argparse.ArgumentParser:
-    """Every partner CLI is a dry run unless Marcel's flag is given."""
-    parser = argparse.ArgumentParser(description=description)
-    mode = parser.add_mutually_exclusive_group()
+def mode_flags() -> argparse.ArgumentParser:
+    """The two modes every partner CLI has: a dry run unless Marcel's flag is given."""
+    flags = argparse.ArgumentParser(add_help=False)
+    mode = flags.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="print what would be sent and send nothing (the default)")
     mode.add_argument("--approved-by-marcel", action="store_true",
                       help="really send. Only Marcel passes this, after he has seen the dry run.")
-    return parser
+    return flags
+
+
+def cli_parser(description: str) -> argparse.ArgumentParser:
+    return argparse.ArgumentParser(description=description, parents=[mode_flags()])
