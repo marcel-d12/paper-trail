@@ -120,7 +120,7 @@ DEFENDER_PROMPT = """You are the defender in an audit investigation. An auditor 
 
 Then name the one document that would refute your explanation if it exists (for example the signed delegation for the posting date, the goods receipt, or the bank's confirmation of the account holder).
 
-Refer to a fact only by its ID in square brackets, for example [F2]. Do not write any figure: no amounts, dates, counts, percentages or probabilities. Cite the fact ID instead.
+Refer to a fact only by its ID in square brackets, exactly as the ID is given below. Do not write any figure: no amounts, dates, counts, percentages or probabilities. Cite the fact ID instead.
 
 Return JSON only: {"explanation": "...", "fact_ids": ["..."], "refuting_document": "..."}. fact_ids lists the facts your explanation relies on."""
 
@@ -289,7 +289,7 @@ def amounts_of(value: str) -> list[Decimal]:
     """
     text = _CURRENCY.sub("", value).strip().strip("()").strip()
     text = re.sub(r"[.,]-+$", "", text).strip("+-").strip()             # "1.000,-", "-12,50" and "12,50-"
-    token = re.sub(r"['’]|(?<=\d) (?=\d{3}(?!\d))", "", text)        # 12'345.60 and 12 345,60
+    token = re.sub(r"['\N{RIGHT SINGLE QUOTATION MARK}]|(?<=\d) (?=\d{3}(?!\d))", "", text)   # 12'345.60 and 12 345,60
     if not re.fullmatch(r"[0-9]+(?:[.,][0-9]+)*", token) or re.match(r"0[0-9]", token):
         return []
     marks = {c for c in token if c in ".,"}
@@ -488,7 +488,9 @@ class GeminiReader:
             page = raw.get("page") if mime == "application/pdf" else 1
             page = page if isinstance(page, int) and not isinstance(page, bool) and pages and 1 <= page <= pages else None
             field = {"key": key, "value": value, "quote": quote, "page": page}
-            if not key or not _compact(value) or _compact(value) not in _compact(quote):
+            if not key or not _compact(value) or not _compact(quote):
+                dropped.append(_dropped(field, "a field needs a key, a value and a quote"))
+            elif _compact(value) not in _compact(quote):
                 dropped.append(_dropped(field, "the value does not stand in its own quote"))
             else:
                 candidates.append((field, ledger_match(value, ledger)))
@@ -514,7 +516,9 @@ class GeminiReader:
             in_second = transcript is not None and len(quote) >= MIN_QUOTE and quote in transcript
             confirmed = [name for name, holds in (("matches_ledger", matched is not None), ("second_independent_read", in_second)) if holds]
             if not confirmed:
-                dropped.append(_dropped(field, f"no ledger amount matches and {second_note}"))
+                too_short = transcript is not None and len(quote) < MIN_QUOTE
+                why = "the quote is too short for a second read to confirm" if too_short else second_note
+                dropped.append(_dropped(field, f"no ledger amount matches and {why}"))
                 continue
             readings = amounts_of(field["value"])
             amount = matched if matched is not None else readings[0] if len(readings) == 1 else None

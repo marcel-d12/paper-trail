@@ -236,8 +236,11 @@ def test_malformed_fields_and_short_quotes_are_dropped(tmp_path, key, scan):
         {"key": "No quote", "value": "abc", "page": 1}, {"key": "Ok", "value": "Net 30", "quote": "Terms: Net 30", "page": True}]}
     reader, _, _ = make(tmp_path, said(odd), said({"readable": True, "lines": ["Qty 1", "Terms: Net 30"]}))
     result = reader.read_document(scan, approved_by_marcel=True)
-    assert [f["key"] for f in result["fields"]] == ["Ok"] and len(result["dropped"]) == 4
-    assert by_key(result["dropped"])["Qty"]["reason"].startswith("no ledger amount matches")   # "1" is too short to count
+    assert [f["key"] for f in result["fields"]] == ["Ok"]
+    assert [d["reason"] for d in result["dropped"]] == [
+        "a field needs a key, a value and a quote", "a field needs a key, a value and a quote",
+        "a field needs a key, a value and a quote",
+        "no ledger amount matches and the quote is too short for a second read to confirm"]   # "1" stands in any transcript
 
 
 def test_pdf_pages_are_checked_against_the_file(tmp_path, key):
