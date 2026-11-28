@@ -2,9 +2,10 @@
 -- criterion: An employee's pay stops and starts again: the payroll months are not contiguous (everyone else is paid without a break from the first to the last month).
 -- exoneration: none in the free data (unpaid leave or a rehire would show in the personnel file).
 -- kind: cash_out
+-- needs: role:payroll, employee:payroll
 -- expect: who changed the payroll status or the bank details after the employee had left, and which account receives the pay
 -- standard: ISA 240 (fictitious or terminated employees on the payroll), ISA 315
-with p as (select employee_no, toStartOfMonth(d) as m, entry_number, amt from entries where src = 'Payroll' and employee_no != ''),
+with p as (select employee_no, toStartOfMonth(assumeNotNull(d)) as m, entry_number, amt from entries where role = 'payroll' and employee_no != '' and d is not null),
      span as (select employee_no, min(m) as first_m, max(m) as last_m, uniqExact(m) as months,
                      dateDiff('month', min(m), max(m)) + 1 as expected, groupArray(m) as ms
               from p group by employee_no having months < expected),

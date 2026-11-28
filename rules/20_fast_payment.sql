@@ -1,11 +1,13 @@
 -- criterion: A supplier is paid early (within half its own usual days) far more often than the company-wide base rate (binomial test).
--- exoneration: none in the free data (needs the order, the goods receipt and who asked for early payment).
+-- exoneration: An employee declared an ownership, family or signing interest in this supplier in the register of disclosed interests on or before the supplier's first posting: a disclosed related party.
 -- kind: cash_out
+-- needs: role:supplier_invoice, role:supplier_payment, party:supplier_invoice, inv_ref:supplier_invoice, party:supplier_payment
+-- uses: record:disclosures
 -- expect: who requested the order, who accepted the goods, who asked for early payment and who owns the supplier
 -- standard: ISA 240 (related-party and fictitious-vendor indicators), ISA 550
 with inv as (select party, inv_ref, min(d) as inv_d, any(entry_number) as inv_entry, any(appr_id) as appr_id, any(prep_id) as prep_id, sum(amt) as amt
-             from entries where src = 'Accounts Payable' and has(cr, 'AP 001') and party != '' group by party, inv_ref),
-     pay as (select party, inv_ref, min(d) as pay_d, any(entry_number) as pay_entry from entries where src = 'Cash Disbursements' group by party, inv_ref),
+             from entries where role = 'supplier_invoice' and party != '' group by party, inv_ref),
+     pay as (select party, inv_ref, min(d) as pay_d, any(entry_number) as pay_entry from entries where role = 'supplier_payment' group by party, inv_ref),
      j as (select i.party as party, i.inv_ref as inv_ref, i.inv_entry as inv_entry, i.appr_id as appr_id, i.prep_id as prep_id, i.amt as amt,
                   p.pay_entry as pay_entry, dateDiff('day', i.inv_d, p.pay_d) as days
            from inv i join pay p on p.party = i.party and p.inv_ref = i.inv_ref),
@@ -20,12 +22,20 @@ with inv as (select party, inv_ref, min(d) as inv_d, any(entry_number) as inv_en
      flagged as (select party, med, n, k, p0,
                         arraySum(i -> exp(lgamma(n + 1) - lgamma(i + 1) - lgamma(n - i + 1) + i * log(p0) + (n - i) * log(1 - p0)),
                                  range(toUInt32(k), toUInt32(n) + 1)) as tail
-                 from sup where k >= {fast_payment_min_early:UInt32})
+                 from sup where k >= {fast_payment_min_early:UInt32}),
+     first_post as (select party, min(d) as first_d from entries where party != '' group by party),
+     declared as (select x.party as party, argMin(x.employee, assumeNotNull(x.filed)) as employee, toString(min(assumeNotNull(x.filed))) as filed,
+                         argMin(x.file, assumeNotNull(x.filed)) as file, argMin(x.line, assumeNotNull(x.filed)) as line
+                  from declared_interests x join first_post fp on fp.party = x.party
+                  where x.filed is not null and x.filed <= fp.first_d group by x.party)
 select e.inv_entry as entry_number, if(e.appr_id != '', e.appr_id, e.prep_id) as user_id, e.amt as amount,
        e.party as subject, 'supplier' as subject_type,
        concat(e.party, ' inv ', e.inv_ref, ' paid after ', toString(e.days), ' days (payment ', e.pay_entry, '); this supplier is usually paid after ', toString(f.med),
               ' days; ', toString(toUInt32(f.k)), ' of its ', toString(toUInt32(f.n)), ' invoices were paid early, against a company base rate of ',
               toString(round(f.p0 * 100, 1)), ' percent (binomial tail ', toString(f.tail), ')') as detail,
-       toUInt8(0) as exonerated, 'not testable from free data' as exoneration
-from e join flagged f on f.party = e.party
+       toUInt8(ifNull(dc.file, '') != '') as exonerated,
+       if(exonerated = 1, concat('disclosed related party: ', dc.employee, ' declared an interest in this supplier on ', dc.filed,
+                                ', on or before its first posting (', dc.file, ' line ', toString(dc.line), ')'),
+          'no declaration for this supplier in the register of disclosed interests; the rest needs the documents') as exoneration
+from e join flagged f on f.party = e.party left join declared dc on dc.party = e.party
 where e.early = 1 and f.tail < {fast_payment_tail:Float64}
