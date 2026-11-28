@@ -154,7 +154,12 @@ each factor is an honest likelihood ratio given the past: $\mathbb{E}_0[\Lambda_
 documents are. A ratio that is too generous to the accusation voids the bound, which is why
 section 3 derives conservative ratios from counts.
 
-**Example.** $\alpha = 0.01$, $\beta = 0.2$: $A = \ln 80 = 4.38$ (19.0 db), $B = -1.60$ (−6.9 db).
+**What each barrier guarantees.** Wald's $\alpha$ is an approximation that ignores the overshoot.
+By Ville's inequality the barrier $A = \ln\frac{1-\beta}{\alpha}$ guarantees a false-accusation rate
+of at most $\alpha/(1-\beta)$, not $\alpha$; the barrier $\ln(1/\alpha)$ guarantees $\alpha$ exactly.
+
+**Example.** $\alpha = 0.01$, $\beta = 0.2$: $A = \ln 80 = 4.38$ (19.0 db), $B = -1.60$ (−6.9 db);
+the guaranteed false-accusation rate at this barrier is $0.01/0.8 = 1.25\,\%$.
 If our two kinds of document fact really carried ratios 6 and 30, the mean information would be
 2.60 nats (3.75 bits) per document, and reaching $1/\alpha = 100$ would take about
 $\ln 100 / 2.60 = 1.8$ documents: roughly two units per accusation is the floor at this error rate.
@@ -276,14 +281,18 @@ Gaussian kernel density. The library also returns q-values, the tail-area versio
 $\min_{t \ge p_i} \hat\pi_0\, m\, t / \#\{p_j \le t\}$, which is steadier when only a few hundred
 tests exist.
 
-**Assumed.** BH: independence or positive dependence. e-BH: valid e-values, nothing else. Local
+**Assumed.** BH: independence (Benjamini and Hochberg 1995) or positive regression dependence
+(Benjamini and Yekutieli 2001). e-BH: valid e-values, nothing else. Local
 fdr: null z-scores are standard normal, most items are null, and hardly any true anomaly sits
 near zero; with a few hundred tests the far tail of $\hat f$ is rough. **Guaranteed.** The stated
 bounds for BH and e-BH. **Not guaranteed.** The local fdr is an estimate, not a bound.
 
 **Example.** $m = 350$ employees and $\alpha = 0.1$: a single accusation needs evidence of
 $350/0.1 = 3{,}500$ to 1; six accusations together need 583 each. The confirmed practice case has a
-combined ratio of 12,960 (41 db) and would pass alone, if its hand-set ratios were honest. In the
+ratio of $6 \times 30 = 180$ (22.6 db) from its two document facts and would not pass this gate; the
+12,960 an earlier version quoted multiplied in the ledger signals (72), which section 0 excludes from
+the evidence against a person. Among 350 candidates e-BH asks more than counted ratios can give, so
+it is not the accusation gate (see [`RELATED_WORK.md`](RELATED_WORK.md)). In the
 test suite, 40 innocent candidates whose e-values move in perfect lockstep plus 10 guilty ones
 gave a false discovery rate of 0.2 % for e-BH (bound 8 %) at a power of 76 %; BH on independent
 p-values sat at 7.95 % (bound 8 %) with full power: e-BH pays for its robustness with caution. A
@@ -292,6 +301,8 @@ planted group (900 nulls, 100 items at $z \sim N(4,1)$) gave $\hat\pi_0 = 0.89$ 
 
 **References.** Y. Benjamini and Y. Hochberg, "Controlling the false discovery rate: a practical
 and powerful approach to multiple testing", *Journal of the Royal Statistical Society B*, 1995.
+Y. Benjamini and D. Yekutieli, "The control of the false discovery rate in multiple testing under
+dependency", *Annals of Statistics*, 2001.
 R. Wang and A. Ramdas, "False discovery rate control with e-values", *Journal of the Royal
 Statistical Society B*, 2022. B. Efron, "Large-scale simultaneous hypothesis testing: the choice
 of a null hypothesis", *Journal of the American Statistical Association*, 2004. B. Efron,
@@ -345,7 +356,9 @@ information has value only through the decisions it can change.
 look-alikes and real cases are planted in pairs, and a case cleared for a reason of its own (its
 contract terms, its own declaration) says little about its siblings. The engine therefore does not
 pass such clearings on; that is a modelling decision, not a theorem. **Guaranteed.** Bayesian
-coherence within the model: the expected posterior mean equals the prior mean. **Not guaranteed.**
+coherence within the model for the plain update: the expected posterior mean equals the prior mean.
+The engine skips clearings "for a reason of its own", and with that the family mean can only rise or
+stay: an asymmetry, not a theorem. **Not guaranteed.**
 Optimality over many steps; the gradient looks one step ahead.
 
 **Example.** Mean 0.23, pseudo-count 4. A confirmed case lifts the family to 0.384 (sibling ratio
@@ -357,7 +370,9 @@ of 0.15 the learning term is zero, because every sibling would be asked whatever
 **References.** W. R. Thompson, "On the likelihood that one unknown probability exceeds another in
 view of the evidence of two samples", *Biometrika*, 1933. P. I. Frazier, W. B. Powell and
 S. Dayanik, "A knowledge-gradient policy for sequential information collection", *SIAM Journal on
-Control and Optimization*, 2008.
+Control and Optimization*, 2008 (independent beliefs). P. I. Frazier, W. B. Powell and S. Dayanik, "The
+knowledge-gradient policy for correlated normal beliefs", *INFORMS Journal on Computing*, 2009 (one
+measurement updates related alternatives, the case of sibling cases).
 
 ## 6. Choosing the next request as an experimental design problem
 
@@ -472,11 +487,19 @@ audit* of elections: ballots are examined one batch at a time, and the audit sto
 evidence that the reported outcome is right passes a pre-set risk limit, or else proceeds to a
 full hand count. It is a sequential test with exactly the guarantee of section 2. Paper Trail
 applies the same idea to a different question (who, not how much) and adds the choice of which
-record to examine next.
+record to examine next. One difference is essential: a risk-limiting audit takes its probability
+from the auditor's own random draw, so its bound holds whatever the data are. Paper Trail ranks
+instead of drawing at random, so its bound rests on a model: on likelihood ratios that are honest
+for an innocent person. The nearest relative in financial auditing is Shekhar et al. (2023), who keep
+the randomisation (weighted sampling without replacement) and obtain confidence sequences for the
+misstated share that are valid whatever the accuracy of the model that sets the weights. The wider
+literature, what auditors' standards say about sampling and materiality, and what we take from it
+are in [`RELATED_WORK.md`](RELATED_WORK.md).
 
 **References.** P. B. Stark, "Conservative statistical post-election audits", *Annals of Applied
 Statistics*, 2008. M. Lindeman and P. B. Stark, "A gentle introduction to risk-limiting audits",
-*IEEE Security & Privacy*, 2012.
+*IEEE Security & Privacy*, 2012. S. Shekhar, Z. Xu, Z. C. Lipton, P. J. Liang and A. Ramdas,
+"Risk-limiting financial audits via weighted sampling without replacement", arXiv:2305.06884, 2023.
 
 ## 9. What is implemented, what is wired into the tool, what is still a hand-set number
 
