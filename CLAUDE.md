@@ -209,6 +209,33 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
 - If the uplink is slow (it was 25 KB/s at Saturday noon and 2.4 MB/s in the afternoon), the load is the
   bottleneck: a local ClickHouse needs only `CLICKHOUSE_HOST`, `CLICKHOUSE_SECURE=0` and `CLICKHOUSE_PORT`.
 
+## What the practice documents taught (29 answers read by hand on Saturday; the final comes from the same organisers)
+- Every kind of entry returns a fixed set of record types, all machine-written (HTML, CSV, PDF with text), with one
+  exception so far: expense receipts can be JPEG photos (clean, slightly skewed, readable).
+- The fields that decide: journal voucher `Approval route` (workflow or override) and `Approval recorded by`;
+  payee setup `First payment` (look that entry up in the ledger: a payroll entry of an employee means the account
+  is theirs) and `Account entered on that payment by`; AP voucher `Duplicate check result` and `overridden by`,
+  `Later adjustment`; purchase order `Requested by` and `Payment terms`; goods receipt `Accepted by` and
+  `Stores log entry` (None recorded for goods is the bypass; normal for services); mails (pressing for payment,
+  stores asking where deliveries are); claim form lines against receipt totals; personnel file (HR actions, home
+  address, household, accounts); timesheet; sales order `Billing release overridden by`; dispatch log; customer
+  contract file (type and term dates); incentive statement (target, booked, credited after the period, clawback
+  due); registry extract (owners); stock count sheet (variance per item, counted by).
+- Almost every real pattern has an innocent twin with the same ledger footprint; one document tells them apart:
+  early payment (declared interest in the free register; contractual 5-day terms) against requester accepting
+  goods past stores; pay after a break (rehire recorded, timesheets, own account); credit notes after the period
+  (goods returned, target met anyway, clawback 0); near-threshold claims in round amounts (allowances without
+  receipt) against odd amounts (claim above receipt: 499.20 against 395.63 and 496.53 against 400.84).
+- The person who matters is often not on the ledger line (the requester in the supplier case); the name on the
+  line is often only doing the job.
+- Confirmed by the practice API so far: one of six (the general ledger accountant). Evidence in hand, not yet
+  sent: a department manager (two claims above their receipts; also requested, accepted past stores and pressed
+  payment for the early-paid supplier), an accounts payable specialist (duplicate check overridden on three
+  unresolved duplicates of two suppliers), the finance manager (override self-approved wires to payees he set up;
+  a delegation exists), an accounts receivable specialist (billing released without shipment under an expired
+  advance-billing contract). Sending these to the practice API on Sunday before 09:00 tells which kinds of
+  evidence mean guilt in this generator.
+
 ## State on Saturday evening
 - Practice case (does not count): 4 units used. Proven by documents and ready: one person (general ledger
   accountant; the payee account of her self-approved wires is her own payroll account), draft assembled, not yet
