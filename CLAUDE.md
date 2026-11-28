@@ -158,6 +158,17 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
   one is found through the requested documents (requester, goods receipt, registry extract, disclosures register).
 - The practice data is in `data/practice/` (ledger: 107,930 lines; records zip: 88 files with `index.csv`).
 
+## What an organiser told Marcel in person (Sat 28 Nov, about 15:20; taken from a dictated recording, so wording is approximate)
+- **The 2-minute video is the submission for every track and is what gets evaluated first.** It may show whatever
+  explains the product: the steps, the user experience, the output. The tool does not have to run within those two
+  minutes.
+- **A live demonstration is only for teams that reach the final stage.** Nobody expects fresh data to be processed
+  live in front of the audience.
+- Cortea's own criteria are the ones in the brief (who did it, efficiency, usable tool); the larger final dataset
+  comes on Sunday, and the video should show who committed the fraud there.
+- Not answered yet: whether the final contains scans or photos, whether the patterns and formats stay the same, how
+  a wrong accusation weighs against a missed person.
+
 ## Decisions by Marcel (Sat 28 Nov)
 - **Every send is reviewed.** No request and no accusation leaves on an earlier or conditional yes; the go is given
   for the concrete items shown at that moment. Sending documents to an LLM provider is a send too.
