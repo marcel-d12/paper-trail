@@ -813,6 +813,57 @@
         "proof_note": {
           "type": "string",
           "description": "A remark computed with the level, e.g. that the person is named only in a routine role."
+        },
+        "accusation": {
+          "type": "object",
+          "description": "Present once the auditor has sent the accusation (status 'accused'). 'practice_api' exists on the practice case only: it is the API's own immediate answer and is never invented elsewhere.",
+          "properties": {
+            "sent_at": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "entries_cited": {
+              "type": "integer"
+            },
+            "documents_cited": {
+              "type": "integer"
+            },
+            "requests_made_before": {
+              "type": "integer"
+            },
+            "practice_api": {
+              "type": "object",
+              "properties": {
+                "correct": {
+                  "type": "boolean"
+                },
+                "message": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "entries_matched": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "correct"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "sent_at",
+            "entries_cited",
+            "documents_cited"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -1103,6 +1154,10 @@
         "answers_held": {
           "type": "integer",
           "description": "Answered requests this case already has."
+        },
+        "follow_up_kind": {
+          "type": "string",
+          "description": "What kind of follow-up this is, when it is not another entry of the same case: 'personnel_file' asks for an entry of the person who set up a payee, because the personnel file that comes with it would decide the tie."
         }
       },
       "required": [

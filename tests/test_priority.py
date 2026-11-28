@@ -111,7 +111,7 @@ def test_the_optimism_bonus_is_gone_after_the_first_answer_in_the_family():
         assert item["expected_gain"] == round((item["expected_persons"] + item["optimism_bonus"]) * item["damage_weight"], 4)
 
 
-def test_a_case_a_document_clears_leaves_the_queue_and_lowers_its_family():
+def test_a_case_cleared_for_a_reason_of_its_own_leaves_the_queue_and_does_not_bury_its_family():
     fast = [signal("20_fast_payment", ONE, "U1", "Vendor Nine", exoneration="faster than the supplier norm", amount=50.0, line=3),
             signal("20_fast_payment", SEVEN, "U1", "Vendor Six", exoneration="faster than the supplier norm", amount=40.0, line=7)]
     declared = answer(ONE, {"registry.html": REGISTRY, "register.csv": FILLED_REGISTER})
@@ -124,9 +124,14 @@ def test_a_case_a_document_clears_leaves_the_queue_and_lowers_its_family():
     assert {l["person_id"] for l in links} == {"U1", "U2"} and all(l["status"] == "cleared" for l in links)
     assert all("innocent explanation" in l["cleared_reason"] and "on file" in l["cleared_reason"] for l in links)
     assert [r["transaction_id"] for r in run["next_requests"]] == [SEVEN]          # only the sibling is left to ask
-    lowered = link_of(run, "U1", "Vendor Six")["suspicion"]["likelihood_ratios"][-1]
-    assert lowered["name"] == "family_evidence_0_confirmed_1_cleared" and lowered["ratio"] < 1
-    assert notes["curve"]["points"][-1] == {"requests": 1, "persons_proven": 0, "cases_resolved": 1}
+    # the declaration cleared this one supplier; it says nothing about the next one (look-alikes and real cases come in pairs)
+    sibling_ratios = [r["name"] for r in link_of(run, "U1", "Vendor Six")["suspicion"]["likelihood_ratios"]]
+    assert not any(name.startswith("family_evidence") for name in sibling_ratios)
+    family = next(f for f in notes["families"] if f["family"].startswith("fast payment"))
+    assert family["cleared"] == 1 and family["cleared_for_own_reason"] == 1 and abs(family["mean"] - family["prior_mean"]) < 1e-9
+    assert "for a reason of its own" in family["evidence"]
+    assert item_for(run, "Vendor Six")["optimism_bonus"] == 0.0                     # but the family is no longer untested
+    assert notes["curve"]["points"][-1] == {"requests": 1, "persons_proven": 0, "persons_accused": 0, "cases_resolved": 1}
     assert notes["accusation_drafts"] == []
 
 
@@ -189,10 +194,16 @@ def test_the_curve_counts_persons_and_cases_per_request_and_invents_no_baseline(
     signals = self_approvals() + sibling()
     run, notes = build(signals, [proving_answer()], sent(ONE))
     curve = notes["curve"]
-    assert curve["points"] == [{"requests": 0, "persons_proven": 0, "cases_resolved": 0},
-                               {"requests": 1, "persons_proven": 1, "cases_resolved": 1}]
+    assert curve["points"] == [{"requests": 0, "persons_proven": 0, "persons_accused": 0, "cases_resolved": 0},
+                               {"requests": 1, "persons_proven": 1, "persons_accused": 0, "cases_resolved": 1}]
     assert curve["baselines"] == {} and "BASELINE_CURVES" in curve["baselines_note"]
-    assert priority.curve_points(["a", "b", "c"], {"p1": 2, "p2": 3}, {"c1": 1})[2] == {"requests": 2, "persons_proven": 1, "cases_resolved": 1}
+    assert priority.curve_points(["a", "b", "c"], {"p1": 2, "p2": 3}, {"c1": 1}, {"p1": 3})[2] == {
+        "requests": 2, "persons_proven": 1, "persons_accused": 0, "cases_resolved": 1}
+    assert priority.curve_points(["a", "b", "c"], {"p1": 2}, {}, {"p1": 3})[3]["persons_accused"] == 1
+    # a clearing whose reason applies to the siblings too does lower the family; one for a reason of its own does not
+    general, own = priority.prior_belief("21_duplicate_payment", DOC_CONFIG), priority.prior_belief("21_duplicate_payment", DOC_CONFIG)
+    assert priority.observe(general, priority.CLEARED) < 1 and priority.observe(own, priority.CLEARED, specific=True) is None
+    assert own.cleared == 1 and own.cleared_for_own_reason == 1 and own.mean > general.mean
     # a request that was voided never reached the API and is not a point on the curve
     voided = sent(ONE) + [{"ts": "2026-01-01T10:00:00+0100", "case": "t", "event": "sent", "transaction_id": TWO, "reason": "r", "expected": None},
                           {"ts": "2026-01-01T10:00:00+0100", "case": "t", "event": "voided", "transaction_id": TWO, "reason": "never left",

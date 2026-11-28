@@ -256,7 +256,7 @@ def test_state_is_rebuilt_from_cached_inputs_without_a_database(tmp_path, monkey
     assert abs(top["priority"] - (top["expected_persons"] + top["optimism_bonus"]) * top["damage_weight"]) < 1e-3
     assert state["stop"]["cases_below"] == 0 and state["stop"]["sentence"].startswith("No stop yet")
     assert {f["family"] for f in state["families"]} == {"duplicate payment, repeating", "self approval"}
-    assert state["curve"]["points"] == [{"requests": 0, "persons_proven": 0, "cases_resolved": 0}] and state["curve"]["baselines"] == {}
+    assert state["curve"]["points"] == [{"requests": 0, "persons_proven": 0, "persons_accused": 0, "cases_resolved": 0}] and state["curve"]["baselines"] == {}
     assert state["budget"] == {"max_units": 20, "running": False, "possible": True, "last_report": None}
     # mock mode keeps its rebuilt files apart: nothing is written next to the real run file
     assert (tmp_path / "t" / "mock" / "run.json").exists() and not (tmp_path / "t" / "run.json").exists()
@@ -274,7 +274,7 @@ def test_a_send_rebuilds_the_run_file_and_the_queue_follows(tmp_path, monkeypatc
     again = state["queue"][1]
     assert again["answers_held"] == 1 and again["below_stop_line"] is True and again["optimism_bonus"] == 0
     assert state["stop"]["position"] == 1 and "would stop after 1 more request(s)" in state["stop"]["sentence"]
-    assert state["curve"]["points"][-1] == {"requests": 1, "persons_proven": 0, "cases_resolved": 0}
+    assert state["curve"]["points"][-1] == {"requests": 1, "persons_proven": 0, "persons_accused": 0, "cases_resolved": 0}
     assert call(base, SEND_PATH, {"transaction_id": EIGHT[0]}, token=app.session_token)[0] == 409     # asked once, never twice
 
 

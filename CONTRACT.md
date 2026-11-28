@@ -42,3 +42,9 @@ Rules the shape enforces:
   this one; its `probability_changed` event cites the request that caused it. Events are now in request order:
   each `request_made` is followed by what its answer showed. A case cleared by a requested document gets
   `queue: cleared`, and its open links a `person_cleared` event with the quoted reason. Older files stay valid.
+- v0, Sat 28 Nov 17:30: `person_case_links[]` gains the optional `accusation` (when it was sent, how much it cited and,
+  on the practice case only, the API's own answer under `practice_api`); such a link has status `accused` and a
+  `person_accused` event. `next_requests[]` gains the optional `follow_up_kind` (`personnel_file`: an entry of the
+  person who set up a payee, asked for because the personnel file that comes with it decides the tie). A person the
+  case is about (an expense claimant, an employee on the payroll) now always gets a link once documents are read.
+  Older files stay valid.

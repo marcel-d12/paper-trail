@@ -85,6 +85,7 @@ class Belief:
     confirmed: int = 0
     cleared: int = 0
     answered: int = 0  # cases of the family that have an answer, whatever it showed
+    cleared_for_own_reason: int = 0  # of the cleared ones: cleared by a detail of that one case (says nothing about the others)
 
     @property
     def mean(self) -> float:
@@ -103,11 +104,13 @@ class Belief:
         if not self.answered:
             return "untested"
         inconclusive = self.answered - self.confirmed - self.cleared
-        return f"{self.confirmed} confirmed, {self.cleared} cleared" + (f", {inconclusive} inconclusive" if inconclusive else "")
+        own = f" ({self.cleared_for_own_reason} for a reason of its own)" if self.cleared_for_own_reason else ""
+        return f"{self.confirmed} confirmed, {self.cleared} cleared{own}" + (f", {inconclusive} inconclusive" if inconclusive else "")
 
     def as_dict(self) -> dict:
         return {"family": self.family, "mean": round(self.mean, 6), "sd": round(self.sd, 6),
-                "pseudo_count": round(self.alpha + self.beta - self.confirmed - self.cleared, 6),
+                "pseudo_count": round(self.alpha + self.beta - self.confirmed - (self.cleared - self.cleared_for_own_reason), 6),
+                "cleared_for_own_reason": self.cleared_for_own_reason,
                 "confirmed": self.confirmed, "cleared": self.cleared, "answered": self.answered, "evidence": self.evidence()}
 
 
@@ -122,10 +125,21 @@ def prior_belief(family: str, config: dict) -> Belief:
     return Belief(family, mean * weight, (1 - mean) * weight)
 
 
-def observe(belief: Belief, outcome: str) -> float | None:
-    """Count one answered case. Returns new odds / old odds of the family mean, or None when nothing was learned."""
+def observe(belief: Belief, outcome: str, specific: bool = False) -> float | None:
+    """Count one answered case. Returns new odds / old odds of the family mean, or None when nothing was learned.
+
+    ``specific`` marks a clearing that rests on a detail of that one case (its own contract terms, its own
+    declaration in the register, its own rehire). Such a clearing is counted, and the family is no longer
+    "untested", but it does not lower the other cases of the family: look-alikes and real cases come in pairs, and
+    the reason that cleared one says nothing about the next. Only a clearing whose reason applies to the siblings
+    too moves them.
+    """
     belief.answered += 1
     if outcome not in (CONFIRMED, CLEARED):
+        return None
+    if outcome == CLEARED and specific:
+        belief.cleared += 1
+        belief.cleared_for_own_reason += 1
         return None
     before = belief.odds
     if outcome == CONFIRMED:
@@ -176,16 +190,19 @@ def stop_summary(items: list[dict], config: dict) -> dict:
             "expected_persons_below": residual, "sentence": sentence}
 
 
-def curve_points(requests: list[str], proven_at: dict[str, int], resolved_at: dict[str, int]) -> list[dict]:
-    """The series "requests made" against "persons at or above the proof threshold" and "cases resolved".
+def curve_points(requests: list[str], proven_at: dict[str, int], resolved_at: dict[str, int],
+                 accused_at: dict[str, int] | None = None) -> list[dict]:
+    """The series "requests made" against "persons at or above the proof threshold", "persons accused" and "cases resolved".
 
     ``proven_at`` maps a person to the number of the request (1-based, in ledger order) with which they reached the
-    proof threshold; ``resolved_at`` maps a case to the request that confirmed or cleared it.
+    proof threshold; ``resolved_at`` maps a case to the request that confirmed or cleared it; ``accused_at`` maps a
+    person to the number of requests that had been made when the accusation was sent.
     """
     points = []
     for n in range(len(requests) + 1):
         points.append({"requests": n,
                        "persons_proven": sum(1 for at in proven_at.values() if at <= n),
+                       "persons_accused": sum(1 for at in (accused_at or {}).values() if at <= n),
                        "cases_resolved": sum(1 for at in resolved_at.values() if at <= n)})
     return points
 

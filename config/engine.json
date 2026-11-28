@@ -58,7 +58,8 @@
     "unpaid_min_age_days": 90,
     "year_end_days": 35,
     "year_end_mad": 4.5,
-    "stock_mad": 3.0
+    "stock_mad": 3.0,
+    "fast_payment_min_norm_days": 14
   },
   "export": {
     "max_signals_per_case": 25,

@@ -1,4 +1,5 @@
--- criterion: A supplier is paid early (within half its own usual days) far more often than the company-wide base rate (binomial test).
+-- criterion: A supplier whose own usual time to payment is at least two weeks is paid early (within half its own usual days) far more often than the company-wide base rate (binomial test).
+-- note: suppliers that are usually paid within days are left out (fast_payment_min_norm_days): their contract terms are short, 'early' there means a day or two and proved to be an innocent look-alike on the practice case; two weeks leaves a full week between 'early' and the norm.
 -- exoneration: An employee declared an ownership, family or signing interest in this supplier in the register of disclosed interests on or before the supplier's first posting: a disclosed related party.
 -- kind: cash_out
 -- needs: role:supplier_invoice, role:supplier_payment, party:supplier_invoice, inv_ref:supplier_invoice, party:supplier_payment
@@ -22,7 +23,7 @@ with inv as (select party, inv_ref, min(d) as inv_d, any(entry_number) as inv_en
      flagged as (select party, med, n, k, p0,
                         arraySum(i -> exp(lgamma(n + 1) - lgamma(i + 1) - lgamma(n - i + 1) + i * log(p0) + (n - i) * log(1 - p0)),
                                  range(toUInt32(k), toUInt32(n) + 1)) as tail
-                 from sup where k >= {fast_payment_min_early:UInt32}),
+                 from sup where k >= {fast_payment_min_early:UInt32} and med >= {fast_payment_min_norm_days:UInt32}),
      first_post as (select party, min(d) as first_d from entries where party != '' group by party),
      declared as (select x.party as party, argMin(x.employee, assumeNotNull(x.filed)) as employee, toString(min(assumeNotNull(x.filed))) as filed,
                          argMin(x.file, assumeNotNull(x.filed)) as file, argMin(x.line, assumeNotNull(x.filed)) as line
