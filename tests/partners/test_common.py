@@ -75,7 +75,7 @@ def test_urllib_layer_turns_failures_into_network_errors(monkeypatch):
     def timeout(request, timeout):
         raise urllib.error.URLError(TimeoutError("timed out"))
 
-    monkeypatch.setattr(urllib.request, "urlopen", timeout)
+    monkeypatch.setattr(common.OPENER, "open", timeout)
     with pytest.raises(NetworkError) as caught:
         common.urllib_http("GET", "https://example.invalid/", {}, None, 1.0)
     assert caught.value.timed_out
@@ -83,7 +83,7 @@ def test_urllib_layer_turns_failures_into_network_errors(monkeypatch):
     def refused(request, timeout):
         raise urllib.error.URLError(ConnectionRefusedError("refused"))
 
-    monkeypatch.setattr(urllib.request, "urlopen", refused)
+    monkeypatch.setattr(common.OPENER, "open", refused)
     with pytest.raises(NetworkError) as caught:
         common.urllib_http("GET", "https://example.invalid/", {}, None, 1.0)
     assert not caught.value.timed_out
@@ -95,9 +95,50 @@ def test_urllib_layer_returns_error_statuses_as_answers(monkeypatch):
     def unauthorized(request, timeout):
         raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", {"X-A": "b"}, io.BytesIO(b'{"e": 1}'))
 
-    monkeypatch.setattr(urllib.request, "urlopen", unauthorized)
+    monkeypatch.setattr(common.OPENER, "open", unauthorized)
     status, headers, raw = common.urllib_http("POST", "https://example.invalid/", {"A": "b"}, b"{}", 1.0)
     assert (status, raw) == (401, b'{"e": 1}')
+
+
+def test_urllib_layer_never_follows_a_redirect():
+    import io
+
+    request = urllib.request.Request("https://example.invalid/a", data=b"{}", method="POST", headers={"X-Api-Key": "k"})
+    handler = next(h for h in common.OPENER.handlers if isinstance(h, urllib.request.HTTPRedirectHandler))
+    for code in (301, 302, 303, 307, 308):
+        assert handler.redirect_request(request, io.BytesIO(b""), code, "Moved", {}, "https://elsewhere.invalid/b") is None
+    assert sum(isinstance(h, urllib.request.HTTPRedirectHandler) for h in common.OPENER.handlers) == 1
+
+
+def test_urllib_layer_reports_a_local_redirect_as_an_answer(monkeypatch):
+    """End to end over the loopback interface: the opener hands back the 307 instead of following it."""
+    import http.server
+    import threading
+
+    monkeypatch.undo()  # this one test needs real sockets, and it only ever talks to 127.0.0.1
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    hits = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            hits.append((self.path, self.headers.get("X-Api-Key")))
+            self.send_response(307)
+            self.send_header("Location", f"http://127.0.0.1:{self.server.server_address[1]}/elsewhere")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.handle_request, daemon=True).start()
+    try:
+        status, headers, raw = common.urllib_http("POST", f"http://127.0.0.1:{server.server_address[1]}/start", {"X-Api-Key": "k"}, b"{}", 5.0)
+    finally:
+        server.server_close()
+    assert status == 307 and {k.lower(): v for k, v in headers.items()}["location"].endswith("/elsewhere")
+    assert hits == [("/start", "k")]  # the key was not carried to the second address
 
 
 def test_retry_after_reads_seconds_and_dates():
