@@ -224,6 +224,17 @@ def test_cli_bare_asks_once_per_standard(capsys):
     assert "management override" not in out and "TAVILY_API_KEY is not set" in out
 
 
+def test_cli_only_sends_the_one_reference_named(monkeypatch, capsys):
+    monkeypatch.setenv("TAVILY_API_KEY", SECRET)
+    http = FakeHttp(reply(200, ANSWER))
+    monkeypatch.setattr(common, "urllib_http", http)
+    assert tavily.main(["--only", "ISA 240", "--only", "Acme GmbH"]) == 0
+    out = capsys.readouterr().out
+    assert "2 reference(s), 0 cached, 1 to send, 1 refused" in out and "REFUSED  'Acme GmbH'" in out and http.calls == []
+    assert tavily.main(["--only", "ISA 240", "--approved-by-marcel"]) == 0
+    assert len(http.calls) == 1 and http.sent_json()["query"] == "ISA 240"   # one request, nothing else from the rule files
+
+
 def test_cli_sends_only_with_the_flag_and_fills_from_the_cache(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("TAVILY_API_KEY", SECRET)
     http = FakeHttp(reply(200, ANSWER))

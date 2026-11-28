@@ -22,6 +22,7 @@ Usage:
     uv run python -m partners.tavily_standards                    # dry run over the references of the rule files
     uv run python -m partners.tavily_standards data/practice/run.json
     uv run python -m partners.tavily_standards --bare             # one query per standard, without the topic
+    uv run python -m partners.tavily_standards --only "ISA 240"   # a single reference: the smallest real call
     uv run python -m partners.tavily_standards RUN_FILE --fill    # write cached URLs into the run file (offline)
     uv run python -m partners.tavily_standards ... --approved-by-marcel   # really send what is not cached yet
 """
@@ -225,6 +226,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("run_file", nargs="?", help="a run file; without it the references of the rule files are used")
     parser.add_argument("--bare", action="store_true", help="one query per standard, without the topic in brackets")
     parser.add_argument("--fill", action="store_true", help="write the cached URLs into the run file; sends nothing")
+    parser.add_argument("--only", action="append", metavar="REFERENCE", help='just this reference, e.g. "ISA 240" (repeatable)')
     args = parser.parse_args(argv)
     search = StandardsSearch()
     if args.run_file:
@@ -232,6 +234,8 @@ def main(argv: list[str] | None = None) -> int:
         standards = [str(ref.get("standard")) for case in run.get("cases") or [] for ref in case.get("standard_refs") or []]
     else:
         run, standards = None, sorted(search.known)
+    if args.only and not args.fill:
+        standards = args.only
     if args.fill:
         if run is None:
             parser.error("--fill needs a run file")
