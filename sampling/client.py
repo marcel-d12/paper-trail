@@ -138,9 +138,27 @@ class SampleClient:
         with self.ledger_path.open(encoding="utf-8") as fh:
             return [json.loads(line) for line in fh if line.strip()]
 
-    def counted_ids(self) -> list[str]:
-        """Every ID ever sent for this case, in order. An ID counts from the moment it is logged."""
-        return [e["transaction_id"] for e in self.ledger() if e["event"] == "sent" and e["case"] == self.case]
+    def counted_ids(self, case: str | None = None) -> list[str]:
+        """Every ID that counts for a case (default: this one), in order.
+
+        An ID counts from the moment it is logged as sent, until a ``voided``
+        entry takes it back. The ledger is replayed in order, so an ID that was
+        voided and sent again counts exactly once.
+        """
+        case = case or self.case
+        counted: dict[str, None] = {}
+        for e in self.ledger():
+            if e["case"] != case:
+                continue
+            if e["event"] == "sent":
+                counted[e["transaction_id"]] = None
+            elif e["event"] == "voided":
+                counted.pop(e["transaction_id"], None)
+        return list(counted)
+
+    def pending_ids(self) -> list[str]:
+        """IDs logged as sent for which no answer is stored (the call may never have left)."""
+        return [t for t in self.counted_ids() if not self.has_response(t)]
 
     def remaining(self) -> int:
         return self.cap - len(self.counted_ids())
@@ -220,6 +238,50 @@ class SampleClient:
                 )
                 self._append({"event": "received", "transaction_id": tid, "empty": not payload})
         return {tid: self.cached(tid) for tid in dict.fromkeys(transaction_ids)}
+
+    def void_pending(
+        self,
+        *,
+        leaderboard_count: int,
+        reason: str,
+        counted_cases: list[str] | None = None,
+        approved_by_marcel: bool = False,
+    ) -> list[str]:
+        """Take back IDs that were logged as sent but provably never reached the API.
+
+        An ID is logged before the call, so a network failure leaves it blocked.
+        The proof that it never counted is the public leaderboard: Marcel reads
+        the count there and passes it in. ``counted_cases`` names the cases the
+        leaderboard number covers (default: this case only). All pending IDs of
+        this case are voided together, and only if the leaderboard shows exactly
+        "local count minus pending". Any other number is refused: then some or
+        all of them did count and must be resolved by hand. The ledger stays
+        append-only; a ``voided`` entry is added, nothing is deleted.
+        """
+        pending = self.pending_ids()
+        if not pending:
+            raise RuntimeError("Nothing to void: every sent ID of this case has a stored answer.")
+        if self.transport.live and not approved_by_marcel:
+            raise ApprovalRequired(
+                "Voiding changes what counts as sent. Call again with approved_by_marcel=True "
+                "after Marcel has read the leaderboard count himself."
+            )
+        cases = list(dict.fromkeys(counted_cases or [self.case]))
+        if self.case not in cases:
+            raise ValueError(f"counted_cases must include this case ({self.case!r}).")
+        local = sum(len(self.counted_ids(c)) for c in cases)
+        if leaderboard_count != local - len(pending):
+            raise RuntimeError(
+                f"Leaderboard shows {leaderboard_count}, local ledger has {local} counted ID(s) for {cases}, "
+                f"{len(pending)} of them without an answer. Voiding needs exactly {local - len(pending)}; "
+                "otherwise some of the pending IDs did count. Resolve by hand."
+            )
+        for tid in pending:
+            self._append({
+                "event": "voided", "transaction_id": tid, "reason": reason,
+                "leaderboard_count": leaderboard_count, "counted_cases": cases,
+            })
+        return pending
 
     def note_outcome(self, transaction_id: str, outcome: str) -> None:
         """Record what the document actually showed (the 'after' to ``expected``)."""

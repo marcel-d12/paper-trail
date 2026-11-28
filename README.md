@@ -10,7 +10,8 @@ documents as possible. Built at BIG BERLIN HACK (28–29 November 2026, Berlin) 
 
 - `sampling/client.py`: the only module allowed to talk to the counted document-request API. Disk cache (no
   transaction ID is ever sent twice), append-only ledger (every ID is logged before it is sent), hard cap, and an
-  explicit approval gate for every live request and every accusation. A mock transport runs everything offline.
+  explicit approval gate for every live request and every accusation. IDs that were logged but never left the
+  machine can be voided, checked against the leaderboard count. A mock transport runs everything offline.
 - `.claude/hooks/guard-sample-api.sh`: a Claude Code hook that blocks any shell command addressing the API host
   directly, so that an agent cannot burn counted requests by accident.
 - `ledger/`: the request ledger (data, committed; documents themselves are not committed).

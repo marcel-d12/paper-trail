@@ -128,3 +128,66 @@ def test_empty_answer_is_stored_and_not_resent(tmp_path):
     assert transport.sent_ids == ["A", "B"]
     with pytest.raises(UnsupportedAccusation):
         client.accuse(name="J", employee_number="E", document_refs=["D"], cited_transaction_ids=["A"])
+
+
+class FlakyLive(FakeLive):
+    """Live transport whose first call dies before anything leaves the machine."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.fail = True
+
+    def fetch_documents(self, transaction_ids):
+        if self.fail:
+            self.fail = False
+            raise ConnectionError("network down")
+        return super().fetch_documents(transaction_ids)
+
+
+def test_void_frees_a_batch_that_never_left(tmp_path):
+    client, transport = make(tmp_path, transport=FlakyLive())
+    transport.fail = False
+    client.request(["OK"], reason="works", approved_by_marcel=True)
+    transport.fail = True
+    with pytest.raises(ConnectionError):
+        client.request(["A", "B"], reason="x", approved_by_marcel=True)
+    assert client.pending_ids() == ["A", "B"] and client.remaining() == 2
+
+    with pytest.raises(ApprovalRequired):
+        client.void_pending(leaderboard_count=1, reason="network down")
+    with pytest.raises(RuntimeError, match="Resolve by hand"):  # leaderboard says they did count
+        client.void_pending(leaderboard_count=3, reason="network down", approved_by_marcel=True)
+    with pytest.raises(RuntimeError, match="Resolve by hand"):
+        client.void_pending(leaderboard_count=2, reason="network down", approved_by_marcel=True)
+    assert client.pending_ids() == ["A", "B"]
+
+    assert client.void_pending(leaderboard_count=1, reason="network down", approved_by_marcel=True) == ["A", "B"]
+    assert client.remaining() == 4 and client.counted_ids() == ["OK"]
+
+    client.request(["A"], reason="retry", approved_by_marcel=True)
+    assert transport.sent_ids == ["OK", "A"]
+    assert client.counted_ids() == ["OK", "A"]
+    assert [e["event"] for e in client.ledger()].count("voided") == 2  # nothing deleted
+
+
+def test_void_refuses_when_every_id_has_an_answer(tmp_path):
+    client, _ = make(tmp_path)
+    client.request(["A"], reason="x")
+    with pytest.raises(RuntimeError, match="Nothing to void"):
+        client.void_pending(leaderboard_count=0, reason="x")
+    assert client.counted_ids() == ["A"]
+
+
+def test_void_can_check_a_leaderboard_that_spans_cases(tmp_path):
+    other = SampleClient(
+        MockTransport(), case="main", cap=5,
+        cache_dir=tmp_path / "cache-main", ledger_path=tmp_path / "ledger.jsonl",
+    )
+    other.request(["M1", "M2"], reason="x")
+    client, transport = make(tmp_path, transport=FlakyLive())
+    with pytest.raises(ConnectionError):
+        client.request(["A"], reason="x", approved_by_marcel=True)
+    with pytest.raises(RuntimeError, match="Resolve by hand"):
+        client.void_pending(leaderboard_count=2, reason="x", approved_by_marcel=True)
+    client.void_pending(leaderboard_count=2, reason="x", counted_cases=["practice", "main"], approved_by_marcel=True)
+    assert client.counted_ids() == [] and other.counted_ids() == ["M1", "M2"]

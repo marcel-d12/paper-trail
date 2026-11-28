@@ -137,4 +137,6 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
 - Counting technologies (platform, tab Resources): Gradium, Aikido, ClickHouse, Google DeepMind, Tavily, Vonage.
 - Every `<fill in>`, `<from Cortea>` and `<confirm>` above.
 - Sample client: an ID is logged as sent before the call, so a network failure before the request leaves keeps it
-  blocked. Add a way to void such an entry by hand, checked against the leaderboard count, before the first real request.
+  blocked. `SampleClient.void_pending(leaderboard_count=..., reason=..., approved_by_marcel=True)` takes such a batch
+  back, but only if the leaderboard count Marcel read matches "local count minus pending". Whether the leaderboard
+  number spans practice and main case: <from Cortea> (parameter `counted_cases`).
