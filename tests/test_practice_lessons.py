@@ -672,6 +672,9 @@ def test_a_stock_count_sheet_names_the_item_that_carries_the_variance_and_who_co
                                "lines": 3, "counted_by": "U2"}
     assert variance.quote.startswith("A-2,Bearing") and "counted by Example Person Two" in variance.statement
     assert variance.person_id is None and variance.type == "weakness"
+    # the journal that booked the count is not "a later adjustment" of anything
+    named = facts_of({"stock_count_sheet-1.csv": COUNT.replace("Count,SC-1", "Count,SC-1\nAdjustment journal,TX-2026-0000001")})
+    assert "later_adjustment_recorded" not in codes(named)
     result = proof.assess("U2", facts, rules=["inventory_adjustment"], person_name="Example Person Two")
     assert row(result, "stock_count")["outcome"] == proof.UNDECIDED and "movements of that item" in row(result, "stock_count")["why"]
     assert result["level"] == 2 and "movements of that item" in result["note"] and proof.RATIO_BREACH not in ratio_names(result)

@@ -347,7 +347,8 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
         if f.kind == "pair" and _is_none(value):
             code = "no_address_on_record" if "address" in key else "no_reason_recorded" if "reason" in key else "none_recorded"
             add("weakness", code, f, f"{title} holds 'None recorded' under '{f.key}'.", CONTROL)
-        elif f.kind == "pair" and "adjustment" in key and value.strip() not in ("-", ""):
+        elif f.kind == "pair" and re.fullmatch(r"(?:later |subsequent )?adjustments?", key) and value.strip() not in ("-", ""):
+            # (not 'Adjustment journal' on a count sheet: that names the entry itself, not a later correction of it)
             add("register", "later_adjustment_recorded", f, f"{title} records a later adjustment under '{f.key}': {value}.", REGISTER)
         if f.kind == "pair" and "leave date" in key and parse_any_date(value):
             add("register", "leave_date_recorded", f, f"{title} records a leave date of {value}.", PERSONNEL,
