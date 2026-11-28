@@ -107,6 +107,24 @@ def test_accusation_needs_held_documents_and_approval(tmp_path):
     assert len(transport.sent_accusations) == 1
 
 
-def test_live_transport_refuses_placeholder_host():
+def test_live_transport_refuses_placeholder_host(tmp_path):
+    host_file = tmp_path / "host.txt"
+    host_file.write_text("not-set.invalid\n")
     with pytest.raises(NotConfigured):
-        LiveTransport()
+        LiveTransport(host_file)
+    host_file.write_text("api.example.org\n")
+    assert LiveTransport(host_file).host == "api.example.org"
+
+
+def test_empty_answer_is_stored_and_not_resent(tmp_path):
+    class Empty(MockTransport):
+        def fetch_documents(self, transaction_ids):
+            self.sent_ids.extend(transaction_ids)
+            return {}
+
+    client, transport = make(tmp_path, transport=Empty())
+    assert client.request(["A"], reason="x") == {"A": None}
+    assert client.request(["A", "B"], reason="y") == {"A": None, "B": None}
+    assert transport.sent_ids == ["A", "B"]
+    with pytest.raises(UnsupportedAccusation):
+        client.accuse(name="J", employee_number="E", document_refs=["D"], cited_transaction_ids=["A"])

@@ -73,12 +73,12 @@ class MockTransport:
         return {"status": "mock-accepted"}
 
 
-def read_api_host() -> str:
+def read_api_host(host_file: Path = HOST_FILE) -> str:
     """Host of the counted API, shared with the shell guard hook."""
-    host = HOST_FILE.read_text(encoding="utf-8").strip() if HOST_FILE.exists() else ""
+    host = host_file.read_text(encoding="utf-8").strip() if host_file.exists() else ""
     if not host or host.endswith(PLACEHOLDER_SUFFIX):
         raise NotConfigured(
-            f"{HOST_FILE} still holds the placeholder. Put the real API host there first "
+            f"{host_file} still holds the placeholder. Put the real API host there first "
             "(the shell guard reads the same file)."
         )
     return host
@@ -89,8 +89,8 @@ class LiveTransport:
 
     live = True
 
-    def __init__(self) -> None:
-        self.host = read_api_host()
+    def __init__(self, host_file: Path = HOST_FILE) -> None:
+        self.host = read_api_host(host_file)
 
     def fetch_documents(self, transaction_ids: list[str]) -> dict[str, Any]:
         raise NotConfigured("LiveTransport.fetch_documents: API reference not implemented yet.")
@@ -151,6 +151,10 @@ class SampleClient:
         safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in transaction_id)
         return self.cache_dir / f"{safe}.json"
 
+    def has_response(self, transaction_id: str) -> bool:
+        """True once an answer is stored, even an empty one ("nothing behind this ID")."""
+        return self._cache_file(transaction_id).exists()
+
     def cached(self, transaction_id: str) -> Any | None:
         path = self._cache_file(transaction_id)
         if not path.exists():
@@ -163,10 +167,10 @@ class SampleClient:
         """What a request would cost, without sending anything."""
         unique = list(dict.fromkeys(transaction_ids))
         already_sent = set(self.counted_ids())
-        new = [t for t in unique if self.cached(t) is None and t not in already_sent]
-        lost = [t for t in unique if self.cached(t) is None and t in already_sent]
+        new = [t for t in unique if not self.has_response(t) and t not in already_sent]
+        lost = [t for t in unique if not self.has_response(t) and t in already_sent]
         return {
-            "free_from_cache": [t for t in unique if self.cached(t) is not None],
+            "free_from_cache": [t for t in unique if self.has_response(t)],
             "would_send": new,
             "sent_but_no_response_stored": lost,
             "cost": len(new),
@@ -240,7 +244,7 @@ class SampleClient:
         """
         if not document_refs or not cited_transaction_ids:
             raise UnsupportedAccusation("An accusation needs at least one cited document.")
-        missing = [t for t in cited_transaction_ids if self.cached(t) is None]
+        missing = [t for t in cited_transaction_ids if not self.cached(t)]
         if missing:
             raise UnsupportedAccusation(f"Cited but never requested: {missing}")
         earlier = [

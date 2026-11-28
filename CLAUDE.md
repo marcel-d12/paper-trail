@@ -131,8 +131,10 @@ Public repo with README (what, for whom, screenshot, setup, partner technologies
 numbers, disclosure, video link), a 2-minute video, the tool running locally from the event log without network.
 
 
-## Open on Saturday 11:30 (fill in as answers arrive)
+## Open at the start (fill in as answers arrive)
 - API host, API reference and data download: not known yet. `.claude/hooks/sample-api-host.txt` holds a placeholder;
   replace it with the real host as soon as it is known. The sample client refuses live mode until then.
 - Counting technologies (platform, tab Resources): Gradium, Aikido, ClickHouse, Google DeepMind, Tavily, Vonage.
 - Every `<fill in>`, `<from Cortea>` and `<confirm>` above.
+- Sample client: an ID is logged as sent before the call, so a network failure before the request leaves keeps it
+  blocked. Add a way to void such an entry by hand, checked against the leaderboard count, before the first real request.

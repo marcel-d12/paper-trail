@@ -28,8 +28,8 @@ To be documented as each one is wired in: Google DeepMind (Gemini), ClickHouse, 
 
 ## Disclosure
 
-- The code in this repository was written during the hackathon, starting Saturday 28 November 2026, 11:30. The
-  commit history on GitHub shows the times.
+- The code in this repository was written during the hackathon, starting Saturday 28 November 2026 after the opening.
+  The commit history on GitHub shows the times.
 - Prepared before the event and brought along as general tooling: the project instructions in `CLAUDE.md` (the
   working rules and build order) and the request-guard hook with its settings file. Before the event the author
   also practised on Cortea's public July 2026 practice dataset; no code or data from that practice is in this
