@@ -158,9 +158,20 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
   one is found through the requested documents (requester, goods receipt, registry extract, disclosures register).
 - The practice data is in `data/practice/` (ledger: 107,930 lines; records zip: 88 files with `index.csv`).
 
+## Decisions by Marcel (Sat 28 Nov)
+- **Every send is reviewed.** No request and no accusation leaves on an earlier or conditional yes; the go is given
+  for the concrete items shown at that moment. Sending documents to an LLM provider is a send too.
+- **The human stands at the gate, not in the loop:** everything up to the ranked proposal runs without questions;
+  spending units and accusing a person are the two human decisions. The degree of autonomy for requests is a
+  setting (single confirmation, or a budget of units that Marcel releases); accusations always stay with him.
+- **Provability before request count.** Prefer a further document over an accusation at a lower proof level;
+  efficiency is the second criterion, not the first. Never accuse the person on the ledger lines without a document.
+- Benchmark the tool against baselines (accuse the name on the ledger lines; random sampling; monetary unit
+  sampling) on synthetic companies with known truth and on the practice case. No other team's repository is used.
+
 ## Open
-- Marcel registers the team at `/join` and puts the token into `~/.config/bbh/keys.env` as `CORTEA_TOKEN`.
-- `LiveTransport` is still a stub: implement it against `data/reference/openapi.json`.
+- The team "Paper Trails" is registered; the token is in `~/.config/bbh/keys.env` as `CORTEA_TOKEN` (valid until
+  Mon 30 Nov 12:00). `LiveTransport` is implemented; the free `usage` call answered with 0 units on Sat 13:40.
 
 ## Open at the start (older notes; the section above wins where they differ)
 - API host, API reference and data download: not known yet. `.claude/hooks/sample-api-host.txt` holds a placeholder;
