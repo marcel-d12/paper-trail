@@ -12,11 +12,15 @@ with base as (
            any(l.preparer) as prep, any(l.preparer_id) as prep_id, any(l.approver) as appr, any(l.approver_id) as appr_id,
            arraySort(groupUniqArrayIf(l.account_code, l.amount > 0)) as dr,
            arraySort(groupUniqArrayIf(l.account_code, l.amount < 0)) as cr,
-           count() as n_lines, min(l._line) as first_line
+           count() as n_lines, min(l._line) as first_line,
+           -- a ledger that names the counterparty in columns of its own (empty where the dataset has none)
+           anyIf(l.party, l.party != '') as cp_name, anyIf(l.party_id, l.party_id != '') as cp_id
     from ledger_std l group by entry_number
-)
-select *,
-       multiIf(
+),
+staff_ids as (select person_id, any(employee_no) as emp_no from std_staff where person_id != '' group by person_id)
+select base.* except (cp_name),
+       if(st.person_id != '', st.person_id, '') as cp_person,
+       if(cp_name != '', cp_name, multiIf(
            match(memo, '^Correction of keying error - .+ inv '), extract(memo, '^Correction of keying error - (.+) inv '),
            match(memo, '^AP pymt - .+ inv '), extract(memo, '^AP pymt - (.+) inv '),
            match(memo, '^Refund - .+ duplicate pymt'), extract(memo, '^Refund - (.+) duplicate pymt'),
@@ -24,12 +28,12 @@ select *,
            match(memo, '^Wire payment - '), extract(memo, '^Wire payment - (.+?)(?: per agreement| settlement of account| settlement instalment| monthly retainer| membership dues| service fee| rent\\b.*| premium .*| sales tax| payroll withholdings| relocation allowance| property tax .*| purchase of .*| dividend)?$'),
            match(memo, ' credit note '), extract(memo, '^(.+) credit note '),
            match(memo, ' inv '), extract(memo, '^(.+?) inv '),
-           '') as party,
-       extract(memo, ' inv (\\S+)') as inv_ref,
-       extract(memo, 'employee (\\d+)') as employee_no,
+           '')) as party,
+       multiIf(extract(memo, ' inv (\\S+)') != '', extract(memo, ' inv (\\S+)'), cp_name != '', doc, '') as inv_ref,
+       multiIf(extract(memo, 'employee (\\d+)') != '', extract(memo, 'employee (\\d+)'), st.person_id != '', st.emp_no, '') as employee_no,
        extract(memo, ' SR (\\d+)') as sales_rep_no,
        extract(memo, '{entry_number_regex}') as ref_entry
-from base;
+from base left join staff_ids st on st.person_id = base.cp_id;
 
 -- setup: approval limit per person, through the title in the staff record and the authority matrix.
 drop table if exists person_limits;
@@ -44,7 +48,8 @@ left join (select title, any(role) as role, any(approval_limit) as approval_limi
 -- setup: delegations with the person IDs pulled out of "Name (id)".
 drop table if exists delegation_windows;
 create table delegation_windows engine = MergeTree order by to_id as
-select extract(d.from_person, '\\(([^)]+)\\)') as from_id, extract(d.to_person, '\\(([^)]+)\\)') as to_id,
+select if(extract(d.from_person, '\\(([^)]+)\\)') != '', extract(d.from_person, '\\(([^)]+)\\)'), d.from_person) as from_id,
+       if(extract(d.to_person, '\\(([^)]+)\\)') != '', extract(d.to_person, '\\(([^)]+)\\)'), d.to_person) as to_id,
        assumeNotNull(toDateOrNull(d.valid_from)) as valid_from, assumeNotNull(toDateOrNull(d.valid_to)) as valid_to,
        d.scope as scope, d._file as file, d._line as line
 from std_delegations d
@@ -62,7 +67,8 @@ where match(b.text, '^(?:[A-Z]{3} )?[0-9][0-9,]*\\.[0-9]{2}$') and not match(a.t
 drop table if exists declared_interests;
 create table declared_interests engine = MergeTree order by party as
 select if(s.name != '', s.name, d.supplier) as party, toDateOrNull(d.filed_on) as filed, d.employee as employee,
-       extract(d.employee, '\\(([^)]+)\\)') as person_id, d.nature as nature, d._file as file, d._line as line
+       if(extract(d.employee, '\\(([^)]+)\\)') != '', extract(d.employee, '\\(([^)]+)\\)'), d.employee_id) as person_id,
+       d.nature as nature, d._file as file, d._line as line
 from std_disclosures d
 left join (select supplier_id, any(name) as name from std_suppliers where supplier_id != '' group by supplier_id) s on s.supplier_id = d.supplier_id
 where d.supplier not in ('', '-') or s.name != '';

@@ -68,8 +68,35 @@
       "released_by_id",
       "authorised_by_id",
       "authorized_by_id"
+    ],
+    "party": [
+      "counterparty_name",
+      "counterparty",
+      "party_name",
+      "party",
+      "business_partner",
+      "partner_name",
+      "payee_name",
+      "payee",
+      "vendor_name",
+      "supplier_name",
+      "customer_name"
+    ],
+    "party_id": [
+      "counterparty_id",
+      "party_id",
+      "business_partner_id",
+      "partner_id",
+      "payee_id",
+      "vendor_id",
+      "supplier_id",
+      "customer_id"
     ]
   },
+  "optional_ledger_columns": [
+    "party",
+    "party_id"
+  ],
   "record_tables": {
     "staff": {
       "required": {
@@ -186,13 +213,17 @@
           "from",
           "delegator",
           "delegated_by",
-          "from_person"
+          "from_person",
+          "delegator_id",
+          "delegator_name"
         ],
         "to_person": [
           "to",
           "delegate",
           "delegated_to",
-          "to_person"
+          "to_person",
+          "delegate_id",
+          "delegate_name"
         ],
         "valid_from": [
           "valid_from",
@@ -210,7 +241,8 @@
       "optional": {
         "scope": [
           "scope",
-          "purpose"
+          "purpose",
+          "reason"
         ]
       }
     },
@@ -226,7 +258,11 @@
           "employee",
           "declared_by",
           "person",
-          "staff_member"
+          "staff_member",
+          "employee_name",
+          "person_name",
+          "declarant",
+          "declared_by_name"
         ]
       },
       "optional": {
@@ -234,18 +270,29 @@
           "supplier",
           "vendor",
           "counterparty",
-          "party"
+          "party",
+          "entity_name",
+          "entity",
+          "supplier_name",
+          "company"
         ],
         "supplier_id": [
           "supplier_id",
           "vendor_id",
-          "counterparty_id"
+          "counterparty_id",
+          "entity_id"
         ],
         "nature": [
           "nature",
           "interest",
           "description",
           "details"
+        ],
+        "employee_id": [
+          "person_id",
+          "employee_id",
+          "declarant_id",
+          "staff_id"
         ]
       }
     },
@@ -284,7 +331,7 @@
       "exclude": "variance|adjust|count|shrink|write|reserve|cost of"
     },
     "inventory_adjustment": {
-      "include": "stock count|count variance|inventory adjust|stock adjust|shrinkage|inventory write|inventory variance|inventurdifferenz",
+      "include": "stock count|count variance|inventory adjust|stock adjust|shrinkage|inventory write|inventory variance|inventurdifferenz|\\bscrap\\b|obsolescence|inventory write-?offs?",
       "exclude": ""
     },
     "cogs": {
@@ -295,6 +342,11 @@
       "include": "revenue|\\bsales\\b|turnover|umsatz|erl[oö]se",
       "exclude": "tax|steuer|return|discount|deferred|cost of|unearned"
     },
+    "sales_returns": {
+      "include": "sales returns|returns and allowances|sales allowances|credit notes issued|erl[oö]sschm[aä]lerung",
+      "exclude": "",
+      "optional": true
+    },
     "fixed_assets": {
       "include": "property and equipment|property, plant|fixed asset|\\bequipment\\b|machinery|\\bbuildings?\\b|\\bland\\b|vehicles?|sachanlagen|capital work",
       "exclude": "depreciation|accumulated|tax|rent|expense|repairs|maintenance|lease"
@@ -304,7 +356,7 @@
       "exclude": "payable|bank|withh|accrued"
     },
     "accrued": {
-      "include": "accrued expenses|accrued liabilit|^accruals|sonstige r[uü]ckstellung",
+      "include": "accrued expenses|accrued liabilit|^accruals|sonstige r[uü]ckstellung|accrued (operating |other |trade )?liabilit|accrued (expenses|costs|charges)",
       "exclude": "interest"
     },
     "sales_tax": {

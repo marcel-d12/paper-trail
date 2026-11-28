@@ -38,7 +38,13 @@ LEDGER_ROLES = {  # logical role -> accepted header spellings (normalised)
     "account": ("account", "gl_account"),
     "debit": ("debit", "debits", "dr"),
     "credit": ("credit", "credits", "cr"),
+    # a ledger that carries the account in two columns instead of one label
+    "account_number": ("account_number", "account_no", "account_code", "account_id", "gl_account_number", "gl_code"),
+    "account_label": ("account_name", "account_description", "account_text", "gl_account_name"),
 }
+TEXT_SUFFIXES = (".txt", ".md", ".markdown", ".text", ".rst", ".log")   # plain text records: read line by line
+# columns the loader derives; a ledger column of the same name keeps its content under "<name>_src"
+TYPED_COLUMNS = ("posting_date_d", "debit_d", "credit_d", "amount", "line_no", "account_prefix", "account_code", "account_name")
 
 
 # ---- locating files -------------------------------------------------------------------
@@ -216,7 +222,7 @@ def load_records(loader: Loader, records: Path) -> dict:
     doc_rows, file_rows = [], []
     for path in files:
         suffix = path.suffix.lower()
-        if suffix not in (".html", ".htm", ".pdf", ".txt"):
+        if suffix not in (".html", ".htm", ".pdf", *TEXT_SUFFIXES):
             if suffix not in (".csv",):
                 file_rows.append([rel(path), index_rows.get(rel(path), {}).get("kind", ""),
                                   index_rows.get(rel(path), {}).get("title", ""), suffix.lstrip("."), 0, 0, 0, 0, "",
@@ -235,7 +241,7 @@ def load_records(loader: Loader, records: Path) -> dict:
                     if not page_lines:
                         empty_pages.append(page_no)
                     lines += [("page", str(page_no), t) for t in page_lines]
-            elif suffix == ".txt":
+            elif suffix in TEXT_SUFFIXES:
                 lines = [("line", str(i), t.strip()) for i, t in enumerate(read_text(path).split("\n"), start=1) if t.strip()]
             else:
                 lines = [("line", str(line), t) for line, t in html_text_lines(read_text(path))]
@@ -283,8 +289,11 @@ def load_ledger(loader: Loader, path: Path, chart: dict[str, str]) -> dict:
     fh = open_text(path)
     reader = csv.reader(fh)
     header = next(reader)
-    cols = unique_names(header)
-    role = {r: next((c for c in cols if c in names), None) for r, names in LEDGER_ROLES.items()}
+    cols = [c + "_src" if c in TYPED_COLUMNS else c for c in unique_names(header)]
+    plain = lambda c: c[:-4] if c.endswith("_src") and c[:-4] in TYPED_COLUMNS else c
+    role = {r: next((c for c in cols if plain(c) in names), None) for r, names in LEDGER_ROLES.items()}
+    if not role["account"]:      # no single label: the account number is the key, the name column its text
+        role["account"] = role["account_number"]
     idx = {c: i for i, c in enumerate(cols)}
 
     def stream():
@@ -322,7 +331,11 @@ def load_ledger(loader: Loader, path: Path, chart: dict[str, str]) -> dict:
         local["credit"] += credit or zero
         label = row[idx[role["account"]]] if role["account"] else ""
         if label not in split_cache:
-            split_cache[label] = split_account(label, chart)
+            if role["account"] == role["account_number"] and role["account_number"]:
+                name = row[idx[role["account_label"]]].strip() if role["account_label"] else chart.get(label.strip(), "")
+                split_cache[label] = ("", label.strip(), name)
+            else:
+                split_cache[label] = split_account(label, chart)
         loader.insert("ledger_raw", [row + [line]])
     fh.close()
     loader.flush("ledger_raw")

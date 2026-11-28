@@ -13,7 +13,7 @@ select b.*,
            has(cr_roles, 'payables') and not has(dr_roles, 'cash'), 'supplier_invoice',
            has(dr_roles, 'payables'), 'supplier_credit',
            has(dr_roles, 'cash') and has(cr_roles, 'receivables'), 'customer_receipt',
-           has(cr_roles, 'receivables') and has(dr_roles, 'revenue'), 'credit_note',
+           has(cr_roles, 'receivables') and (has(dr_roles, 'revenue') or has(dr_roles, 'sales_returns')), 'credit_note',
            has(dr_roles, 'receivables') and has(cr_roles, 'revenue'), 'customer_invoice',
            has(dr_roles, 'cogs') and has(cr_roles, 'inventory'), 'inventory_issue',
            has(cr_roles, 'inventory') and has(dr_roles, 'inventory_adjustment'), 'stock_write_down',
@@ -24,12 +24,15 @@ select b.*,
            'journal') as shape
 from entries_base b;
 
--- setup: what each source mostly carries. A source whose cash payments are entered by many different people is the expense-claims source.
+-- setup: what each source mostly carries. A source whose cash payments are entered by many different people is the
+-- expense-claims source; so is one whose cash payments name a member of staff as the counterparty (where the ledger
+-- carries the counterparty in a column of its own).
 drop table if exists source_roles;
 create table source_roles engine = MergeTree order by src as
 select src, sum(n) as entries, max(preps) as preparers, argMax(shape, n) as main_role, round(max(n) / sum(n), 3) as main_share,
-       toUInt8(sumIf(n, shape = 'cash_out') / sum(n) >= 0.5 and max(preps) >= {claims_min_preparers}) as is_claims
-from (select e.src as src, e.shape as shape, count() as n, any(p.preps) as preps
+       toUInt8(sumIf(n, shape = 'cash_out') / sum(n) >= 0.5
+               and (max(preps) >= {claims_min_preparers} or sumIf(n_staff, shape = 'cash_out') >= 0.8 * sumIf(n, shape = 'cash_out'))) as is_claims
+from (select e.src as src, e.shape as shape, count() as n, any(p.preps) as preps, countIf(e.cp_person != '') as n_staff
       from entries_shaped e join (select src, uniqExact(prep_id) as preps from entries_shaped group by src) p on p.src = e.src
       group by e.src, e.shape)
 group by src;

@@ -154,7 +154,8 @@ def map_account_roles(accounts: list[dict], spec: dict[str, dict]) -> tuple[list
                 continue
             found.append(a)
         if not found:
-            unmapped.append(role)
+            if not pattern.get("optional"):
+                unmapped.append(role)
             continue
         for a in sorted(found, key=lambda a: -int(a.get("entries") or 0)):
             taken.add(a["account_code"])
@@ -277,7 +278,8 @@ def setup(config: dict) -> dict:
     select += [f"{_q(c)} as {c}" for c in typed if c in columns.get("ledger", [])]
     db.command("drop view if exists ledger_std")
     db.command(f"create view ledger_std as select {', '.join(select)} from ledger")
-    roles["unmapped"] += [f"ledger column '{role}'" for role, col in ledger_map.items() if col is None]
+    optional = set(spec.get("optional_ledger_columns", []))   # e.g. a counterparty column: most ledgers carry it in the memo
+    roles["unmapped"] += [f"ledger column '{role}'" for role, col in ledger_map.items() if col is None and role not in optional]
 
     # 2. record tables
     record_tables = {t: {"columns": c, "rows": rows.get(t, 0)} for t, c in columns.items() if t.startswith("rec_")}
