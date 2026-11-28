@@ -377,6 +377,15 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                 f"{title}: the billing release{' of ' + order.value if order else ''} was overridden by {ctx.name_of(user)}.",
                 CONTROL, user, record=order.value if order else None)
 
+    if any(w in norm_text(title) for w in PERSONNEL_TITLE_WORDS) and (subject := _owner_of(document, ctx)):
+        held = [f for f in document.pairs() if not _is_none(f.value) and f.value.strip() not in ("", "-")
+                and ("address" in norm_key(f.key) or ("account" in norm_key(f.key) and ACCOUNT_VALUE.match(f.value)))]
+        anchor = next((f for f in document.pairs() if norm_key(f.key) in ("person id", "employee number", "employee no")), None)
+        if anchor is not None:
+            add("register", "personnel_file_read", anchor,
+                f"{title} of {ctx.name_of(subject)} is on file ({', '.join(dict.fromkeys(f.key for f in held)) or 'no address or account in it'}).",
+                PERSONNEL, subject, details=len(held))
+
     # ---- who did what on this one document
     prepared, approved, recorded = roles.get("prepared by"), roles.get("approved by"), roles.get("approval recorded by")
     for fact in facts:
@@ -1658,6 +1667,8 @@ def referenced_entries(documents: Iterable[Document], pattern: re.Pattern) -> se
 
 # ---- the ledger file, read directly (no database) -------------------------------------------
 
+MAX_ENTRY_LINES = 40   # lines kept per looked-up entry (account, debit, credit, verbatim text)
+
 def lookup_entries(ledger_path: Path, wanted: set[str], dataset_dir: Path | None = None) -> dict[str, dict]:
     """First line of each wanted entry: physical line, verbatim text and the columns found by tolerant name."""
     from engine.parse import open_text  # not the loader: this also runs inside the cockpit, which has no database
@@ -1682,19 +1693,29 @@ def lookup_entries(ledger_path: Path, wanted: set[str], dataset_dir: Path | None
                    "document_number": column("document"), "posting_date": column("date"),
                    "preparer_id": column("preparer", "id"), "approver_id": column("approver", "id"),
                    "preparer": column("preparer", exclude=("id",)), "approver": column("approver", exclude=("id",))}
+        account_col, debit_col, credit_col = column("account"), column("debit"), column("credit")
+        pick = lambda row, i: row[i] if i is not None and i < len(row) else ""
         for row in reader:
-            if len(row) > entry_col and row[entry_col] in wanted and row[entry_col] not in out:
-                out[row[entry_col]] = {"entry_number": row[entry_col], "line": reader.line_num,
-                                       **{k: (row[i] if i is not None and i < len(row) else "") for k, i in columns.items()}}
-                if len(out) == len(wanted):
-                    break
-    lines = {info["line"]: number for number, info in out.items()}
+            if len(row) <= entry_col or row[entry_col] not in wanted:
+                continue
+            if row[entry_col] not in out:
+                out[row[entry_col]] = {"entry_number": row[entry_col], "line": reader.line_num, "lines": [],
+                                       **{k: pick(row, i) for k, i in columns.items()}}
+            if account_col is not None and len(out[row[entry_col]]["lines"]) < MAX_ENTRY_LINES:
+                out[row[entry_col]]["lines"].append({"line": reader.line_num, "account": pick(row, account_col),
+                                                     "debit": pick(row, debit_col), "credit": pick(row, credit_col)})
+    first = {info["line"]: number for number, info in out.items()}
+    every = {line["line"]: line for info in out.values() for line in info["lines"]}
     relative = str(Path(ledger_path).relative_to(dataset_dir)) if dataset_dir else Path(ledger_path).name
     with open_text(ledger_path) as fh:
-        last = max(lines) if lines else 0
+        last = max(list(first) + list(every)) if first else 0
         for number, text in enumerate(fh, start=1):
-            if number in lines:
-                out[lines[number]].update(quote=text.rstrip("\r\n"), file=relative)
+            if number in first:
+                out[first[number]].update(quote=text.rstrip("\r\n"), file=relative)
+            if number in every:
+                every[number]["quote"] = text.rstrip("\r\n")
             if number >= last:
                 break
+    for info in out.values():                              # a line whose text does not resolve is not cited
+        info["lines"] = [line for line in info["lines"] if info["entry_number"] in line.get("quote", "")]
     return {k: v for k, v in out.items() if k in v.get("quote", "")}  # an entry whose line does not resolve is not cited

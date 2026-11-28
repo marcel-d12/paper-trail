@@ -439,6 +439,12 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         elif identity:
             decide("payee_not_in_master", REFUTED, f"the payee's account or address ties it to {who}, who is not the named payee",
                    identity, "the tie between counterparty and person")
+        elif with_code({"personnel_file_read"}, mine):
+            # the document that could decide it is on file and was compared (address, accounts, household): no match
+            on_file = with_code({"personnel_file_read"}, mine)
+            decide("payee_not_in_master", UNDECIDED, f"no agreement is on file, and the personnel file of {who} is on file and was "
+                   f"compared with the payee's address, account and owner: neither the home address, nor an account, nor a "
+                   f"household member of {who} matches. Nothing ties the payee to {who}", on_file[:1])
         else:
             decide("payee_not_in_master", UNDECIDED, EXPLANATION_BY_KEY["payee_not_in_master"]["undecided"])
 
@@ -612,7 +618,9 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     if outcome == HOLDS:
         note = f"The innocent explanation holds for {who}: {holding[0]['why']}"
     elif capped:
-        note = f"{who} is named only in a routine role: on the lines, and may only be doing their job. Capped at level 2."
+        where = "; ".join(dict.fromkeys(f"'{_get(f, 'label')}' in {_opt(f, 'document_title') or 'a document'}" for f in acting[:3]))
+        note = (f"{who} is named only in a routine role: on the lines, and may only be doing their job. Level 2 means no more "
+                f"than that a document names them ({where}). Capped at level 2.")
         open_rows = list(dict.fromkeys(d["why"] for d in decided if d["outcome"] == UNDECIDED))
         if open_rows:
             note += " The case itself is undecided: " + "; ".join(open_rows) + "."
