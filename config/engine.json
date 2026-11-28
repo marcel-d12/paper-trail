@@ -1,20 +1,21 @@
 {
   "_note": "PRELIMINARY AND UNCALIBRATED. Every number in this file is a first guess made before any document was requested. They are named so the UI can show the calculation; they will be calibrated against the practice case. Ratios are multiplied as if the rules were independent, which they are not.",
   "calibrated": false,
+  "practice_counts_note": "What the practice case (one company, six people, three found by 28 Nov 22:00) lets us count; these counts moved five ratios on 28 Nov and nothing else. 14_recurring_payee_outside_usual_channel: 2 of 2 flagged payees confirmed by the practice API. 12_payee_not_in_master without rule 14: 0 of 14 recurring payees of the finance manager established (93 wires asked). 50_expense_claims as narrowed to single odd amounts: 1 of 1 flagged employee confirmed (19 of 19 entries); 55_claims_near_threshold: 0 of 1 asked (73 entries). 51_payroll_gap and 53_pay_after_final_pay: 0 of 2 cases (a recorded rehire, a withdrawn resignation). A family with only look-alikes in the small practice company can still hold real cases in the larger one, so no ratio was set below 2 for that reason.",
   "prior_odds": 0.05,
   "likelihood_ratios": {
     "10_self_approval": 8,
     "11_approval_over_limit": 1.5,
-    "12_payee_not_in_master": 3,
+    "12_payee_not_in_master": 2,
     "20_fast_payment": 6,
     "21_duplicate_payment": 5,
     "22_split_below_limit": 3,
     "30_credit_after_year_end": 4,
     "40_inventory_adjustment": 2,
-    "50_expense_claims": 6,
+    "50_expense_claims": 8,
     "60_capitalised_services": 4,
     "70_accrual_not_reversed": 3,
-    "51_payroll_gap": 12,
+    "51_payroll_gap": 6,
     "23_late_declaration": 6,
     "24_price_drift": 2,
     "31_customer_funded": 6,
@@ -22,12 +23,14 @@
     "33_year_end_outlier_invoice": 3,
     "41_stock_write_up": 2,
     "52_headcount_control_total": 6,
-    "53_pay_after_final_pay": 10,
+    "53_pay_after_final_pay": 5,
     "25_supplier_paid_within_days": 1.5,
     "26_new_supplier_paid_within_days": 2,
     "27_split_orders_cluster": 4,
     "54_payroll_without_reporting_line": 8,
-    "61_expense_moved_to_fixed_assets": 5
+    "61_expense_moved_to_fixed_assets": 5,
+    "14_recurring_payee_outside_usual_channel": 10,
+    "55_claims_near_threshold": 1.3
   },
   "default_likelihood_ratio": 2,
   "modifiers": {
@@ -75,7 +78,11 @@
     "split_cluster_min": 3,
     "split_cluster_tail": 0.01,
     "expense_account_min_entries": 3,
-    "new_supplier_min_days": 30
+    "new_supplier_min_days": 30,
+    "payee_recurring_min": 3,
+    "payee_channel_max": 2,
+    "payee_channel_min_usual": 4,
+    "payee_channel_factor": 4
   },
   "export": {
     "max_signals_per_case": 25,
