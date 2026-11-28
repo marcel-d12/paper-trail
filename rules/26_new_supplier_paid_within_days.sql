@@ -1,4 +1,5 @@
 -- note: an aggravating circumstance for rule 25, kept as its own rule so that its weight is visible: both hit the same supplier and their ratios multiply.
+-- note: the signals are a few typical invoices of the supplier (those nearest its median invoice amount), not its largest ones: any of them leads to the purchase order and the master record, and the flagged amount stays a typical exposure instead of the supplier's whole volume, which the detail states.
 -- criterion: A supplier that is paid within days as a rule (rule 25) first appears in the ledger during the year: its first invoice comes at least a set number of days after the ledger starts, and with its number of invoices a supplier that had been there from the start would almost certainly show one earlier (the chance of so late a first invoice, with dates spread evenly, is below a set tail probability).
 -- exoneration: An employee declared an interest in this supplier in the register on or before its first posting (a disclosed related party).
 -- kind: cash_out
@@ -15,8 +16,10 @@ with s as (select * from supplier_pay_stats
                      pow(greatest(1 - waited / (select days from ledger_span), 0), f.invoices) as tail
               from supplier_first_seen f where f.party in (select party from s)),
      inv as (select e.entry_number as entry_number, e.party as party, e.amt as amt, e.appr_id as appr_id, e.prep_id as prep_id,
-                    row_number() over (partition by e.party order by e.amt desc, e.entry_number) as rk
-             from entries e where e.role = 'supplier_invoice'
+                    row_number() over (partition by e.party order by abs(e.amt - t.typical), e.entry_number) as rk
+             from entries e join (select party, quantileExact(0.5)(amt) as typical from entries where role = 'supplier_invoice' group by party) t
+                  on t.party = e.party
+             where e.role = 'supplier_invoice'
                and e.party in (select party from late where waited >= {new_supplier_min_days:UInt32} and tail < {new_supplier_tail:Float64})),
      decl as (select d0.party as party, min(d0.filed_on) as first_filed, argMin(d0.employee, d0.filed_on) as declared_by,
                      argMin(d0.file, d0.filed_on) as reg_file, argMin(d0.line, d0.filed_on) as reg_line

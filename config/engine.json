@@ -68,7 +68,7 @@
     "always_fast_min_invoices": 3,
     "always_fast_min_company_days": 14,
     "always_fast_ratio": 0.34,
-    "always_fast_max_signals": 10,
+    "always_fast_max_signals": 3,
     "new_supplier_tail": 0.1,
     "split_cluster_days": 7,
     "split_cluster_floor": 0.25,
