@@ -1173,3 +1173,238 @@ def test_a_record_that_states_holder_creator_and_who_entered_the_bank_details_it
     assert not {"pay_account_held_by_other", "acted_on_record_paid_to_another"} & codes(usual)
     for user in ("U2", "U3"):
         assert proof.assess(user, usual, rules=["payroll_gap"], subject_user="U1")["explanation"]["follow_up"] == "none"
+
+
+# ---- round four: a household of two employees, pay that an HR action covers, what redirects pay, a declared account ----
+
+SHARED = "5 Shared Street; Town"
+OWN_PAYEE = "Record,Payee setup record\nAccount,ACCT-000700700\nPayee name as keyed,{name}\nAddress as keyed,{address}\n"
+OWN_BANK = "Record,Bank details on file\nAccount,ACCT-000700700\nAccount holder,{name}\nHolder address,{address}\n"
+FILE_HOME = """<html><body><h1>Personnel file</h1>
+<table class="kv"><tr><th>Person ID</th><td>{person}</td></tr><tr><th>Home address</th><td>{address}</td></tr>
+<tr><th>Payroll account</th><td>{account}</td></tr></table>
+<h3>Emergency contacts and household</h3>
+<table><thead><tr><th>Contact</th><th>Relationship</th><th>Address</th></tr></thead>
+<tbody><tr><td>{contact}</td><td>sibling</td><td>{address}</td></tr></tbody></table>
+</body></html>
+"""
+
+
+def stored_answers(*answers):
+    return [(tid, [(f"d-{tid}-{i}", read_bytes(text.encode(), name)) for i, (name, text) in enumerate(texts.items(), start=1)])
+            for tid, texts in answers]
+
+
+def test_two_employees_at_one_address_are_a_household_and_no_tie():
+    context = Context(people(), {}, entry_pattern_from(ONE))
+    payee = lambda name: {"payee_setup-1.csv": OWN_PAYEE.format(name=name, address=SHARED),
+                          "account_holder-1.csv": OWN_BANK.format(name=name, address=SHARED)}
+    other = lambda contact="Somebody Else", account="ACCT-000900900": (
+        "TX-2026-0000402", {"personnel_file-2.html": FILE_HOME.format(person="U2", address=SHARED, account=account, contact=contact)})
+    # the record names employee U1 as payee and holder; the personnel file of U2 gives the same home address: no tie to U2
+    assert entity_ties(stored_answers((ONE, payee("Example Person One")), other()), context) == {}
+    # the same address under a payee who is no employee is the tie it always was
+    ties = entity_ties(stored_answers((ONE, payee("Outside Person")), other()), context)
+    assert {f.code for f in ties[ONE]} == {"counterparty_address_is_employee_address", "counterparty_address_is_household_address"}
+    assert {f.person_id for f in ties[ONE]} == {"U2"}
+    # ties by name and by account are not touched
+    by_name = entity_ties(stored_answers((ONE, payee("Example Person One")), other(contact="Example Person One")), context)
+    assert {f.code for f in by_name[ONE]} == {"account_holder_is_household_member"} and {f.person_id for f in by_name[ONE]} == {"U2"}
+    by_account = entity_ties(stored_answers((ONE, payee("Example Person One")), other(account="ACCT-000700700")), context)
+    assert {f.code for f in by_account[ONE]} == {"counterparty_account_is_employee_account"}
+
+
+LEAVER_ENTRIES = {ONE: {"entry_number": ONE, "source": "Payroll", "memo": "Payroll 2026-01 employee 1001 severance", "document_number": "",
+                        "preparer_id": "", "posting_date": "01/25/2026", "line": 3, "file": "raw/ledger.csv",
+                        "quote": f"{ONE},01/25/2026,Payroll,Payroll 2026-01 employee 1001 severance"}}
+LEAVER_FILE = """Record,Personnel file
+Person ID,U1
+Employee,Example Person One
+Manager,Example Person Four (U4)
+Leave date,2026-01-10
+Home address,5 Shared Street; Town
+Payroll account,ACCT-000111222
+
+HR action,Effective on,Amount,Reference
+{actions}
+"""
+LEAVER_HISTORY = """Record,Change history about a ledger entry
+
+Changed at,Changed by,Record,Record type,Field,Old value,New value
+2026-01-08 09:00,Example Person Four (U4),U1,people,leave_date,-,2026-01-10
+2026-01-11 16:30,Example Person Two (U2),U1,people,payroll_status,leaver,active
+
+HR actions on the employee record
+HR action,Effective on,Amount,Approved by,Reference
+{actions}
+"""
+LEAVER_PAYSLIP = """<html><body><h1>Payslip</h1>
+<table class="kv"><tr><th>Person ID</th><td>U1</td></tr><tr><th>Pay period</th><td>2026-01</td></tr>
+<tr><th>Pay type</th><td>severance</td></tr><tr><th>Paid to account</th><td>ACCT-000111222</td></tr></table>
+{net}
+</body></html>
+"""
+NET_PAY = '<div class="net"><span class="l">Net pay</span><span class="v">USD {amount}</span></div>'
+SEVERANCE = ("severance_agreement,2026-01-10,\"9,915.37\",HR-501\ntermination,2026-01-10,0.00,HR-500",
+             "severance_agreement,2026-01-10,9915.37,Example Person Four (U4),HR-501\n"
+             "termination,2026-01-10,0.00,Example Person Four (U4),HR-500")
+LEFT_ONLY = ("termination,2026-01-10,0.00,HR-500", "termination,2026-01-10,0.00,Example Person Four (U4),HR-500")
+
+
+def leaver(net="3,290.41", holder="Example Person One", actions=SEVERANCE):
+    """A payment after the leave date: payslip, personnel file, change history, the bank's record and the payee setup."""
+    texts = {"payslip-1.html": LEAVER_PAYSLIP.format(net=NET_PAY.format(amount=net) if net else ""),
+             "personnel_file-1.csv": LEAVER_FILE.format(actions=actions[0]),
+             "entry_change_history-1.csv": LEAVER_HISTORY.format(actions=actions[1]),
+             "account_holder-1.csv": f"Record,Bank details on file\nAccount,ACCT-000111222\nAccount holder,{holder}\nHolder address,{SHARED}\n",
+             "payee_setup-1.csv": f"Record,Payee setup record\nAccount,ACCT-000111222\nPayee name as keyed,{holder}\nAddress as keyed,{SHARED}\n"}
+    return facts_of(texts, LEAVER_ENTRIES)
+
+
+def test_a_label_and_its_value_as_two_sibling_spans_are_read_as_a_pair():
+    slip = read_bytes(LEAVER_PAYSLIP.format(net=NET_PAY.format(amount="3,290.41")).encode(), "payslip-1.html")
+    net = slip.get("net pay")
+    assert net is not None and net.value == "USD 3,290.41" and amount_of(net.value) is not None
+    # a bold company name followed by a reference in a page header is not a label with its value
+    header = read_bytes(b'<html><body><div class="bar"><b>Our Own Company Inc</b><span>TX-2026-0000001</span></div>'
+                        b'<div><span>Person Two (U2)</span><span>2026-01-04 11:37</span></div><h1>Mail</h1></body></html>', "mail.html")
+    assert [f.key for f in header.fields if f.kind == "pair"] == []
+
+
+def test_an_hr_action_that_agrees_a_payment_covers_pay_after_the_final_pay():
+    facts = leaver()
+    agreed = [f for f in facts if f.code == "leaver_payment_agreed"]
+    assert len(agreed) == 2 and {f.detail["amount"] for f in agreed} == {"9915.37"}            # personnel file and change history
+    assert [f.detail["approved_by"] for f in agreed if f.detail["approved_by"]] == ["U4"] and all(f.person_id is None for f in agreed)
+    assert {"termination_recorded", "paid_after_leave_date", "account_holder_is_named_payee"} <= codes(facts)
+    within = one(facts, "net_pay_within_agreed_payment")
+    assert within.quote == "USD 3,290.41" and "an instalment, not above the agreed amount" in within.statement
+    assert within.detail == {"net_pay": "3290.41", "agreed": "9915.37", "reference": "HR-501", "approved_by": "U4", "equal": False}
+    assert len(within.support) == 1 and "9915.37" in within.support[0]["quote"]                 # the row that names the approver
+    assert "payroll_record_changed_after_leave" in codes(facts, "U2")                           # the status set the day after leaving
+    assert one(facts, "payroll_record_changed").detail["field"] in ("leave_date", "payroll_status")
+    # it holds for the leaver, for whoever set the leave date and for whoever set the status so that the payment could run
+    for user in ("U1", "U2", "U4"):
+        result = proof.assess(user, facts, rules=["pay_after_final_pay"], subject_user="U1")
+        told = row(result, "payroll_gap")
+        assert told["outcome"] == proof.HOLDS and result["explanation"]["outcome"] == proof.HOLDS and result["level"] <= 2, user
+        assert "approved by Example Person Four (U4)" in told["why"] and "employee's own" in told["why"]
+        assert proof.RATIO_INNOCENT in ratio_names(result)
+    assert "equal to the agreed amount" in one(leaver(net="9,915.37"), "net_pay_within_agreed_payment").statement
+
+
+def test_a_net_pay_above_the_agreed_amount_or_none_to_compare_leaves_the_case_open():
+    over = leaver(net="10,000.00")
+    too_much = one(over, "net_pay_exceeds_agreed_payment")
+    assert too_much.type == "control" and too_much.detail["over"] == "84.63" and "exceeds the 9,915.37 agreed" in too_much.statement
+    assert "net_pay_within_agreed_payment" not in codes(over)
+    for user in ("U1", "U2"):
+        result = proof.assess(user, over, rules=["pay_after_final_pay"], subject_user="U1")
+        assert row(result, "payroll_gap")["outcome"] == proof.UNDECIDED and "exceeds" in row(result, "payroll_gap")["why"]
+        assert result["level"] == 2 and result["explanation"]["outcome"] == proof.UNDECIDED
+    no_net = leaver(net=None)
+    assert not {"net_pay_within_agreed_payment", "net_pay_exceeds_agreed_payment"} & codes(no_net)
+    open_ = proof.assess("U1", no_net, rules=["pay_after_final_pay"], subject_user="U1")
+    assert row(open_, "payroll_gap")["outcome"] == proof.UNDECIDED and "no net pay" in row(open_, "payroll_gap")["why"]
+    # a leaving without any agreed payment covers nothing
+    bare = leaver(actions=LEFT_ONLY)
+    assert "leaver_payment_agreed" not in codes(bare) and "termination_recorded" in codes(bare)
+    assert row(proof.assess("U1", bare, rules=["pay_after_final_pay"], subject_user="U1"), "payroll_gap")["outcome"] == proof.UNDECIDED
+
+
+def test_a_pay_account_held_by_another_employee_of_the_household_stays_open_and_asks_for_nothing():
+    facts = leaver(holder="Example Person Three")
+    household = one(facts, "account_holder_lives_with_employee")
+    assert household.person_id is None and household.family == "personnel" and "one household" in household.statement
+    assert SHARED in household.quote and SHARED in household.support[0]["quote"]             # the bank's record and her own personnel file
+    assert household.support[0]["id"] != household.document_id
+    assert one(facts, "pay_account_held_by_other").person_id == "U3"
+    assert not [f for f in facts if f.family == "identity" and f.person_id == "U1"]          # the shared address ties nobody
+    assert "acted_on_record_paid_to_another" not in codes(facts)                             # a leave date and a status redirect nothing
+    for user, text in (("U1", "tied to nobody who acted"), ("U2", "decides nothing about where the pay goes"),
+                       ("U4", "decides nothing about where the pay goes"), ("U3", "a tie without an act")):
+        result = proof.assess(user, facts, rules=["pay_after_final_pay"], subject_user="U1", person_name=people()[user]["name"])
+        told = row(result, "payroll_gap")
+        assert told["outcome"] == proof.UNDECIDED and result["level"] == 2 and result["explanation"]["follow_up"] == "none", user
+        assert "one household" in told["why"] and "The payment itself is agreed" in told["why"] and text in told["why"], user
+
+
+def test_setting_a_status_is_still_an_act_for_the_refutation_but_asks_for_no_personnel_file():
+    status = dict(field="payroll_status", new="active")
+    alone = ghost(**status)
+    assert "acted_on_record_paid_to_another" not in codes(alone) and one(alone, "payroll_record_changed").detail["field"] == "payroll_status"
+    setter = proof.assess("U2", alone, rules=["pay_far_above_peers"], subject_user="U1", person_name="Example Person Two")
+    assert row(setter, "payroll_gap")["outcome"] == proof.UNDECIDED and setter["explanation"]["follow_up"] == "none"
+    # tie and act with the same person: the holder is the partner of whoever set the status
+    tied = ghost(**status, file_of_two=FILE_OF_TWO.format(contact="Outside Person", address="1 Other Way; Otherton"))
+    both = proof.assess("U2", tied, rules=["pay_far_above_peers"], subject_user="U1", person_name="Example Person Two")
+    assert row(both, "payroll_gap")["outcome"] == proof.REFUTED and both["level"] >= 3
+
+
+def test_the_pay_period_is_the_payslips_own_and_no_hours_after_leaving_are_no_mark_of_a_phantom():
+    statement = "Record,Account statement extract\nPeriod,2025-01-01..2026-01-31\n"
+    sheet = "Record,Timesheet and attendance summary\nPerson ID,U1\n\nPeriod,Regular hours,Overtime hours\n2025-12,160,0\n{row}"
+    slip = lambda period: text_receipt(["Payslip", "Person ID U1", f"Pay period {period}", "Paid to account ACCT-000111222",
+                                        "NET PAY USD 3,290.41"], name="payslip-1.pdf")
+    base = {"bank_statement-1.csv": statement, "payslip-1.pdf": slip("2026-01"),
+            "personnel_file-1.csv": LEAVER_FILE.format(actions=SEVERANCE[0])}
+    worked = facts_of({**base, "timesheet-1.csv": sheet.format(row="2026-01,40,0\n")}, LEAVER_ENTRIES)
+    assert one(worked, "time_record_for_pay_period").detail["period"] == "2026-01"            # not the span of the statement
+    assert not {"no_time_record_for_pay_period", "no_time_record_after_leaving"} & codes(worked)
+    assert one(worked, "net_pay_within_agreed_payment").quote == "NET PAY USD 3,290.41"       # the line of the PDF's text layer
+    # an instalment in the month after the leaving: no hours, and none are expected
+    idle = facts_of({**base, "payslip-1.pdf": slip("2026-02"), "timesheet-1.csv": sheet.format(row="")}, LEAVER_ENTRIES)
+    after = one(idle, "no_time_record_after_leaving")
+    assert after.type == "register" and "none are expected" in after.statement and "no_time_record_for_pay_period" not in codes(idle)
+    # before the leave date the missing hours stay what they were
+    employed = facts_of({**base, "payslip-1.pdf": slip("2026-02"), "timesheet-1.csv": sheet.format(row=""),
+                         "personnel_file-1.csv": LEAVER_FILE.format(actions=SEVERANCE[0]).replace("2026-01-10", "2026-03-10")},
+                        LEAVER_ENTRIES)
+    assert "no_time_record_for_pay_period" in codes(employed) and "no_time_record_after_leaving" not in codes(employed)
+
+
+SUPPLIER_OF_STAFF = {
+    "vendor_master-1.csv": "Record,Supplier master data\nNumber,V-9\n\nSupplier ID,Name,Remittance account\nV-9,Vendor Nine,ACCT-000444555\n",
+    "purchase_order-1.csv": ORDER.format(category="goods", terms="5 days"),
+    "ap_voucher-1.csv": VOUCHER_DATES,
+    "payment_instruction-1.csv": ("Record,Payment run instruction\nJournal entry,TX-2026-0000001\nPayment date,2026-01-14\n"
+                                  "Supplier,Vendor Nine (V-9)\nBeneficiary account,ACCT-000444555\n"),
+    "account_holder-1.csv": "Record,Bank details on file\nAccount,ACCT-000444555\nAccount holder,Example Person Two\n",
+    "entry_change_history-1.csv": ("Record,Change history about a ledger entry\nSupplier onboarded on,2026-01-07\n"
+                                   "Supplier onboarded by,Example Person One (U1)\n"),
+}
+
+
+def test_a_supplier_paid_into_an_employees_account_stays_cleared_when_she_declared_it_before_the_onboarding():
+    """The practice API established neither the employee who holds the account nor the requester (100 entries asked)."""
+    declared = facts_of({**SUPPLIER_OF_STAFF, "register-1.csv": FILLED_REGISTER})      # filed on 2026-01-02 by U2, five days before
+    assert "paid_account_not_held_by_supplier" in codes(declared) and "interest_disclosed" in codes(declared, "U2")
+    assert [f for f in declared if f.family == "identity" and f.person_id == "U2"]     # the bank names her as holder of the paid account
+    holder = proof.assess("U2", declared, rules=["supplier_paid_within_days"], person_name="Example Person Two")
+    assert row(holder, "interest")["outcome"] == proof.HOLDS and holder["explanation"]["outcome"] == proof.HOLDS and holder["level"] <= 2
+    assert proof.RATIO_INNOCENT in ratio_names(holder) and proof.RATIO_REFUTED not in ratio_names(holder)
+    requester = proof.assess("U1", declared, rules=["supplier_paid_within_days"], person_name="Example Person One")
+    assert requester["explanation"]["outcome"] == proof.HOLDS and requester["level"] <= 2
+    # without the declaration the same tie stays open for her (a tie without an act), and nobody is refuted
+    silent = facts_of({**SUPPLIER_OF_STAFF, "register-1.csv": EMPTY_REGISTER})
+    open_ = proof.assess("U2", silent, rules=["supplier_paid_within_days"], person_name="Example Person Two")
+    assert open_["explanation"]["outcome"] != proof.REFUTED and open_["level"] <= 2
+
+
+ASSET_RECORD = """<html><body><h1>Fixed asset register entry</h1>
+<table class="kv"><tr><th>Purchase order</th><td>PO-7001</td></tr><tr><th>Supplier invoice</th><td>A-1</td></tr></table>
+<table><thead><tr><th>Asset</th><th>Serial</th><th>In service</th><th>Cost</th><th>Life (months)</th></tr></thead>
+<tbody><tr><td>FA-0000001</td><td>SN-1</td><td>2026-01-04</td><td>11,711.97</td><td>60</td></tr></tbody></table>
+</body></html>
+"""
+
+
+def test_a_record_type_no_check_knows_is_read_and_passes_without_a_judgement():
+    asset = read_bytes(ASSET_RECORD.encode(), "asset_record-1.html")
+    assert asset.status == READ and asset.title == "Fixed asset register entry"
+    assert {f.key: f.value for f in asset.fields if f.kind == "cell"}["Cost"] == "11,711.97"
+    facts = facts_of({"asset_record-1.html": ASSET_RECORD, "unknown_form-1.csv": "Record,Something never seen before\nColour,green\n"})
+    assert not [f for f in facts if f.person_id or f.type in ("control", "link", "weakness")]
+    with_order = facts_of({"purchase_order-1.csv": ORDER.format(category="goods", terms="15 days"), "asset_record-1.html": ASSET_RECORD})
+    assert codes(with_order) == codes(facts_of({"purchase_order-1.csv": ORDER.format(category="goods", terms="15 days")}))
+    assert proof.assess("U1", facts, rules=["costs_to_fixed_assets"])["level"] == 0

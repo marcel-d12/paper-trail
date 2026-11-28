@@ -54,6 +54,10 @@ TIME_WORDS = ("timesheet", "attendance", "time record", "time sheet")
 HOUR_WORDS = ("hours", "hrs", "days worked")
 WITHDRAWN_WORDS = ("resignation_withdrawn", "resignation withdrawn", "withdrawn", "withdrawal of resignation", "rescind")
 LEAVING_WORDS = ("terminat", "resign", "leaver", "dismiss", "end of contract")
+# an HR action that agrees a payment to somebody who leaves: it covers pay after the final pay, up to its amount
+LEAVER_PAYMENT_WORDS = ("severance", "payout", "pay out", "pay in lieu", "payment in lieu", "settlement", "accrued leave", "notice pay",
+                        "redundancy pay", "ex gratia", "gratuity")
+REDIRECTING_FIELD_WORDS = ("bank", "account", "iban")      # a change to these fields of a record decides where the money goes
 OWNER_TABLE_WORDS = ("member", "shareholder", "partner", "owner", "director", "officer", "manager", "proprietor", "signator",
                      "beneficial")
 HOUSEHOLD_WORDS = ("household", "emergency contact", "next of kin", "dependant", "dependent", "spouse", "partner")
@@ -256,6 +260,14 @@ class Context:
 
     def name_of(self, user_id: str | None) -> str | None:
         return (self.staff.get(user_id or "") or {}).get("name")
+
+    def staff_names(self) -> set[str]:
+        """Every employee's name as the staff records write it, normalised for comparison."""
+        cached = getattr(self, "_staff_names", None)
+        if cached is None:
+            cached = {norm_text(row.get("name")) for row in self.staff.values() if row.get("name")}
+            self._staff_names = cached
+        return cached
 
     def staff_source(self, user_id: str) -> dict | None:
         row = self.staff.get(user_id)
@@ -519,7 +531,24 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                 for r in real:
                     text = norm_text(" ".join(c.value for c in r.values()))
                     when = next((d.isoformat() for d in (parse_any_date(c.value) for c in r.values()) if d), None)
-                    if any(w in text for w in WITHDRAWN_WORDS):
+                    if any(w in text.replace("_", " ") for w in LEAVER_PAYMENT_WORDS):
+                        # a severance, a payout of accrued leave, pay in lieu of notice: amount, approver and reference of the row
+                        by_key = {norm_key(k): c for k, c in r.items()}
+                        amount_cell = next((c for k, c in by_key.items() if k in ("amount", "agreed amount", "sum", "value")), None)
+                        agreed = amount_of(amount_cell.value) if amount_cell else None
+                        approver = next((c for k, c in by_key.items() if "approv" in k and PERSON_VALUE.match(c.value)), None)
+                        approved_by = ctx.person(PERSON_VALUE.match(approver.value).group("token")) if approver else None
+                        reference = next((c.value for k, c in by_key.items() if k in ("reference", "ref", "ref.", "request")), None)
+                        action = next(iter(r.values())).value
+                        add("register", "leaver_payment_agreed", amount_cell or next(iter(r.values())),
+                            f"{title}: the HR action '{action}' is recorded"
+                            f"{', effective on ' + when if when else ''}"
+                            f"{', amount ' + money(agreed) if agreed is not None else ', without a readable amount'}"
+                            f"{', approved by ' + approver.value if approver else ''}"
+                            f"{', reference ' + reference if reference else ''}.", PERSONNEL, effective_on=when,
+                            amount=str(agreed) if agreed is not None else None, action=action, reference=reference,
+                            approved_by=approved_by, approved_by_name=ctx.name_of(approved_by))
+                    elif any(w in text for w in WITHDRAWN_WORDS):
                         add("register", "resignation_withdrawn_recorded", next(iter(r.values())),
                             f"{title}: a resignation was withdrawn ({said(r)}).", PERSONNEL, effective_on=when)
                     elif any(w in text for w in ("rehire", "re-hire", "reinstat", "returned from leave")):
@@ -632,7 +661,7 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                     w in what.value.lower() for w in ("status", "bank", "account", "leave", "active")):
                 add("control", "payroll_record_changed", new,
                     f"{title}: {who.value} set '{what.value}' to '{new.value}' on a {record_type} record.", CONTROL, user,
-                    changed_at=changed_at, record=cells["record"].value if "record" in cells else None)
+                    changed_at=changed_at, record=cells["record"].value if "record" in cells else None, field=what.value)
 
     # ---- messages: sender, addressee, date and the verbatim sentence stay together; fixed patterns say what it is
     message: dict[str, Any] = {}
@@ -943,13 +972,28 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
             names = {n for names in account_names([(document_id, document)]).values() for n in names}
             if not is_party or norm_text(ctx.name_of(owner)) in names:
                 continue
+            cited_home = {"source_type": "requested_document", "id": personal_id, "transaction_id": transaction_id,
+                          "unit": personal_field.unit, "locator": personal_field.locator, "quote": personal_field.quote or personal_field.value,
+                          "statement": f"{personal_document.title or personal_document.filename}: '{personal_field.key}' is '{personal_field.value}'."}
+            if "holder" in norm_key(f.key) and names and any(w in norm_text(personal_document.title) for w in PERSONNEL_TITLE_WORDS):
+                # the bank's record gives the holder's address, and it is the home address in the employee's own personnel
+                # file: the holder of the account lives with the employee. One household; said without pointing at anybody.
+                held_by = document.get("account holder") or document.get("holder")
+                household = from_field(document_id, document, f, "register", "account_holder_lives_with_employee",
+                                       f"{document.title or document.filename} gives the address '{f.value}' under '{f.key}'"
+                                       f"{' for ' + held_by.value if held_by else ''}; the same address is the '{personal_field.key}' in "
+                                       f"the personnel file of {ctx.name_of(owner)}: the holder of the account lives with the "
+                                       "employee, one household.", PERSONNEL, None, address=f.value, employee=owner,
+                                       holder=held_by.value if held_by else None)
+                household.support = [cited_home]
+                out.append(household)
+            if names & ctx.staff_names():
+                continue      # the record itself names an employee as holder or payee: two employees at one address are a household, not a tie
             fact = from_field(document_id, document, f, "link", "counterparty_address_is_employee_address",
                               f"{document.title or document.filename} gives the address '{f.value}' under '{f.key}'; the same address stands "
                               f"under '{personal_field.key}' in {personal_document.title or personal_document.filename} of {ctx.name_of(owner)}.",
                               IDENTITY, owner, address=f.value)
-            fact.support = [{"source_type": "requested_document", "id": personal_id, "transaction_id": transaction_id,
-                             "unit": personal_field.unit, "locator": personal_field.locator, "quote": personal_field.quote or personal_field.value,
-                             "statement": f"{personal_document.title or personal_document.filename}: '{personal_field.key}' is '{personal_field.value}'."}]
+            fact.support = [cited_home]
             out.append(fact)
 
     # ---- pay after a recorded leave date
@@ -975,6 +1019,45 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
             if changed and changed > left:
                 out.append(Fact(**{**change.as_dict(), "code": "payroll_record_changed_after_leave",
                                    "statement": change.statement + f" This was after the recorded leave date {left.isoformat()}."}))
+
+    # ---- pay after leaving that an HR action covers: the net pay of this payslip against the agreed amount
+    agreed: dict[Any, Fact] = {}
+    for f in facts:
+        if f.code != "leaver_payment_agreed" or not f.detail.get("amount"):
+            continue
+        key = f.detail.get("reference") or (f.detail.get("action"), f.detail.get("amount"), f.detail.get("effective_on"))
+        if key not in agreed or (f.detail.get("approved_by") and not agreed[key].detail.get("approved_by")):
+            agreed[key] = f                 # the same action stands in the personnel file and in the change history: one action
+    if agreed and any(f.code == "paid_after_leave_date" for f in out):
+        net = next(((document_id, document, found) for document_id, document in documents if document.status == READ
+                    for found in [labelled(document, "net pay", "net amount", "net payment")]
+                    if found and amount_of(found.value) is not None), None)
+        if net:
+            net_id, net_document, net_field = net
+            paid = amount_of(net_field.value)
+            total = sum((Decimal(f.detail["amount"]) for f in agreed.values()), Decimal(0))
+            same = next((f for f in agreed.values() if Decimal(f.detail["amount"]) == paid), None)
+            against = same or max(agreed.values(), key=lambda f: Decimal(f.detail["amount"]))
+            what = (f"the HR action '{against.detail.get('action')}'" + (f" ({against.detail['reference']})" if against.detail.get("reference") else "")
+                    if same or len(agreed) == 1 else f"the {len(agreed)} HR actions on file")
+            limit = Decimal(against.detail["amount"]) if same or len(agreed) == 1 else total
+            title = net_document.title or net_document.filename
+            cited = [{"source_type": "requested_document", "id": f.document_id, "transaction_id": transaction_id, "unit": f.unit,
+                      "locator": f.locator, "quote": f.quote, "statement": f.statement} for f in ([against] if same or len(agreed) == 1
+                                                                                             else list(agreed.values()))]
+            told = {"net_pay": str(paid), "agreed": str(limit), "reference": against.detail.get("reference"),
+                    "approved_by": against.detail.get("approved_by")}
+            if paid > limit:
+                fact = from_field(net_id, net_document, net_field, "control", "net_pay_exceeds_agreed_payment",
+                                  f"{title}: the net pay of {money(paid)} exceeds the {money(limit)} agreed by {what} by "
+                                  f"{money(paid - limit)}.", PERSONNEL, None, **told, over=str(paid - limit))
+            else:
+                how = "equal to the agreed amount" if paid == limit else "an instalment, not above the agreed amount"
+                fact = from_field(net_id, net_document, net_field, "register", "net_pay_within_agreed_payment",
+                                  f"{title}: the net pay of {money(paid)} against the {money(limit)} agreed by {what}: {how}.",
+                                  PERSONNEL, None, **told, equal=paid == limit)
+            fact.support = cited
+            out.append(fact)
 
     # ---- paid on the contract terms, or well before them
     terms = [f for f in facts if f.code == "payment_terms_stated" and isinstance(f.detail.get("days"), int)]
@@ -1005,8 +1088,15 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
     # ---- the pay period of the requested entry against the time records, and whose name the pay account is keyed under
     entry = ctx.entries.get(transaction_id) or {}
     paid_on = parse_any_date(entry.get("posting_date"))
-    period_field = next((f for _, _, f in fields(lambda k, f: k in ("pay period", "period") and f.kind == "pair")), None)
+    # the pay period as the payslip prints it (a pair, or a line of a PDF's text layer); the period of an account statement
+    # is the span of the extract, not a pay period
+    period_field = next((found for _, document in documents if document.status == READ
+                         for found in [labelled(document, "pay period")] if found), None)
+    period_field = period_field or next((f for _, document, f in fields(lambda k, f: k == "period" and f.kind == "pair")
+                                         if "statement" not in norm_text(document.title)), None)
     period = norm_text(period_field.value) if period_field else (paid_on.strftime("%Y-%m") if paid_on else None)
+    left_on = min((d for d in (parse_any_date(f.detail.get("leave_date")) for f in facts if f.code == "leave_date_recorded") if d),
+                  default=None)
     for records in [f for f in facts if f.code == "time_records_present"]:
         if not period:
             continue
@@ -1015,6 +1105,12 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
             out.append(Fact(**{**records.as_dict(), "code": "time_record_for_pay_period", "locator": row["locator"], "quote": row["quote"],
                                "detail": {"period": period},
                                "statement": f"{records.document_title}: hours are recorded for the pay period {period} of {transaction_id}."}))
+        elif left_on and re.fullmatch(r"\d{4}-\d{2}", period) and period > left_on.strftime("%Y-%m"):
+            # after the leave date nobody works: no hours is what the record should show, not a mark of a phantom
+            out.append(Fact(**{**records.as_dict(), "code": "no_time_record_after_leaving",
+                               "detail": {"period": period, "leave_date": left_on.isoformat()},
+                               "statement": f"{records.document_title}: no hours are recorded for the pay period {period} of {transaction_id}; "
+                                            f"the period lies after the leave date {left_on.isoformat()}, so none are expected."}))
         else:
             out.append(Fact(**{**records.as_dict(), "type": "control", "code": "no_time_record_for_pay_period", "detail": {"period": period},
                                "statement": f"{records.document_title}: no hours are recorded for the pay period {period} of {transaction_id}, "
@@ -1059,9 +1155,20 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
                 # holder belongs to them. Stated only for this conjunction, never for a change to a record by itself.
                 # the act is read from the change history, or from a label of the employee's record itself ("Record created
                 # by", "Bank details entered by")
-                by_label = lambda c: (c.code == "person_in_role" and RECORD_ACT_LABEL.search(norm_key(c.label or "")) is not None
-                                      and any(w in norm_key(c.label) for w in ("record", "bank", "account")))
-                for change in [c for c in facts if (c.code in RECORD_ACT_CODES or by_label(c)) and c.person_id and c.person_id != subject_user]:
+                # Only what decides where the money goes is such an act: creating the record, or setting or changing its
+                # bank details. Setting a leave date or a payroll status is told by its own fact and asks for nothing.
+                def redirects(c: Fact) -> bool:
+                    if c.code == "employee_record_created_by":
+                        return True
+                    if c.code == "payroll_record_changed":
+                        return any(w in norm_text((c.detail or {}).get("field")).replace("_", " ") for w in REDIRECTING_FIELD_WORDS)
+                    label = norm_key(c.label or "")
+                    found = RECORD_ACT_LABEL.search(label) if c.code == "person_in_role" else None
+                    if not found:
+                        return False
+                    return (any(w in label for w in REDIRECTING_FIELD_WORDS)
+                            or ("record" in label and found.group(1) in ("created", "opened", "set up")))
+                for change in [c for c in facts if redirects(c) and c.person_id and c.person_id != subject_user]:
                     about = ctx.person((change.detail or {}).get("record"))
                     if about not in (None, subject_user) or (record and not held_by):
                         continue                              # another person's record; or the bank itself names the employee as holder
@@ -1863,6 +1970,11 @@ def entity_ties(stored: list[tuple[str, list[tuple[str, Document]]]], ctx: Conte
                 user = mine["user"]
                 if norm_text(ctx.name_of(user)) in detail["names"]:
                     continue                                 # the employee's own account or address, keyed under their own name
+                if group == "address" and detail["names"] & ctx.staff_names():
+                    # The record itself names an employee as holder or payee. That the same address stands in another
+                    # employee's personnel file makes the two a household, not a tie between that other employee and the
+                    # payee. Ties by name (a household member holds the account) and by account are not touched.
+                    continue
                 key = (tid, detail["document_id"], group, detail["value"], user, mine["kind"])
                 if key in seen:
                     continue
