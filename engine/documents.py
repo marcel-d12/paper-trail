@@ -35,7 +35,7 @@ from engine.parse import html_text_lines, parse_record_csv
 
 READ = "read"
 UNREADABLE = "unreadable by code, needs a vision read"
-UNREADABLE_BY_VISION = "unreadable: the vision read calls the document not legible"
+UNREADABLE_BY_VISION = "unreadable: not legible enough for a vision read"
 MISSING = "file missing"
 
 # how a field was verified (the contract's verification methods)

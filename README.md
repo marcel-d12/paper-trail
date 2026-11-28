@@ -153,9 +153,19 @@ all sockets blocked (`tests/partners/`). The first live call of each module is s
   stated time and only for what the approver was shown. A replayed verification is marked as such and releases
   nothing real.
 - **Google Gemini** (`partners/gemini_reader.py`): reads what code cannot read, scans and photos. The model copies
-  labelled values together with the printed line each stands on, and may answer "unreadable". Code keeps a field
-  only if its value is an amount equal to a ledger amount, or if its whole quote stands in a second, independent
-  read. The same client runs the defender pass: it argues the innocent explanation for an accusation and names the
+  labelled values, and may answer "unreadable". Code keeps a value only if it is an amount equal to a ledger amount
+  or stands in a second, differently worded read, and it vouches for a label only where both reads show it next to
+  the value (before it, above it, or as a full row under a row of labels). `engine/documents.py` turns such a read
+  into the same fields as any other document, each marked `second_independent_read`, `matches_ledger` or
+  `unverified`; unverified fields stay visible and give no fact and no proof step.
+  **What it may be trusted with** (measured on 25 rendered and degraded pictures of five practice documents,
+  `evaluation_vision/RESULTS.md`): on sharp pictures, 193 of 196 usable fields were exactly right, 3 were the first
+  line of a longer value, none was wrong, and all 36 amounts were read exactly; nothing below a cut was made up; a
+  case proven from the original files reached the same proof level from the pictures. **What it may not be trusted
+  with:** blurred photos. There the model invented names, digits and dates, and two reads by the same model agreed
+  on some of them. A sharpness measure in code therefore reports such a picture unreadable before anything is sent,
+  and an ID whose printed name differs from the staff record names nobody. Real photographs, handwriting and
+  multi-page scans are not measured yet. The same client runs the defender pass: it argues the innocent explanation for an accusation and names the
   document that would refute it, in text and fact IDs, never a number. Calls are throttled per model (minute
   window, daily counter on disk, two at a time; a model that answers 503 is skipped for the rest of the run).
 - **Gradium** (`partners/gradium_voice.py`): ask a question aloud and hear the answer. Speech to text for the

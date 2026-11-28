@@ -250,7 +250,6 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "jsonschema" },
-    { name = "pillow" },
     { name = "pytest" },
 ]
 
@@ -265,7 +264,6 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "jsonschema", specifier = ">=4.26.0" },
-    { name = "pillow", specifier = ">=13.0.0" },
     { name = "pytest", specifier = ">=8" },
 ]
 
