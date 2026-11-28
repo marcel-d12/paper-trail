@@ -257,7 +257,8 @@ EXPLANATIONS: list[dict[str, str]] = [
      "holds": "the personnel file records the rehire, the leave or the withdrawal, and none of the three marks of a phantom is "
               "documented; or an HR action agrees a payment to the leaver, the net pay of the payslip does not exceed its amount "
               "and a document shows the pay account to be the employee's own (then whoever set the payroll status so that the "
-              "payment could run acted on a covered payment)",
+              "payment could run acted on a covered payment). 'No time records' alone does not stand against that; a second "
+              "mark of a phantom or a pay account held by somebody else does",
      "refuted": "the pay goes to an account that is not the employee's (the bank's record names another holder, or the account "
                 "is another employee's own), that holder is tied by name or address to a person or to that person's household "
                 "(their personnel file), AND that same person acted on the employee's record (created it, changed its bank "
@@ -722,10 +723,15 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         aside = ((" " + _get(household[0], "statement")) if household else "") + (
             (" The payment itself is agreed: " + _get((within or agreed)[0], "statement")) if agreed and not too_much else "") + (
             (" " + _get(too_much[0], "statement")) if too_much else "")
-        if agreed and within and own_account and not too_much and not phantom:
+        # "No time records" by itself does not keep such a payment open (salaried staff have none); it does together
+        # with a second mark of a phantom or with a pay account held by somebody else.
+        time_only = bool(phantom) and all(code(f) == "no_time_records" for f in phantom)
+        if agreed and within and own_account and not too_much and (not phantom or time_only):
             decide("payroll_gap", HOLDS, f"{_get(agreed[0], 'statement')} {_get(within[0], 'statement')} The pay account is the "
-                   f"employee's own: {_get(own_account[0], 'statement')}", agreed[:1] + within[:1] + own_account[:1] + after[:1],
-                   "the personnel file")
+                   f"employee's own: {_get(own_account[0], 'statement')}"
+                   + (" No time records are on file for this employee; with the pay account their own and no other mark of a "
+                      "phantom, that alone leaves nothing open." if time_only else ""),
+                   agreed[:1] + within[:1] + own_account[:1] + after[:1] + (phantom[:1] if time_only else []), "the personnel file")
         elif phantom:
             marks = "; ".join(dict.fromkeys(_get(f, "statement") for f in (foreign[:1] + [f for f in phantom if f not in foreign])[:3]))
             marks += aside

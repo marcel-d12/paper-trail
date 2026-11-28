@@ -1256,10 +1256,10 @@ SEVERANCE = ("severance_agreement,2026-01-10,\"9,915.37\",HR-501\ntermination,20
 LEFT_ONLY = ("termination,2026-01-10,0.00,HR-500", "termination,2026-01-10,0.00,Example Person Four (U4),HR-500")
 
 
-def leaver(net="3,290.41", holder="Example Person One", actions=SEVERANCE):
+def leaver(net="3,290.41", holder="Example Person One", actions=SEVERANCE, manager="Example Person Four (U4)", **more):
     """A payment after the leave date: payslip, personnel file, change history, the bank's record and the payee setup."""
     texts = {"payslip-1.html": LEAVER_PAYSLIP.format(net=NET_PAY.format(amount=net) if net else ""),
-             "personnel_file-1.csv": LEAVER_FILE.format(actions=actions[0]),
+             "personnel_file-1.csv": LEAVER_FILE.format(actions=actions[0]).replace("Example Person Four (U4)", manager), **more,
              "entry_change_history-1.csv": LEAVER_HISTORY.format(actions=actions[1]),
              "account_holder-1.csv": f"Record,Bank details on file\nAccount,ACCT-000111222\nAccount holder,{holder}\nHolder address,{SHARED}\n",
              "payee_setup-1.csv": f"Record,Payee setup record\nAccount,ACCT-000111222\nPayee name as keyed,{holder}\nAddress as keyed,{SHARED}\n"}
@@ -1732,3 +1732,20 @@ def test_tie_and_act_without_a_declaration_reach_level_three_where_the_flagging_
         assert bystander["level"] <= 2 and bystander["explanation"]["outcome"] != proof.REFUTED, rule
         cleared = proof.assess("U1", declared, rules=[rule], person_name="Example Person One")
         assert row(cleared, "interest")["outcome"] == proof.HOLDS and cleared["explanation"]["outcome"] != proof.REFUTED, rule
+
+
+
+def test_no_time_records_alone_do_not_keep_a_covered_leaver_open_but_a_second_mark_does():
+    no_hours = "Record,Timesheet and attendance summary\nPerson ID,U1\n\nPeriod,Regular hours,Overtime hours\nNone recorded,-,-\n"
+    salaried = leaver(**{"timesheet-1.csv": no_hours})
+    assert "no_time_records" in codes(salaried)
+    for user in ("U1", "U2"):
+        result = proof.assess(user, salaried, rules=["pay_after_final_pay"], subject_user="U1")
+        told = row(result, "payroll_gap")
+        assert told["outcome"] == proof.HOLDS and "No time records are on file" in told["why"], user
+    # with no manager on record as well, or with the account held by somebody else, the case stays open
+    unmanaged = leaver(manager="None recorded", **{"timesheet-1.csv": no_hours})
+    assert {"no_time_records", "no_manager_recorded"} <= codes(unmanaged)
+    assert row(proof.assess("U1", unmanaged, rules=["pay_after_final_pay"], subject_user="U1"), "payroll_gap")["outcome"] == proof.UNDECIDED
+    foreign = leaver(holder="Example Person Three", **{"timesheet-1.csv": no_hours})
+    assert row(proof.assess("U1", foreign, rules=["pay_after_final_pay"], subject_user="U1"), "payroll_gap")["outcome"] == proof.UNDECIDED
