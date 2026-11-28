@@ -22,6 +22,7 @@ likelihood ratios the documents contribute to the suspicion. The ratios' values 
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 BREACH_CODES = {"approval_route_override", "prepared_and_approved_by_same_person", "approval_recorded_by_preparer",
@@ -96,6 +97,22 @@ def _get(fact: Any, name: str) -> Any:
     return fact[name] if isinstance(fact, dict) else getattr(fact, name)
 
 
+def _opt(fact: Any, name: str) -> Any:
+    return fact.get(name) if isinstance(fact, dict) else getattr(fact, name, None)
+
+
+def keyed_the_account(fact: Any) -> bool:
+    """True for a role that says this person put the beneficiary account in by hand.
+
+    Payment records carry such a field (for example 'Beneficiary account keyed manually by'); other templates say it
+    in the value ('entered manually by ...'). Read from the field's own words, never from a name or an ID.
+    """
+    if _get(fact, "type") != "person_in_role":
+        return False
+    said = f"{_opt(fact, 'label') or ''} {_opt(fact, 'value') or ''} {_opt(fact, 'quote') or ''}"
+    return bool(re.search(r"\bmanual", said, re.I)) and bool(re.search(r"account|beneficiar|bank detail", said, re.I))
+
+
 def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...] = (), free_checks: dict[str, str] | None = None,
            person_name: str | None = None, subject_user: str | None = None) -> dict:
     """Level, justification steps (with indexes into ``facts``) and ratio names for one person.
@@ -117,7 +134,11 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     with_code = lambda codes, pool=None: [f for f in (facts if pool is None else pool) if code(f) in codes]
 
     breaches = [f for f in facts if _get(f, "type") == "control" and code(f) in BREACH_CODES]
-    my_breaches = [f for f in breaches if is_mine(f)]
+    # A payment to an account that is not the supplier's own names nobody by itself; the document that shows it also
+    # says who keyed that account by hand. That person carries the breach.
+    keyed_in = {_get(f, "document_id") for f in mine if keyed_the_account(f)}
+    my_breaches = [f for f in breaches if is_mine(f) or (code(f) == "payment_to_other_account" and _get(f, "person_id") is None
+                                                         and _get(f, "document_id") in keyed_in)]
     acting = [f for f in mine if _get(f, "type") == "person_in_role" and _get(f, "family") == "acting"]
     identity = [] if is_subject else [f for f in mine if _get(f, "family") == "identity"]
     named_subject = [f for f in mine if _get(f, "type") in ("person_named", "person_in_role")] if is_subject else []
@@ -160,9 +181,10 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         if adjusted or free.get("duplicate_payment") == HOLDS:
             decide("duplicate_payment", HOLDS, _get(adjusted[0], "statement") if adjusted else
                    "the ledger records a refund or correction for this invoice", adjusted, "the payment records")
-        elif elsewhere and (identity or any(is_mine(f) for f in elsewhere)):
-            decide("duplicate_payment", REFUTED, "a document shows the payment went to an account that is not the supplier's own",
-                   elsewhere, "the payment records")
+        elif elsewhere and (identity or any(f in my_breaches for f in elsewhere)):
+            keyed = [f for f in mine if keyed_the_account(f)]
+            decide("duplicate_payment", REFUTED, "a document shows the payment went to an account that is not the supplier's own"
+                   + (f", keyed by hand by {who}" if keyed and not identity else ""), elsewhere + keyed, "the payment records")
         else:
             decide("duplicate_payment", UNDECIDED, EXPLANATION_BY_KEY["duplicate_payment"]["undecided"])
 
@@ -239,8 +261,9 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     resting_on = lambda used: {(_get(f, "document_id"), _get(f, "code")) for f in used}
     sources: dict[str, set] = {}
     if my_breaches:
-        own = "approval records" if with_code(SELF_APPROVAL_CODES | {"approval_route_override"}, my_breaches) else "the change records"
-        sources[own] = resting_on(my_breaches)
+        own = ("approval records" if with_code(SELF_APPROVAL_CODES | {"approval_route_override"}, my_breaches)
+               else "the payment records" if with_code({"payment_to_other_account"}, my_breaches) else "the change records")
+        sources.setdefault(own, set()).update(resting_on(my_breaches))
     if identity:
         sources["the tie between counterparty and person"] = resting_on(identity)
     for d in refuted:

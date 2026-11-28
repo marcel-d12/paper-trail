@@ -628,7 +628,11 @@ def build_run(
                 odds *= r["ratio"]
             best_p = probability(odds)
         held = case_documents.get(case_id)
-        proven = bool(held) and best_proof >= thresholds["accuse_min_proof_level"]
+        # A case is done only when somebody is ready to accuse: both thresholds, not the proof level alone. A link at
+        # the proof threshold whose suspicion is still below its threshold is half-proven and is asked about again.
+        ready = [l for l in live_links if l["status"] in ("ready_to_accuse", "accused")]
+        proven = bool(held) and bool(ready)
+        at_proof_threshold = bool(held) and not ready and best_proof >= thresholds["accuse_min_proof_level"]
         cleared_by_document = info["outcome"] == priority.CLEARED
         state = ("cleared" if not info["is_open"] or cleared_by_document else "proven" if proven
                  else "requested" if held else "open")
@@ -641,8 +645,8 @@ def build_run(
         if not info["is_open"] or proven or cleared_by_document:
             continue
         answers_held = len(held["entries"]) if held else 0
-        follow_up = (bool(held) and 1 <= best_proof < thresholds["accuse_min_proof_level"]
-                     and answers_held <= int(layer_b["max_follow_ups_per_case"]) and info["follow_up"] != "none")
+        follow_up = (bool(held) and 1 <= best_proof and answers_held <= int(layer_b["max_follow_ups_per_case"])
+                     and (at_proof_threshold or info["follow_up"] != "none"))
         draft = info["draft"]
         # a half-proven case is finished first and is not discounted; any other answered case is worth less per further unit
         expected = best_p if follow_up else priority.expected_persons(best_p, answers_held, config)
