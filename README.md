@@ -17,13 +17,36 @@ documents as possible. Built at BIG BERLIN HACK (28–29 November 2026, Berlin) 
 - `contract/schema.json`, `contract/fixture.json`, `CONTRACT.md`: data contract v0 between engine and UI, with a
   synthetic fixture (all names, IDs and amounts invented).
 - `ledger/`: the request ledger (data, committed; documents themselves are not committed).
+- `engine/load.py`: loads the free data (ledger and company records) into ClickHouse and reconciles it (row
+  counts, balance, trial balances, references, measured join keys).
+- `rules/*.sql` and `engine/rules.py`: the free rules, one SQL file per criterion, each with its exoneration test.
+  A rule yields candidates, never verdicts. The case is the unit (a supplier, a payee, a customer, an employee,
+  a site), and every signal cites its physical ledger line with the verbatim text, read from the file by code.
+- `config/engine.json`: prior odds, one named likelihood ratio per rule, thresholds and the request cap. All of
+  them are preliminary and uncalibrated until they have been checked against the practice case.
+- `engine/export.py`: writes one run file in the data contract: cases, the open calculation per person and case
+  (prior odds times named ratios), the cleared list and the ranked request queue. `engine/replay.py` is the
+  contract's replay rule as code.
+- `server/`: the local cockpit (127.0.0.1 only, reads files only). It shows the pipeline in order: interfaces,
+  data collected, rules, LLM pre-assessment, request queue ranked by probability, confirmation, documents, proof
+  and metrics. The language-model stages are shown but not wired yet: a model will read and argue, and code
+  computes whether something is proven.
 
 ## Setup
 
 ```bash
 uv sync
 uv run pytest
+
+uv run python -m engine.load data/practice     # free data into ClickHouse, with checks
+uv run python -m engine.rules data/practice    # signals with cited ledger lines
+uv run python -m engine.export data/practice   # run file in the data contract
+uv run python -m server                        # cockpit on http://127.0.0.1:8765/ (mock: nothing leaves the machine)
 ```
+
+The cockpit starts in mock mode with its own ledger and cache. `--live` switches to the counted API and prints a
+PIN in the terminal; a send then needs the interface switch on, an entry from the ranked queue, the PIN and the
+auditor's click, one transaction ID at a time.
 
 ## Partner technologies
 
@@ -37,6 +60,8 @@ To be documented as each one is wired in: Google DeepMind (Gemini), ClickHouse, 
   working rules and build order) and the request-guard hook with its settings file. Before the event the author
   also practised on Cortea's public July 2026 practice dataset; no code or data from that practice is in this
   repository.
+- The request-guard hook was extended during the event: besides the API host it now also blocks any shell command
+  containing `/api/send/`, the cockpit's send endpoint, so that only a click in the cockpit page can send a request.
 - The code is written by Claude Code (Anthropic) under the author's direction.
 
 ## License

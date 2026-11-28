@@ -15,4 +15,9 @@ if printf '%s' "$cmd" | grep -qiF -- "$host"; then
   echo "Blocked: direct calls to $host are counted sample requests. Use the sample client (cache, ledger, cap) and ask Marcel first." >&2
   exit 2
 fi
+# The cockpit's send endpoint is Marcel's approval button: a shell command must never press it.
+if printf '%s' "$cmd" | grep -qiF -- "/api/send/"; then
+  echo "Blocked: the cockpit's send endpoint is Marcel's approval button. Only his click in the cockpit page may call it." >&2
+  exit 2
+fi
 exit 0
