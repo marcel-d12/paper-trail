@@ -216,7 +216,7 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
   before onboarding). Expense-claim case and duplicate-payment case: suspicion, not proven. Open leads from free
   data: pay that resumes after a break (one employee, three rules agree), a second employee paid after a "final
   pay", two more early-paid suppliers, sixteen recurring wires to payees outside the supplier list.
-- Built and on main: sample client with live transport, loader, role mapping, 21 rule files, exporter with cases,
+- Built and on main: sample client with live transport, loader, role mapping, 20 rules (22 files in `rules/` with the two setup files), exporter with cases,
   proof table (innocent explanation holds, refuted or undecided, per kind of case), Layer B (families learn from
   every answer, stop line, budget mode), deterministic document reader, cockpit server (mock, read-only, live) that
   also serves the React UI under `/ui/`, partner modules (Tavily, Vonage, Gemini, Gradium; dry run by default and
