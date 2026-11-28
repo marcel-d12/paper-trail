@@ -392,7 +392,7 @@ def run(folder: Path, checks_only: bool = False) -> dict:
         loader = Loader(dataset)
         loader.tables = {name: {"columns": t["columns"], "rows_sent": t["rows_sent"], "sources": t["sources"]}
                          for name, t in report["tables"].items()}
-        report["not_testable"] = [n for n in report["not_testable"] if ":" in n and n.split(":")[0] in ("records", "ledger")]
+        report["not_testable"] = list(report.get("load_not_testable", []))
         report["checks"] = run_checks(loader, report)
         report["checks_seconds"] = round(time.time() - started, 1)
         report_path.write_text(json.dumps(report, indent=1, ensure_ascii=False, default=str) + "\n", encoding="utf-8")
@@ -415,6 +415,7 @@ def run(folder: Path, checks_only: bool = False) -> dict:
         report["ledger"] = load_ledger(loader, ledger, chart)
     else:
         report["not_testable"].append("ledger: no ledger file found")
+    report["load_not_testable"] = list(report["not_testable"])  # kept apart so a checks-only rerun starts clean
     loader.flush()
     loader.drop_stale()
     report["uploaded_bytes"] = loader.uploaded_bytes
