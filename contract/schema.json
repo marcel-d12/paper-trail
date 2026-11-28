@@ -1,0 +1,1086 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paper-trail/contract/v0",
+  "title": "Paper Trail data contract v0",
+  "type": "object",
+  "properties": {
+    "contract_version": {
+      "const": "0"
+    },
+    "dataset": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "synthetic": {
+          "type": "boolean"
+        },
+        "generated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "synthetic",
+        "generated_at"
+      ],
+      "additionalProperties": false
+    },
+    "materiality": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "currency": {
+              "type": "string"
+            },
+            "overall": {
+              "type": "number"
+            },
+            "performance": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "trivial": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "source": {
+              "$ref": "#/$defs/source"
+            }
+          },
+          "required": [
+            "currency",
+            "overall",
+            "performance",
+            "trivial",
+            "source"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "thresholds": {
+      "type": "object",
+      "properties": {
+        "accuse_min_probability": {
+          "type": "number"
+        },
+        "accuse_min_proof_level": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "accuse_min_probability",
+        "accuse_min_proof_level"
+      ],
+      "additionalProperties": false
+    },
+    "persons": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/person"
+      }
+    },
+    "users": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/user"
+      }
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/case"
+      }
+    },
+    "signals": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/signal"
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/evidence"
+      }
+    },
+    "person_case_links": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/person_case_link"
+      }
+    },
+    "request_ledger": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/request_ledger_entry"
+      }
+    },
+    "request_cap": {
+      "type": "integer"
+    },
+    "next_requests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/next_request"
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/event"
+      }
+    }
+  },
+  "required": [
+    "contract_version",
+    "dataset",
+    "materiality",
+    "thresholds",
+    "persons",
+    "users",
+    "cases",
+    "signals",
+    "evidence",
+    "person_case_links",
+    "request_ledger",
+    "request_cap",
+    "next_requests",
+    "events"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "source": {
+      "description": "One citation. The same shape for every file type. `quote` is copied from the source by code, never typed by a model.",
+      "type": "object",
+      "properties": {
+        "source_type": {
+          "enum": [
+            "free_file",
+            "requested_document",
+            "ledger"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "description": "File path relative to the dataset folder, document ID, or ledger table name."
+        },
+        "transaction_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locator": {
+          "type": "object",
+          "properties": {
+            "unit": {
+              "enum": [
+                "line",
+                "page",
+                "cell",
+                "row"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "description": "Physical line number, page number, cell like 'Sheet1!B7', or row key."
+            }
+          },
+          "required": [
+            "unit",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "quote": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_type",
+        "id",
+        "transaction_id",
+        "locator",
+        "quote"
+      ],
+      "additionalProperties": false
+    },
+    "decision": {
+      "type": "object",
+      "properties": {
+        "verdict": {
+          "enum": [
+            "accepted",
+            "rejected"
+          ]
+        },
+        "by": {
+          "type": "string"
+        },
+        "ts": {
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "verdict",
+        "by",
+        "ts",
+        "note"
+      ],
+      "additionalProperties": false
+    },
+    "person": {
+      "type": "object",
+      "properties": {
+        "person_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "employee_number": {
+          "type": "string"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "department": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "person_id",
+        "name",
+        "employee_number",
+        "role",
+        "department",
+        "source"
+      ],
+      "additionalProperties": false
+    },
+    "user": {
+      "description": "A ledger user ID. Kept separate from the person; the mapping is an explicit, cited step.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string"
+        },
+        "person_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mapping_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "keyboard_proof_needed": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What would prove who actually sat at the keyboard."
+        }
+      },
+      "required": [
+        "user_id",
+        "person_id",
+        "mapping_source",
+        "keyboard_proof_needed"
+      ],
+      "additionalProperties": false
+    },
+    "amount": {
+      "description": "Recomputed from ledger lines. `terms` are the cited lines, `expression` says how they combine.",
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string"
+        },
+        "net": {
+          "type": "number"
+        },
+        "vat": {
+          "type": "number"
+        },
+        "gross": {
+          "type": "number"
+        },
+        "expression": {
+          "type": "string"
+        },
+        "terms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "number"
+              },
+              "sign": {
+                "enum": [
+                  1,
+                  -1
+                ]
+              },
+              "source": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "required": [
+              "label",
+              "amount",
+              "sign",
+              "source"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "currency",
+        "net",
+        "vat",
+        "gross",
+        "expression",
+        "terms"
+      ],
+      "additionalProperties": false
+    },
+    "case": {
+      "type": "object",
+      "properties": {
+        "case_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "cash_out",
+            "profit_overstated",
+            "control_breach"
+          ]
+        },
+        "queue": {
+          "enum": [
+            "fraud_candidate",
+            "error_no_benefit",
+            "cleared"
+          ],
+          "description": "ISA 240: errors without benefit to anyone go to their own queue; cleared cases stay visible."
+        },
+        "summary": {
+          "type": "string"
+        },
+        "amount": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/amount"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "materiality_ratio": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Net amount divided by overall materiality."
+        },
+        "standard_refs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "standard": {
+                "type": "string"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "standard",
+              "url"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "case_id",
+        "title",
+        "kind",
+        "queue",
+        "summary",
+        "amount",
+        "materiality_ratio",
+        "standard_refs"
+      ],
+      "additionalProperties": false
+    },
+    "exoneration_test": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "pending",
+            "not_testable",
+            "innocent_explanation_holds",
+            "innocent_explanation_refuted"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/source"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "result",
+        "reason",
+        "sources"
+      ],
+      "additionalProperties": false
+    },
+    "signal": {
+      "type": "object",
+      "properties": {
+        "signal_id": {
+          "type": "string"
+        },
+        "case_id": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "statement": {
+          "type": "string"
+        },
+        "user_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/source"
+          }
+        },
+        "exoneration_test": {
+          "$ref": "#/$defs/exoneration_test"
+        }
+      },
+      "required": [
+        "signal_id",
+        "case_id",
+        "rule",
+        "statement",
+        "user_ids",
+        "sources",
+        "exoneration_test"
+      ],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "evidence_id": {
+          "type": "string"
+        },
+        "case_id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "ledger_line",
+            "free_document",
+            "requested_document",
+            "reconciliation",
+            "absence_check"
+          ]
+        },
+        "statement": {
+          "type": "string"
+        },
+        "points_to_user_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A document counts only for the user ID it points to."
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "verification": {
+          "type": "object",
+          "properties": {
+            "method": {
+              "enum": [
+                "copied_from_text",
+                "matches_ledger",
+                "second_independent_read",
+                "unverified",
+                "unreadable"
+              ]
+            },
+            "usable": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "method",
+            "usable"
+          ],
+          "additionalProperties": false
+        },
+        "auditor_decision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "evidence_id",
+        "case_id",
+        "kind",
+        "statement",
+        "points_to_user_id",
+        "source",
+        "verification",
+        "auditor_decision"
+      ],
+      "additionalProperties": false
+    },
+    "person_case_link": {
+      "description": "The only place where suspicion and proof level are stored.",
+      "type": "object",
+      "properties": {
+        "person_id": {
+          "type": "string"
+        },
+        "case_id": {
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string"
+        },
+        "suspicion": {
+          "type": "object",
+          "properties": {
+            "prior_odds": {
+              "type": "number"
+            },
+            "likelihood_ratios": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "ratio": {
+                    "type": "number"
+                  },
+                  "signal_id": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "ratio",
+                  "signal_id"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "posterior_probability": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "prior_odds",
+            "likelihood_ratios",
+            "posterior_probability"
+          ],
+          "additionalProperties": false
+        },
+        "proof_level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4,
+          "description": "0 anomaly only, 1 control breach documented, 2 a document points at the user ID, 3 innocent explanation refuted by a document, 4 two independent sources agree."
+        },
+        "proof_evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "enum": [
+            "candidate",
+            "cleared",
+            "ready_to_accuse",
+            "accused"
+          ]
+        },
+        "cleared_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "auditor_decision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "person_id",
+        "case_id",
+        "user_id",
+        "suspicion",
+        "proof_level",
+        "proof_evidence_ids",
+        "status",
+        "cleared_reason",
+        "auditor_decision"
+      ],
+      "additionalProperties": false
+    },
+    "request_ledger_entry": {
+      "description": "Exactly the lines `sampling/client.py` appends to ledger/requests-*.jsonl.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "ts": {
+              "type": "string"
+            },
+            "case": {
+              "type": "string"
+            },
+            "event": {
+              "const": "sent"
+            },
+            "transaction_id": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "expected": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "ts",
+            "case",
+            "event",
+            "transaction_id",
+            "reason",
+            "expected"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ts": {
+              "type": "string"
+            },
+            "case": {
+              "type": "string"
+            },
+            "event": {
+              "const": "received"
+            },
+            "transaction_id": {
+              "type": "string"
+            },
+            "empty": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ts",
+            "case",
+            "event",
+            "transaction_id",
+            "empty"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ts": {
+              "type": "string"
+            },
+            "case": {
+              "type": "string"
+            },
+            "event": {
+              "const": "outcome"
+            },
+            "transaction_id": {
+              "type": "string"
+            },
+            "outcome": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "ts",
+            "case",
+            "event",
+            "transaction_id",
+            "outcome"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ts": {
+              "type": "string"
+            },
+            "case": {
+              "type": "string"
+            },
+            "event": {
+              "const": "voided"
+            },
+            "transaction_id": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "leaderboard_count": {
+              "type": "integer"
+            },
+            "counted_cases": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "ts",
+            "case",
+            "event",
+            "transaction_id",
+            "reason",
+            "leaderboard_count",
+            "counted_cases"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ts": {
+              "type": "string"
+            },
+            "case": {
+              "type": "string"
+            },
+            "event": {
+              "const": "accusation_sent"
+            },
+            "name": {
+              "type": "string"
+            },
+            "employee_number": {
+              "type": "string"
+            },
+            "document_refs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "cited_transaction_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "ts",
+            "case",
+            "event",
+            "name",
+            "employee_number",
+            "document_refs",
+            "cited_transaction_ids"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ts": {
+              "type": "string"
+            },
+            "case": {
+              "type": "string"
+            },
+            "event": {
+              "const": "accusation_answer"
+            },
+            "employee_number": {
+              "type": "string"
+            },
+            "answer": {}
+          },
+          "required": [
+            "ts",
+            "case",
+            "event",
+            "employee_number",
+            "answer"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "next_request": {
+      "type": "object",
+      "properties": {
+        "transaction_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "expected": {
+          "type": "string"
+        },
+        "expected_gain": {
+          "type": "number"
+        },
+        "cost": {
+          "type": "number"
+        },
+        "moves_person_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "transaction_id",
+        "reason",
+        "expected",
+        "expected_gain",
+        "cost",
+        "moves_person_ids"
+      ],
+      "additionalProperties": false
+    },
+    "event": {
+      "description": "Append-only engine log. The UI renders state at step n from events 0..n.",
+      "type": "object",
+      "properties": {
+        "seq": {
+          "type": "integer"
+        },
+        "ts": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "signal_found",
+            "exoneration_tested",
+            "request_proposed",
+            "request_made",
+            "document_read",
+            "probability_changed",
+            "proof_level_changed",
+            "person_cleared",
+            "person_accused",
+            "auditor_decision"
+          ]
+        },
+        "person_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "IDs of signals, evidence items or transactions this step touches."
+        },
+        "summary": {
+          "type": "string"
+        },
+        "data": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "type",
+        "person_id",
+        "case_id",
+        "refs",
+        "summary",
+        "data"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

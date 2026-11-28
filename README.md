@@ -14,6 +14,8 @@ documents as possible. Built at BIG BERLIN HACK (28–29 November 2026, Berlin) 
   machine can be voided, checked against the leaderboard count. A mock transport runs everything offline.
 - `.claude/hooks/guard-sample-api.sh`: a Claude Code hook that blocks any shell command addressing the API host
   directly, so that an agent cannot burn counted requests by accident.
+- `contract/schema.json`, `contract/fixture.json`, `CONTRACT.md`: data contract v0 between engine and UI, with a
+  synthetic fixture (all names, IDs and amounts invented).
 - `ledger/`: the request ledger (data, committed; documents themselves are not committed).
 
 ## Setup

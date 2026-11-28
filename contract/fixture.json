@@ -1,0 +1,499 @@
+{
+ "contract_version": "0",
+ "dataset": {
+  "name": "fixture-synthetic",
+  "synthetic": true,
+  "generated_at": "2026-01-01T10:00:00+0100"
+ },
+ "materiality": {
+  "currency": "EUR",
+  "overall": 50000.0,
+  "performance": 37500.0,
+  "trivial": 2500.0,
+  "source": {
+   "source_type": "free_file",
+   "id": "docs/audit_planning.txt",
+   "transaction_id": null,
+   "locator": {
+    "unit": "line",
+    "value": "12"
+   },
+   "quote": "Overall materiality: EUR 50,000"
+  }
+ },
+ "thresholds": {
+  "accuse_min_probability": 0.9,
+  "accuse_min_proof_level": 3
+ },
+ "persons": [
+  {
+   "person_id": "P-ALPHA",
+   "name": "Example Person Alpha",
+   "employee_number": "EMP-0001",
+   "role": "AP clerk",
+   "department": "Finance",
+   "source": {
+    "source_type": "free_file",
+    "id": "master/staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "2"
+    },
+    "quote": "EMP-0001;Example Person Alpha;AP clerk;U_ALPHA"
+   }
+  },
+  {
+   "person_id": "P-BETA",
+   "name": "Example Person Beta",
+   "employee_number": "EMP-0002",
+   "role": "Head of sales",
+   "department": "Sales",
+   "source": {
+    "source_type": "free_file",
+    "id": "master/staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "3"
+    },
+    "quote": "EMP-0002;Example Person Beta;Head of sales;U_BETA"
+   }
+  }
+ ],
+ "users": [
+  {
+   "user_id": "U_ALPHA",
+   "person_id": "P-ALPHA",
+   "mapping_source": {
+    "source_type": "free_file",
+    "id": "master/staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "2"
+    },
+    "quote": "EMP-0001;Example Person Alpha;AP clerk;U_ALPHA"
+   },
+   "keyboard_proof_needed": "Login log or signed approval form for the posting time."
+  },
+  {
+   "user_id": "U_BETA",
+   "person_id": "P-BETA",
+   "mapping_source": {
+    "source_type": "free_file",
+    "id": "master/staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "3"
+    },
+    "quote": "EMP-0002;Example Person Beta;Head of sales;U_BETA"
+   },
+   "keyboard_proof_needed": null
+  },
+  {
+   "user_id": "U_BATCH",
+   "person_id": null,
+   "mapping_source": null,
+   "keyboard_proof_needed": null
+  }
+ ],
+ "cases": [
+  {
+   "case_id": "C-1",
+   "title": "Payment to a vendor created and paid by the same user",
+   "kind": "cash_out",
+   "queue": "fraud_candidate",
+   "summary": "One user created the vendor, posted the invoice and released the payment.",
+   "amount": {
+    "currency": "EUR",
+    "net": 10000.0,
+    "vat": 1900.0,
+    "gross": 11900.0,
+    "expression": "sum(terms)",
+    "terms": [
+     {
+      "label": "Invoice TX-1001 expense line",
+      "amount": 10000.0,
+      "sign": 1,
+      "source": {
+       "source_type": "ledger",
+       "id": "journal",
+       "transaction_id": "TX-1001",
+       "locator": {
+        "unit": "row",
+        "value": "TX-1001/1"
+       },
+       "quote": "TX-1001;1;6300;10000,00;U_ALPHA"
+      }
+     }
+    ]
+   },
+   "materiality_ratio": 0.2,
+   "standard_refs": [
+    {
+     "standard": "ISA 240",
+     "url": null
+    }
+   ]
+  },
+  {
+   "case_id": "C-2",
+   "title": "Large credit note after year-end",
+   "kind": "profit_overstated",
+   "queue": "cleared",
+   "summary": "Credit note in the following period; the goods return is documented.",
+   "amount": null,
+   "materiality_ratio": null,
+   "standard_refs": []
+  }
+ ],
+ "signals": [
+  {
+   "signal_id": "S-1",
+   "case_id": "C-1",
+   "rule": "one_person_chain",
+   "statement": "Vendor created, invoice posted and payment released by U_ALPHA.",
+   "user_ids": [
+    "U_ALPHA"
+   ],
+   "sources": [
+    {
+     "source_type": "ledger",
+     "id": "journal",
+     "transaction_id": "TX-1001",
+     "locator": {
+      "unit": "row",
+      "value": "TX-1001/1"
+     },
+     "quote": "TX-1001;1;6300;10000,00;U_ALPHA"
+    }
+   ],
+   "exoneration_test": {
+    "name": "second_approver",
+    "result": "innocent_explanation_refuted",
+    "reason": "The requested approval form names no second approver.",
+    "sources": [
+     {
+      "source_type": "requested_document",
+      "id": "DOC-TX-1001-1",
+      "transaction_id": "TX-1001",
+      "locator": {
+       "unit": "page",
+       "value": "1"
+      },
+      "quote": "Approved by: U_ALPHA"
+     }
+    ]
+   }
+  },
+  {
+   "signal_id": "S-2",
+   "case_id": "C-2",
+   "rule": "credit_note_after_year_end",
+   "statement": "Credit note posted by U_BETA in the following period.",
+   "user_ids": [
+    "U_BETA"
+   ],
+   "sources": [
+    {
+     "source_type": "ledger",
+     "id": "journal",
+     "transaction_id": "TX-2001",
+     "locator": {
+      "unit": "row",
+      "value": "TX-2001/1"
+     },
+     "quote": "TX-2001;1;8400;-4000,00;U_BETA"
+    }
+   ],
+   "exoneration_test": {
+    "name": "documented_goods_return",
+    "result": "innocent_explanation_holds",
+    "reason": "The goods receipt for the return is in the free documents.",
+    "sources": [
+     {
+      "source_type": "free_file",
+      "id": "docs/returns.txt",
+      "transaction_id": null,
+      "locator": {
+       "unit": "line",
+       "value": "7"
+      },
+      "quote": "Return received for credit note TX-2001"
+     }
+    ]
+   }
+  }
+ ],
+ "evidence": [
+  {
+   "evidence_id": "E-1",
+   "case_id": "C-1",
+   "kind": "requested_document",
+   "statement": "The approval form names U_ALPHA as the only approver.",
+   "points_to_user_id": "U_ALPHA",
+   "source": {
+    "source_type": "requested_document",
+    "id": "DOC-TX-1001-1",
+    "transaction_id": "TX-1001",
+    "locator": {
+     "unit": "page",
+     "value": "1"
+    },
+    "quote": "Approved by: U_ALPHA"
+   },
+   "verification": {
+    "method": "matches_ledger",
+    "usable": true
+   },
+   "auditor_decision": {
+    "verdict": "accepted",
+    "by": "auditor",
+    "ts": "2026-01-01T10:06:00+0100",
+    "note": null
+   }
+  },
+  {
+   "evidence_id": "E-2",
+   "case_id": "C-2",
+   "kind": "free_document",
+   "statement": "A goods return is documented for the credit note.",
+   "points_to_user_id": null,
+   "source": {
+    "source_type": "free_file",
+    "id": "docs/returns.txt",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "7"
+    },
+    "quote": "Return received for credit note TX-2001"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  }
+ ],
+ "person_case_links": [
+  {
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "user_id": "U_ALPHA",
+   "suspicion": {
+    "prior_odds": 0.05,
+    "likelihood_ratios": [
+     {
+      "name": "one_person_chain",
+      "ratio": 20.0,
+      "signal_id": "S-1"
+     },
+     {
+      "name": "no_second_approver_on_document",
+      "ratio": 10.0,
+      "signal_id": "S-1"
+     }
+    ],
+    "posterior_probability": 0.9091
+   },
+   "proof_level": 3,
+   "proof_evidence_ids": [
+    "E-1"
+   ],
+   "status": "ready_to_accuse",
+   "cleared_reason": null,
+   "auditor_decision": null
+  },
+  {
+   "person_id": "P-BETA",
+   "case_id": "C-2",
+   "user_id": "U_BETA",
+   "suspicion": {
+    "prior_odds": 0.05,
+    "likelihood_ratios": [
+     {
+      "name": "credit_note_after_year_end",
+      "ratio": 4.0,
+      "signal_id": "S-2"
+     },
+     {
+      "name": "documented_goods_return",
+      "ratio": 0.05,
+      "signal_id": "S-2"
+     }
+    ],
+    "posterior_probability": 0.0099
+   },
+   "proof_level": 0,
+   "proof_evidence_ids": [],
+   "status": "cleared",
+   "cleared_reason": "Goods return documented.",
+   "auditor_decision": null
+  }
+ ],
+ "request_ledger": [
+  {
+   "ts": "2026-01-01T10:03:00+0100",
+   "case": "fixture",
+   "event": "sent",
+   "transaction_id": "TX-1001",
+   "reason": "Strongest suspect: one-person chain",
+   "expected": "Approval form without second approver"
+  },
+  {
+   "ts": "2026-01-01T10:03:00+0100",
+   "case": "fixture",
+   "event": "received",
+   "transaction_id": "TX-1001",
+   "empty": false
+  },
+  {
+   "ts": "2026-01-01T10:04:00+0100",
+   "case": "fixture",
+   "event": "outcome",
+   "transaction_id": "TX-1001",
+   "outcome": "Approval form names only U_ALPHA"
+  }
+ ],
+ "request_cap": 25,
+ "next_requests": [
+  {
+   "transaction_id": "TX-1002",
+   "reason": "Second independent source for C-1 (bank confirmation)",
+   "expected": "Payee account differs from vendor master",
+   "expected_gain": 0.4,
+   "cost": 1.0,
+   "moves_person_ids": [
+    "P-ALPHA"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "seq": 0,
+   "ts": "2026-01-01T10:01:00+0100",
+   "type": "signal_found",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "S-1"
+   ],
+   "summary": "One-person chain found for U_ALPHA.",
+   "data": {}
+  },
+  {
+   "seq": 1,
+   "ts": "2026-01-01T10:01:00+0100",
+   "type": "signal_found",
+   "person_id": "P-BETA",
+   "case_id": "C-2",
+   "refs": [
+    "S-2"
+   ],
+   "summary": "Credit note after year-end by U_BETA.",
+   "data": {}
+  },
+  {
+   "seq": 2,
+   "ts": "2026-01-01T10:02:00+0100",
+   "type": "exoneration_tested",
+   "person_id": "P-BETA",
+   "case_id": "C-2",
+   "refs": [
+    "S-2",
+    "E-2"
+   ],
+   "summary": "Goods return documented.",
+   "data": {}
+  },
+  {
+   "seq": 3,
+   "ts": "2026-01-01T10:02:00+0100",
+   "type": "person_cleared",
+   "person_id": "P-BETA",
+   "case_id": "C-2",
+   "refs": [
+    "E-2"
+   ],
+   "summary": "Cleared: goods return documented.",
+   "data": {
+    "posterior_probability": 0.0099,
+    "proof_level": 0
+   }
+  },
+  {
+   "seq": 4,
+   "ts": "2026-01-01T10:03:00+0100",
+   "type": "request_made",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "TX-1001"
+   ],
+   "summary": "Requested TX-1001.",
+   "data": {
+    "cost": 1
+   }
+  },
+  {
+   "seq": 5,
+   "ts": "2026-01-01T10:04:00+0100",
+   "type": "document_read",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "TX-1001",
+    "E-1"
+   ],
+   "summary": "Approval form names only U_ALPHA.",
+   "data": {}
+  },
+  {
+   "seq": 6,
+   "ts": "2026-01-01T10:04:00+0100",
+   "type": "probability_changed",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "S-1"
+   ],
+   "summary": "Suspicion 50 % to 91 %.",
+   "data": {
+    "from": 0.5,
+    "to": 0.9091
+   }
+  },
+  {
+   "seq": 7,
+   "ts": "2026-01-01T10:04:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "E-1"
+   ],
+   "summary": "Proof level 0 to 3.",
+   "data": {
+    "from": 0,
+    "to": 3
+   }
+  },
+  {
+   "seq": 8,
+   "ts": "2026-01-01T10:06:00+0100",
+   "type": "auditor_decision",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "E-1"
+   ],
+   "summary": "Auditor accepted E-1.",
+   "data": {
+    "verdict": "accepted"
+   }
+  }
+ ]
+}
