@@ -46,5 +46,13 @@
     "min": 1.0,
     "max": 3.0,
     "note": "priority = probability x damage weight; damage weight = (damage / median damage of the open cases) ^ exponent, kept between min and max. Damage counts only entries flagged by a cash-out or profit rule (a pure control breach has no measured loss, weight 1). With min 1 a small amount never lowers the priority: fraud is material by nature. Preliminary."
+  },
+  "document_likelihood_ratios_note": "PRELIMINARY AND UNCALIBRATED. What the documents behind a requested entry do to the suspicion of one person. A breach or a tie counts once per person, however many documents repeat it.",
+  "document_likelihood_ratios": {
+    "document_control_breach_by_person": 6,
+    "document_links_counterparty_to_person": 30,
+    "document_names_person_in_routine_role": 0.5,
+    "document_shows_innocent_explanation": 0.05,
+    "documents_do_not_name_person": 0.3
   }
 }

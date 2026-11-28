@@ -773,6 +773,46 @@
               "type": "null"
             }
           ]
+        },
+        "proof_steps": {
+          "type": "array",
+          "description": "Why the proof level is what it is: one step per level reached, with the evidence and the signals behind it.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "level": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              "statement": {
+                "type": "string"
+              },
+              "evidence_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "signal_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "level",
+              "statement",
+              "evidence_ids",
+              "signal_ids"
+            ]
+          }
+        },
+        "proof_note": {
+          "type": "string",
+          "description": "A remark computed with the level, e.g. that the person is named only in a routine role."
         }
       },
       "required": [
@@ -1034,6 +1074,10 @@
         "damage_weight": {
           "type": "number",
           "description": "(damage / median damage of the open cases) ^ exponent, kept between a minimum and a maximum from the config; 1 for a pure control breach. expected_gain = probability x damage_weight."
+        },
+        "follow_up": {
+          "type": "boolean",
+          "description": "True when the case already has documents and is not yet proven: such entries are listed first."
         }
       },
       "required": [

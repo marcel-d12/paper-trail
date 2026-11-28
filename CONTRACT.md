@@ -30,3 +30,8 @@ Rules the shape enforces:
 - v0, Sat 28 Nov 14:50: `next_requests[]` gains three optional numbers, `probability`, `flagged_amount` and
   `damage_weight`. `expected_gain` is now the ranking score `probability x damage_weight` (Marcel: weight the
   queue by financial damage too). Files without the new fields stay valid.
+- v0, Sat 28 Nov 15:30: `person_case_links[]` gains the optional `proof_steps` (level, statement, evidence IDs, signal
+  IDs: why the level is what it is) and `proof_note`; `next_requests[]` gains the optional `follow_up` (the case has
+  documents but is not proven yet; such entries come first). Evidence of kind `requested_document` now appears as soon
+  as an answered request is read; a person the documents point at gets a link even without a ledger signal, and its
+  first event is a `document_read`. Files without the new fields stay valid.

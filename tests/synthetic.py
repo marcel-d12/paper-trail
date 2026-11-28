@@ -60,3 +60,31 @@ def run_file(request_ledger=None):
         currency="EUR", generated_at="2026-01-01T10:00:00+0100", synthetic=True,
     )
     return run, notes
+
+
+# ---- documents behind a requested entry (for the reader, the proof levels and the queue) -----------------------
+
+DOC_CONFIG = {**CONFIG, "document_likelihood_ratios": {
+    "document_control_breach_by_person": 6, "document_links_counterparty_to_person": 30,
+    "document_names_person_in_routine_role": 0.5, "document_shows_innocent_explanation": 0.05, "documents_do_not_name_person": 0.3}}
+
+
+def answer(transaction_id, texts, entries=None):
+    """One stored answer as the exporter reads it: ``texts`` maps a file name to the document's text."""
+    from engine.documents import read_bytes
+    from engine.facts import Context, answer_facts, entry_pattern_from
+
+    documents = [(f"d-{transaction_id}-{i}", read_bytes(text.encode(), name)) for i, (name, text) in enumerate(texts.items(), start=1)]
+    context = Context(staff(), entries or {}, entry_pattern_from(transaction_id))
+    return {"transaction_id": transaction_id, "status": "ready", "unavailable": [],
+            "documents": [{"document_id": i, "filename": d.filename, "content_type": d.content_type, "read_status": d.status,
+                           "title": d.title, "fields": len(d.fields)} for i, d in documents],
+            "facts": [f.as_dict() for f in answer_facts(documents, transaction_id, context)]}
+
+
+def run_with_documents(signals, answers, request_ledger=None):
+    doc = signals_doc()
+    doc["signals"] = signals
+    return build_run(dataset="t", signals_doc=doc, config=DOC_CONFIG, staff=staff(), relations=[],
+                     request_ledger=request_ledger or [], currency="EUR", generated_at="2026-01-01T10:00:00+0100",
+                     synthetic=True, answers=answers)
