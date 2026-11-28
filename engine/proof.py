@@ -532,6 +532,10 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
             decide("payee_not_in_master", UNDECIDED, f"no agreement is on file, and the personnel file of {who} is on file and was "
                    f"compared with the payee's address, account and owner: neither the home address, nor an account, nor a "
                    f"household member of {who} matches. Nothing ties the payee to {who}", on_file[:1], follow_up="none")
+        elif with_code({"payee_without_address_or_registry"}, mine):
+            bare = with_code({"payee_without_address_or_registry"}, mine)
+            decide("payee_not_in_master", UNDECIDED, said(bare, 1) + f" That fits a payee that is no company, but by itself it shows "
+                   f"no benefit for {who}: the account of the payee, or the personnel file of {who}, would have to show the tie", bare[:1])
         else:
             decide("payee_not_in_master", UNDECIDED, EXPLANATION_BY_KEY["payee_not_in_master"]["undecided"])
 

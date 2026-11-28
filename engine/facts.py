@@ -136,16 +136,20 @@ def labelled(document: Document, *labels: str) -> Field | None:
     for f in document.fields:
         if f.kind in ("pair", "cell") and norm_key(f.key) in want:
             return f
-    for f in document.fields:
-        if f.kind != "text":
-            continue
-        low = f.value.lower()
+    lines = [f for f in document.fields if f.kind == "text"]
+    for position, f in enumerate(lines):
+        low = " ".join(f.value.lower().split())
         for label in want:
             if low.startswith(label) and len(f.value) > len(label) and f.value[len(label)] in " :.\t":
                 value = f.value[len(label):].lstrip(" :.\t")
                 if value:
                     return Field(key=f.value[:len(label)], value=value, line=f.line, kind="pair", unit=f.unit, locator=f.locator,
                                  quote=f.quote or f.value, section=f.section, parts=[value], verification=f.verification)
+            if low.rstrip(" :.") == label and position + 1 < len(lines):      # the label on a line of its own, the value below it
+                below = lines[position + 1]
+                return Field(key=f.value, value=below.value, line=below.line, kind="pair", unit=below.unit, locator=below.locator,
+                             quote=below.quote or below.value, section=below.section, parts=[below.value],
+                             verification=below.verification)
     return None
 
 
@@ -1433,10 +1437,26 @@ def payee_address_check(documents: list[tuple[str, Document]], transaction_id: s
     registered = [(document_id, document, f) for document_id, document in documents if document.status == READ
                   and any(w in norm_text(f"{document.title} {document.filename}") for w in ("registry", "register of companies"))
                   for f in [labelled(document, "registered address")] if f is not None and len(plain(f.value)) > 8]
+    out: list[Fact] = []
+    if not registered and all(document.status == READ for _, document in documents) and not any(
+            "regist" in norm_text(f"{document.title} {document.filename}") for _, document in documents):
+        # A payee with no address on record and no registry extract among the documents. Told as a fact, with whoever
+        # entered the account; it refutes nothing by itself (one case on practice, and that one has the account tie).
+        for document_id, document in documents:
+            keyed = document.get("address as keyed")
+            if keyed is None or not (_is_none(keyed.value) or keyed.value.strip() in ("", "-")):
+                continue
+            who = _person_under(document, ctx, *[norm_key(f.key) for f in document.pairs() if "account entered" in norm_key(f.key)])
+            payee = document.get("payee name as keyed")
+            out.append(_fact(ctx, transaction_id, document_id, document, keyed, "weakness", "payee_without_address_or_registry",
+                             f"{document.title or document.filename}: no address is on record{' for ' + payee.value if payee else ''} "
+                             f"('{keyed.key}': {keyed.value}), and none of the {len(documents)} documents behind the entry is a registry "
+                             f"extract{'; the account was entered by ' + ctx.name_of(who[0]) if who else ''}.", CONTROL,
+                             who[0] if who else None))
+        return out
     if len({plain(f.value) for _, _, f in registered}) != 1:
         return []                                             # no registry address, or several companies: nothing to compare with
     registry_id, registry, official = registered[0]
-    out: list[Fact] = []
     for document_id, document in documents:
         if document.status != READ or document_id == registry_id:
             continue

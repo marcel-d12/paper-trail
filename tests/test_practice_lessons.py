@@ -626,6 +626,18 @@ def test_a_payee_keyed_under_an_address_that_is_not_the_companys_refutes_for_who
     # no registry extract on file: nothing to compare with, nothing said
     assert not [f for f in facts_of({"payee_setup-1.csv": PAYEE_KEYED.format(address="9681 Rowan Avenue; Wexcombe")})
                 if f.code.startswith("payee_address")]
+    # a registry extract as the text layer of a PDF gives it: capitals, the value on the same line or on the line below
+    for lines in (["REGISTRAR OF COMPANIES", "REGISTERED ADDRESS   214 Larch Street; Harlow Bay"],
+                  ["Registered address:", "214 Larch Street; Harlow Bay"]):
+        pdf = text_receipt(lines, name="registry_extract-1.pdf")
+        assert labelled(pdf, "registered address").value == "214 Larch Street; Harlow Bay"
+        from_pdf = facts_of({"payee_setup-1.csv": PAYEE_KEYED.format(address="9681 Rowan Avenue; Wexcombe"), "registry_extract-1.pdf": pdf})
+        assert one(from_pdf, "payee_address_differs_from_registry").detail["registered"] == "214 Larch Street; Harlow Bay"
+    # a payee without any address and without a registry extract: said, with who entered the account, and nothing refuted by it
+    bare = facts_of({"payee_setup-1.csv": PAYEE_KEYED.format(address="None recorded")})
+    assert one(bare, "payee_without_address_or_registry").person_id == "U1"
+    alone = proof.assess("U1", bare, rules=["payee_not_in_master"], person_name="Example Person One")
+    assert row(alone, "payee_not_in_master")["outcome"] == proof.UNDECIDED and alone["level"] == 2
 
 
 def test_a_missed_target_means_no_incentive_rested_on_the_credited_invoices():
