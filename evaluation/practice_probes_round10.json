@@ -1,0 +1,28 @@
+{
+ "dataset": "practice",
+ "note": "Tenth round (28 Nov, night): two employees paid into one bank account. The bank names a process engineer as the holder of the account that received a production technician's pay all year, including three severance payments after her leave date; it is his own payroll account too, and both personnel files give the same home address. The organisers list 'a shared bank account' as a sign of somebody on payroll who is not there. The engine holds nobody responsible today: the holder did nothing on her record, and the people who did are not tied to him. The eleven cited entries are all her pay entries of the year (eight up to the final pay, three severance), so the number matched tells which part belongs to an act. Built by engine.probes; sent by the watcher Marcel started; practice only.",
+ "probes": [
+  {
+   "id": "shared-account-holder",
+   "person_id": "p-00213",
+   "kind": "payroll",
+   "hypothesis": "The bank details we hold name him as the holder of the account into which another employee's pay went all year, including three severance payments after her leave date; his own pay goes into the same account, and his personnel file gives the same home address as hers; he did nothing on her record, and the people who set her leave date and her payroll status are not tied to him in the files we hold",
+   "select": [],
+   "entries": [
+    "GJ-2025-0037347",
+    "GJ-2025-0002060",
+    "GJ-2025-0005310",
+    "GJ-2025-0008486",
+    "GJ-2025-0012212",
+    "GJ-2025-0015717",
+    "GJ-2025-0019340",
+    "GJ-2025-0022750",
+    "GJ-2025-0026106",
+    "GJ-2025-0029726",
+    "GJ-2025-0033542"
+   ],
+   "if_correct": "the holder of an account that receives a second employee's pay is responsible even without an act of his own on her record: a shared pay account is proof against its holder",
+   "if_wrong": "two employees paid into one account at one home address are a household, not a scheme: an account tie without an act on the record proves nothing, as with the supplier cases"
+  }
+ ]
+}
