@@ -228,21 +228,34 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
   receipt) against odd amounts (claim above receipt: 499.20 against 395.63 and 496.53 against 400.84).
 - The person who matters is often not on the ledger line (the requester in the supplier case); the name on the
   line is often only doing the job.
-- Confirmed by the practice API so far: one of six (the general ledger accountant). Evidence in hand, not yet
-  sent: a department manager (two claims above their receipts; also requested, accepted past stores and pressed
-  payment for the early-paid supplier), an accounts payable specialist (duplicate check overridden on three
-  unresolved duplicates of two suppliers), the finance manager (override self-approved wires to payees he set up;
-  a delegation exists), an accounts receivable specialist (billing released without shipment under an expired
-  advance-billing contract). Sending these to the practice API on Sunday before 09:00 tells which kinds of
-  evidence mean guilt in this generator.
+- **What the practice API answered (Sat 20:27, eleven calibration questions sent by Marcel; answers in the request
+  ledger and `data/practice/calibration_verdicts.json`).** Correct: the general ledger accountant (payee account
+  is her own payroll account) and the department manager (claims above their receipts; all 19 flagged
+  near-threshold claims are part of it). **Not established:** the accounts payable specialist who overrode the
+  duplicate check three times without correction (also not on eight untested duplicates), the finance manager on 93
+  wires to 14 payees he set up and paid himself, the accounts receivable specialist who released billing without
+  shipment under an ended advance-billing contract, the sales representative of that invoice, the claimant of 73
+  round allowances under the threshold, the stores operative who signed a count with one large shortage.
+  **The dividing line: an act in one's role, even an override, is not guilt in this generator. Both confirmed
+  persons have a document that shows their own benefit or a contradiction (own account behind a payee, claim above
+  receipt). Proof level 3 needs a tie or contradiction of that kind, never a control override alone.** Before
+  these answers the tool would have accused two of the innocent ones.
+- How the practice API behaves: for a person already found it answers "already found" without counting entries,
+  so ask about the uncertain entries of a person first; the eleventh accusation within a minute was refused
+  (HTTP 429, retry after about a minute): space accusations. Calibration questions are built by `engine.probes`
+  from `evaluation/practice_probes.json` and sent only by Marcel
+  (`uv run python -m engine.accuse data/practice --calibration --all` with the send flag, practice only).
+- Still unknown on the practice case: four of six people. Not yet probed with documents: somebody on payroll who
+  is not there, a supplier owned by an employee (registry or household tie), sales credited after year-end for one
+  representative with two such customers, duplicates paid into another account, costs booked as assets, sales
+  funded by the company, stock write-ups.
 
 ## State on Saturday evening
-- Practice case (does not count): 4 units used. Proven by documents and ready: one person (general ledger
-  accountant; the payee account of her self-approved wires is her own payroll account), draft assembled, not yet
-  sent by Marcel. One supplier case cleared as the innocent look-alike (interest declared in the free register
-  before onboarding). Expense-claim case and duplicate-payment case: suspicion, not proven. Open leads from free
-  data: pay that resumes after a break (one employee, three rules agree), a second employee paid after a "final
-  pay", two more early-paid suppliers, sixteen recurring wires to payees outside the supplier list.
+- Practice case (does not count): 29 units used (own cap 60; of Marcel's night budget of 30 units 10 are left),
+  2 of 6 people found, 7 calibration questions answered "not established" (see the section above).
+- Claude's usage limit was hit once on Saturday (18:55 to about 20:15) while several agents ran in parallel. During
+  the final (Sunday 09:00 to 14:00) run at most one background agent besides the main session.
+- The laptop is online through Marcel's phone hotspot only: when he leaves with the phone, everything stops.
 - Built and on main: sample client with live transport, loader, role mapping, 20 rules (22 files in `rules/` with the two setup files), exporter with cases,
   proof table (innocent explanation holds, refuted or undecided, per kind of case), Layer B (families learn from
   every answer, stop line, budget mode), deterministic document reader, cockpit server (mock, read-only, live) that
