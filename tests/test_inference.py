@@ -185,6 +185,42 @@ def test_dependent_e_values_may_be_averaged_but_not_multiplied():
         I.merge_e_values_dependent([])
 
 
+def test_confidence_bounds_for_a_proportion_are_exact_and_cover():
+    # by definition of the exact bounds: at the lower bound k or more hits have probability delta, at the upper k or fewer
+    for k, n in ((3, 20), (9, 10), (17, 40), (1, 200)):
+        low, high = I.proportion_lower_bound(k, n), I.proportion_upper_bound(k, n)
+        assert low < k / n < high
+        assert I.binomial_tail(k, n, low) == pytest.approx(0.05, rel=1e-6)
+        assert 1 - I.binomial_tail(k + 1, n, high) == pytest.approx(0.05, rel=1e-6)
+    assert I.proportion_lower_bound(0, 25) == 0.0 and I.proportion_upper_bound(25, 25) == 1.0
+    # "rule of three": nothing seen in n trials bounds the rate by about 3 / n
+    for n in (30, 100, 300):
+        assert I.proportion_upper_bound(0, n) == pytest.approx(1 - 0.05 ** (1 / n), rel=1e-9)
+        assert I.proportion_upper_bound(0, n) == pytest.approx(3 / n, rel=0.06)
+    # coverage: over repeated samples the lower bound lies above the truth in at most delta of them
+    rng = random.Random(23)
+    truth, n, repetitions = 0.3, 40, 3000
+    bound_for = {k: I.proportion_lower_bound(k, n) for k in range(n + 1)}
+    too_high = sum(1 for _ in range(repetitions) if bound_for[sum(rng.random() < truth for _ in range(n))] > truth)
+    assert 0 < too_high / repetitions <= 0.05
+    with pytest.raises(ValueError):
+        I.proportion_upper_bound(5, 3)
+
+
+def test_a_counted_likelihood_ratio_is_only_as_large_as_the_innocent_cases_allow():
+    low, high = I.likelihood_ratio_bounds(9, 10, 0, 40)
+    assert low == pytest.approx(I.proportion_lower_bound(9, 10) / I.proportion_upper_bound(0, 40)) and high == math.inf
+    assert 8 < low < 9
+    # the same fact never seen among 400 innocent cases supports a ratio ten times larger
+    assert I.likelihood_ratio_bounds(9, 10, 0, 400)[0] == pytest.approx(10 * low, rel=0.05)
+    # an exonerating fact: common among innocent cases, rare among guilty ones
+    low, high = I.likelihood_ratio_bounds(1, 20, 30, 40)
+    assert low < high < 1
+    # the point estimate lies between the bounds
+    low, high = I.likelihood_ratio_bounds(12, 20, 4, 50)
+    assert low < (12 / 20) / (4 / 50) < high
+
+
 # ---- 4. many candidates at once -------------------------------------------------------------
 
 def test_e_bh_follows_its_definition_and_counts_candidates_without_evidence():
@@ -396,6 +432,63 @@ def test_isotonic_regression_is_monotone_keeps_the_mean_and_recalibrates():
     grid = [fit.predict(i / 100) for i in range(101)]
     assert grid == sorted(grid)                      # also between and outside the fitted points
     assert fit.predict(-1.0) == values[0] and fit.predict(2.0) == values[-1]
+
+
+def _tiny_company(folder, name, guilty_person, stated):
+    """A made-up company folder in the layout the calibration script reads: truth, staff list, one run file."""
+    import json
+
+    root = folder / name
+    (root / "sim" / "ours").mkdir(parents=True)
+    (root / "records" / "company").mkdir(parents=True)
+    (root / "records" / "company" / "staff-directory.csv").write_text(
+        "Record,Staff directory\nSource,Example Co\n\nPerson ID,Employee no,Name\nP-1,1,Alpha\nP-2,2,Beta\nP-3,3,Gamma\n", encoding="utf-8")
+    (root / "truth.json").write_text(json.dumps({"guilty": [{"person_id": guilty_person, "entries": ["TX-1"]}]}), encoding="utf-8")
+    links = [{"person_id": person, "case_id": case, "proof_level": level, "status": status,
+              "suspicion": {"posterior_probability": p, "likelihood_ratios": [{"name": "r", "ratio": ratio}]}}
+             for person, case, p, level, status, ratio in stated]
+    run = {"thresholds": {"accuse_min_probability": 0.9},
+           "signals": [{"case_id": "C-1", "sources": [{"transaction_id": "TX-1"}]}, {"case_id": "C-2", "sources": [{"transaction_id": "TX-9"}]}],
+           "evidence": [{"case_id": "C-2", "source": {"transaction_id": "TX-8"}}],
+           "person_case_links": links}
+    (root / "sim" / "ours" / "run.json").write_text(json.dumps(run), encoding="utf-8")
+    return root
+
+
+def test_calibration_script_labels_links_by_the_organisers_rule(tmp_path, capsys):
+    from evaluation import calibration
+
+    first = _tiny_company(tmp_path, "synth-1", "P-1", [("P-1", "C-1", 0.95, 4, "ready_to_accuse", 6000.0),
+                                                       ("P-1", "C-2", 0.30, 0, "candidate", 4.0),
+                                                       ("P-2", "C-1", 0.10, 2, "candidate", 2.0),
+                                                       ("P-3", "C-2", 0.05, 0, "cleared", 0.5)])
+    _tiny_company(tmp_path, "synth-2", "P-2", [("P-2", "C-1", 0.60, 3, "candidate", 30.0), ("P-1", "C-1", 0.10, 0, "candidate", 2.0)])
+    records = calibration.collect(first, "ours")
+    by_key = {(r["person_id"], r["case_id"]): r for r in records}
+    assert by_key[("P-1", "C-1")]["responsible_for_this_case"] == 1          # responsible, and the case holds their entry
+    assert by_key[("P-1", "C-2")]["responsible_for_this_case"] == 0          # responsible, but for another case
+    assert by_key[("P-1", "C-2")]["responsible_at_all"] == 1
+    assert by_key[("P-2", "C-1")]["responsible_for_this_case"] == 0          # on the case, not responsible
+    assert by_key[("P-1", "C-1")]["evidence"] == 6000.0
+    assert calibration.staff_count(first) == 3
+
+    assert calibration.main(["--data", str(tmp_path), "--json", str(tmp_path / "report.json")]) == 0
+    text = capsys.readouterr().out
+    assert "6 person-case links from 2 companies" in text and "leave one company out" in text
+    import json
+
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert report["responsible_for_this_case"]["stated"]["came_true"] == 2
+    assert report["by_proof_level"][0] == {"proof_level": 0, "links": 3, "responsible_for_this_case": 0, "mean_stated": 0.15}
+    # among three staff, evidence of 6000 passes e-BH at alpha 0.1 (needs 3 / 0.1 = 30), evidence of 4 does not
+    assert report["what_if_e_bh"]["per_dataset"][0]["selected"] == 1 and report["what_if_e_bh"]["per_dataset"][0]["responsible"] == 1
+
+
+def test_calibration_script_says_so_when_there_is_nothing_to_read(tmp_path, capsys):
+    from evaluation import calibration
+
+    assert calibration.main(["--data", str(tmp_path)]) == 2
+    assert "Run the benchmark first" in capsys.readouterr().err
 
 
 def test_isotonic_regression_on_small_cases():

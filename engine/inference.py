@@ -7,8 +7,9 @@ says what is assumed and what is guaranteed, and gives the references.
 1. Weight of evidence: odds, decibans and bits; dependent signals.
 2. Sequential decisions: Wald's test, and Ville's inequality for a guarantee that
    survives adaptive choices of documents and of the stopping time.
-3. From a rule's p-value to evidence: calibrators that yield valid e-values, and
-   the Sellke-Bayarri-Berger bound.
+3. From a rule's p-value to evidence: calibrators that yield valid e-values, the
+   Sellke-Bayarri-Berger bound, and conservative likelihood ratios from counted,
+   labelled cases.
 4. Many candidates at once: e-BH, Benjamini-Hochberg, local and tail-area false
    discovery rates.
 5. Learning across cases of one kind: the Beta-Binomial family model, Thompson
@@ -437,6 +438,66 @@ def merge_e_values_dependent(e_values: Sequence[float]) -> float:
     if min(values) < 0:
         raise ValueError("an e-value cannot be negative")
     return sum(values) / len(values)
+
+
+def _solve_increasing(function, target: float, low: float = 0.0, high: float = 1.0) -> float:
+    """The x in [low, high] where an increasing function crosses the target (bisection)."""
+    for _ in range(80):
+        middle = (low + high) / 2.0
+        if function(middle) < target:
+            low = middle
+        else:
+            high = middle
+    return (low + high) / 2.0
+
+
+def proportion_lower_bound(k: int, n: int, delta: float = 0.05) -> float:
+    """Exact (Clopper-Pearson) lower confidence bound for a proportion: k hits in n independent trials.
+
+    With probability at least 1 - delta the true proportion is at least the returned value.
+
+    >>> proportion_lower_bound(0, 40), round(proportion_lower_bound(9, 10), 3)
+    (0.0, 0.606)
+    """
+    if not (0 <= k <= n and n > 0 and 0.0 < delta < 1.0):
+        raise ValueError("need 0 <= k <= n, n > 0 and 0 < delta < 1")
+    if k == 0:
+        return 0.0
+    return _solve_increasing(lambda p: binomial_tail(k, n, p), delta)
+
+
+def proportion_upper_bound(k: int, n: int, delta: float = 0.05) -> float:
+    """Exact upper confidence bound for a proportion. For k = 0 it is about 3 / n at delta = 0.05 ("rule of three").
+
+    >>> round(proportion_upper_bound(0, 40), 4), round(3 / 40, 4)
+    (0.0722, 0.075)
+    """
+    if not (0 <= k <= n and n > 0 and 0.0 < delta < 1.0):
+        raise ValueError("need 0 <= k <= n, n > 0 and 0 < delta < 1")
+    if k == n:
+        return 1.0
+    return _solve_increasing(lambda p: binomial_tail(k + 1, n, p), 1.0 - delta)
+
+
+def likelihood_ratio_bounds(with_fact_guilty: int, guilty: int, with_fact_innocent: int, innocent: int,
+                            delta: float = 0.05) -> tuple[float, float]:
+    """Conservative bounds on a likelihood ratio from counted, labelled cases.
+
+    The fact was seen in ``with_fact_guilty`` of ``guilty`` cases that were real and in ``with_fact_innocent``
+    of ``innocent`` cases that were not. Returned: (low, high) such that the true ratio
+    P(fact | guilty) / P(fact | innocent) lies above ``low`` with probability at least 1 - 2 delta, and below
+    ``high`` likewise. Use ``low`` for a fact that incriminates and ``high`` for one that exonerates: a ratio
+    that is too favourable to the accusation would void every guarantee built on it.
+
+    >>> low, high = likelihood_ratio_bounds(9, 10, 0, 40)
+    >>> round(low, 1), high
+    (8.4, inf)
+    """
+    low_guilty, high_guilty = proportion_lower_bound(with_fact_guilty, guilty, delta), proportion_upper_bound(with_fact_guilty, guilty, delta)
+    low_innocent, high_innocent = proportion_lower_bound(with_fact_innocent, innocent, delta), proportion_upper_bound(with_fact_innocent, innocent, delta)
+    low = low_guilty / high_innocent if high_innocent > 0 else math.inf
+    high = high_guilty / low_innocent if low_innocent > 0 else math.inf
+    return low, high
 
 
 # ---------------------------------------------------------------------------------------------
