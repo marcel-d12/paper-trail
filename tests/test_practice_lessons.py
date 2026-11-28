@@ -1,0 +1,734 @@
+"""What the practice documents taught, as tests on synthetic inline documents. Every name, ID and amount is invented.
+
+One block per lesson: people who are not on the ledger lines, goods past the stores, messages by fixed patterns, the
+row for the supplier scheme, claims against receipts, sales without shipment, incentive margins, an override under
+a delegation, stock counts; then what the exporter does with answers (subject, overrides across cases, one draft
+per person, the family that learns from a clearing).
+"""
+
+from engine import proof
+from engine.documents import READ, SECOND_READ, UNVERIFIED, Document, Field, read_bytes
+from engine.export import build_run, merge_drafts, validate
+from engine.facts import Context, amount_of, answer_facts, classify_message, entry_pattern_from, labelled, period_bounds
+from tests.synthetic import DOC_CONFIG, signal, signals_doc
+from tests.test_documents import EMPTY_REGISTER, FILLED_REGISTER, REGISTRY, VOUCHER
+
+ONE = "TX-2026-0000001"
+CONFIG = {**DOC_CONFIG, "document_likelihood_ratios": {**DOC_CONFIG["document_likelihood_ratios"],
+                                                         "document_refutes_innocent_explanation": 19,
+                                                         "practice_api_not_established_in_same_family": 0.1},
+          "likelihood_ratios": {**DOC_CONFIG["likelihood_ratios"], "20_fast_payment": 6, "25_supplier_paid_within_days": 1.5}}
+
+
+def people():
+    def row(person, number, name, line):
+        return {"person_id": person, "employee_no": number, "name": name, "title": "Clerk", "department": "Finance",
+                "file": "staff.csv", "line": line, "quote": f"{person},{number},{name},Clerk,Finance"}
+    return {"U1": row("U1", "1001", "Example Person One", 2), "U2": row("U2", "1002", "Example Person Two", 3),
+            "U3": row("U3", "1003", "Example Person Three", 4), "U4": row("U4", "1004", "Example Person Four", 5)}
+
+
+def read(texts):
+    return [(f"d-{i}", text if isinstance(text, Document) else read_bytes(text.encode(), name))
+            for i, (name, text) in enumerate(texts.items(), start=1)]
+
+
+def facts_of(texts, entries=None):
+    return answer_facts(read(texts), ONE, Context(people(), entries or {}, entry_pattern_from(ONE)))
+
+
+def answer(transaction_id, texts, memo=None):
+    """One stored answer as the exporter reads it (see tests.synthetic.answer), with the four people of this file."""
+    documents = [(f"d-{transaction_id}-{i}", read_bytes(text.encode(), name)) for i, (name, text) in enumerate(texts.items(), start=1)]
+    facts = answer_facts(documents, transaction_id, Context(people(), {}, entry_pattern_from(transaction_id)))
+    return {"transaction_id": transaction_id, "status": "ready", "unavailable": [],
+            "entry": {"memo": memo, "document_number": "", "source": "Accounts Payable", "posting_date": "01/10/2026"} if memo else None,
+            "documents": [{"document_id": i, "filename": d.filename, "content_type": d.content_type, "read_status": d.status,
+                           "title": d.title, "fields": len(d.fields)} for i, d in documents],
+            "facts": [f.as_dict() for f in facts]}
+
+
+def codes(facts, person=None):
+    return {f.code for f in facts if person is None or f.person_id == person}
+
+
+def one(facts, code):
+    return next(f for f in facts if f.code == code)
+
+
+def row(result, key):
+    return next(r for r in result["explanation"]["rows"] if r["key"] == key)
+
+
+def ratio_names(result):
+    return [r["name"] for r in result["ratios"]]
+
+
+# ---- 1 and 2: the requester who accepts the delivery of their own goods order, past the stores -------------------------
+
+ORDER = """Record,Purchase order
+No.,PO-7001
+Supplier,Vendor Nine (V-9)
+Category,{category}
+Requested by,Example Person One (U1)
+Payment terms,{terms}
+"""
+RECEIPT = """<html><body><h1>Goods receipt and stores log extract PO-7001</h1>
+<table><tr><th>Purchase order ....</th><td>PO-7001</td></tr>
+<tr><th>Category ..........</th><td>{category}</td></tr>
+<tr><th>Accepted by .......</th><td>{accepted}</td></tr></table>
+<table><thead><tr><th>Stores log entry</th><th>Logged by</th></tr></thead>
+<tbody><tr><td>{log}</td><td>{logger}</td></tr></tbody></table></body></html>"""
+ONBOARDED = "Record,Change history about a ledger entry\nSupplier onboarded on,2025-02-07\nSupplier onboarded by,Example Person One (U1)\n"
+VOUCHER_DATES = "Record,Accounts payable voucher\nInvoice date,2026-01-10\nSupplier,Vendor Nine (V-9)\n"
+PAID = "Record,Payment run instruction\nPayment date,{paid}\nSupplier,Vendor Nine (V-9)\n"
+
+
+def mails(*messages):
+    blocks = "".join(f'<div class="m"><div><span>{sender}</span><span>{sent}</span></div><div>To: {to}</div>'
+                     f'<div>{subject}</div><div><p>{text}</p></div></div>\n' for sender, sent, to, subject, text in messages)
+    return f"<html><body><h1>Correspondence about a ledger entry</h1>\n{blocks}</body></html>"
+
+
+PRESSING = ("Example Person One (U1)", "2026-01-04 11:37", "Example Person Four (U4)", "Please prioritise Vendor Nine",
+            "Please prioritise Vendor Nine in the next run; the supplier is holding the next delivery.")
+STORES_ASK = ("Example Person Three (U3)", "2026-01-08 13:21", "Example Person One (U1)", "Deliveries Vendor Nine",
+              "No delivery from Vendor Nine has been booked through stores this month. Where is it being received?")
+SIGNED_MYSELF = ("Example Person One (U1)", "2026-01-09 16:21", "Example Person Three (U3)", "Re: Deliveries Vendor Nine",
+                 "Delivered direct to the line. I signed the receipts myself.")
+
+
+def supplier_case(*, category="goods", accepted="Example Person One (U1)", log="None recorded", logger="-", terms="15 days",
+                  paid="2026-01-11", messages=(PRESSING, STORES_ASK, SIGNED_MYSELF), onboarded=True):
+    texts = {"purchase_order-1.csv": ORDER.format(category=category, terms=terms),
+             "goods_receipt-1.html": RECEIPT.format(category=category, accepted=accepted, log=log, logger=logger),
+             "ap_voucher-1.csv": VOUCHER_DATES, "payment_instruction-1.csv": PAID.format(paid=paid)}
+    if messages:
+        texts["entry_correspondence-1.html"] = mails(*messages)
+    if onboarded:
+        texts["entry_change_history-1.csv"] = ONBOARDED
+    return facts_of(texts)
+
+
+def test_dot_leaders_after_a_label_are_not_part_of_the_label():
+    document = read_bytes(RECEIPT.format(category="goods", accepted="Example Person One (U1)", log="None recorded", logger="-").encode(), "r.html")
+    assert document.get("Accepted by").value == "Example Person One (U1)" and document.get("accepted by").key == "Accepted by"
+    assert document.get("category").value == "goods"
+
+
+def test_a_requester_who_accepts_their_own_goods_past_the_stores_bypassed_the_three_way_match():
+    facts = supplier_case()
+    bypass = one(facts, "own_order_accepted_without_stores_log")
+    assert bypass.type == "control" and bypass.person_id == "U1" and bypass.quote == "Example Person One (U1)"
+    assert [s["quote"] for s in bypass.support] == ["Requested by,Example Person One (U1)", "None recorded", "goods"]   # order, stores log, category
+    assert {"no_stores_log_entry", "order_accepted_by_requester", "counterparty_onboarded_by"} <= codes(facts)
+    roles = {f.label for f in facts if f.type == "person_in_role" and f.person_id == "U1"}
+    assert {"Requested by", "Accepted by", "Supplier onboarded by"} <= roles                               # the roles are facts
+
+
+def test_services_have_no_stores_log_by_nature_and_an_unstated_category_is_not_judged():
+    services = supplier_case(category="services")
+    assert "own_order_accepted_without_stores_log" not in codes(services) and "no_stores_log_entry" not in codes(services)
+    assert "no_stores_log_for_services" in codes(services) and "order_accepted_by_requester" in codes(services)
+    unknown = supplier_case(category="-")
+    assert "own_order_accepted_without_stores_log" not in codes(unknown) and one(unknown, "no_stores_log_entry").detail["category"] is None
+
+
+def test_stores_that_booked_the_delivery_or_another_acceptor_are_no_bypass():
+    logged = supplier_case(log="2026-01-10", logger="Example Person Three (U3)")
+    assert "own_order_accepted_without_stores_log" not in codes(logged) and one(logged, "stores_log_entry_recorded").detail["logged_by"] == "U3"
+    assert "order_accepted_by_requester" in codes(logged)                       # said, but it is no breach
+    other = supplier_case(accepted="Example Person Three (U3)")
+    assert "own_order_accepted_without_stores_log" not in codes(other) and "order_accepted_by_requester" not in codes(other)
+    assert one(other, "no_stores_log_entry").type == "weakness" and one(other, "no_stores_log_entry").person_id is None
+
+
+# ---- 3: messages, by fixed patterns --------------------------------------------------------------------------------
+
+def test_a_mail_keeps_sender_addressee_date_subject_and_the_verbatim_sentence():
+    document = read_bytes(mails(PRESSING, STORES_ASK).encode(), "mail.html")
+    pairs = [(f.key, f.value) for f in document.fields if f.kind == "pair"]
+    assert pairs[:4] == [("From", "Example Person One (U1)"), ("Sent", "2026-01-04 11:37"), ("To", "Example Person Four (U4)"),
+                         ("Subject", "Please prioritise Vendor Nine")]
+    assert [f.value for f in document.fields if f.kind == "text"] == [PRESSING[4], STORES_ASK[4]]
+    assert all(f.line > 1 for f in document.fields if f.kind == "text")           # each sentence keeps its own line
+
+
+def test_messages_are_classified_by_fixed_patterns_and_point_at_the_right_person():
+    facts = supplier_case()
+    pressing = one(facts, "payment_priority_requested")
+    assert pressing.person_id == "U1" and pressing.quote == PRESSING[4] and pressing.detail["about"] == ["vendor nine"]
+    assert pressing.detail["sender"] == "U1" and pressing.detail["addressee"] == "U4" and pressing.detail["sent"] == "2026-01-04 11:37"
+    asked = one(facts, "stores_ask_where_delivery_is")
+    assert asked.person_id == "U1" and asked.detail["sender"] == "U3"            # it points at the person who is asked
+    assert one(facts, "receipts_signed_by_sender").person_id == "U1"
+
+
+def test_routine_notices_and_look_alikes_carry_no_weight():
+    routine = [("Claim EC-1 is approved and will be reimbursed in the next run.", "claim approved"),
+               ("The supplier is asking when INV-1 will be paid. Which run is it in?", "payment status"),
+               ("Please confirm the goods or services for 697613 were received so the invoice can be released.", "receipt confirmation requested"),
+               ("You have my delegation for journal approvals from 2026-01-18 to 2026-12-24.", "delegation notice"),
+               ("The amounts are as submitted.", "amounts confirmed by the claimant")]
+    for text, name in routine:
+        assert classify_message(None, [text])[:3] == ("routine_message", None, name)
+    assert classify_message("Lunch", ["See you at noon."])[0] == "message"
+    # an answer to the stores that does not say "I signed" is not an admission
+    assert classify_message(None, ["Delivered direct to site. The receipt is signed and attached to the order."])[0] == "message"
+    assert classify_message(None, ["One receipt total differs from the amount claimed on your latest claim."])[0] == "receipt_total_differs_from_claim"
+    facts = supplier_case(messages=[("Example Person Four (U4)", "2026-01-04 09:00", "Example Person One (U1)", "Claim EC-1", routine[0][0])])
+    notice = next(f for f in facts if f.type == "message")
+    assert notice.code == "routine_message" and notice.detail["weighted"] is False and "no weight" in notice.statement
+
+
+def test_a_message_about_another_order_is_not_about_this_entry():
+    elsewhere = ("Example Person One (U1)", "2026-01-04 11:37", "Example Person Four (U4)", "Please prioritise PO-9999",
+                 "Please prioritise PO-9999 in the next run; the supplier is holding the next delivery.")
+    facts = supplier_case(messages=[elsewhere], onboarded=False)
+    assert one(facts, "payment_priority_requested").detail["about"] == []
+    result = proof.assess("U1", facts, rules=["fast_payment"], person_name="Example Person One")
+    assert row(result, "goods_past_stores")["outcome"] == proof.UNDECIDED and result["level"] == 2
+    own = ("Example Person One (U1)", "2026-01-04 11:37", "Example Person Four (U4)", "PO-7001", "Please prioritise PO-7001 in the next run.")
+    assert one(supplier_case(messages=[own]), "payment_priority_requested").detail["about"] == ["po-7001"]
+
+
+# ---- 4: the row for the supplier scheme: acts stay at level 2, a tie refutes ---------------------------------------------
+
+SHAREHOLDER = REGISTRY.replace("Example Person Two", "Example Person One")
+NOT_DECLARED = EMPTY_REGISTER.replace("U2", "U1")
+DECLARED = FILLED_REGISTER.replace("U2", "U1").replace("Example Person Two", "Example Person One")
+
+
+def supplier_documents(**extra):
+    return {"purchase_order-1.csv": ORDER.format(category="goods", terms="15 days"),
+            "goods_receipt-1.html": RECEIPT.format(category="goods", accepted="Example Person One (U1)", log="None recorded", logger="-"),
+            "ap_voucher-1.csv": VOUCHER_DATES, "payment_instruction-1.csv": PAID.format(paid="2026-01-11"),
+            "entry_correspondence-1.html": mails(PRESSING, STORES_ASK, SIGNED_MYSELF), "entry_change_history-1.csv": ONBOARDED, **extra}
+
+
+def test_the_bypass_with_all_its_mails_is_an_act_and_stays_at_level_two():
+    """The practice API did not establish anybody on an override alone: acts are told, and nothing is refuted by them."""
+    result = proof.assess("U1", supplier_case(), rules=["fast_payment"], person_name="Example Person One")
+    told = row(result, "goods_past_stores")
+    assert told["outcome"] == proof.UNDECIDED and result["level"] == 2 and result["explanation"]["outcome"] == proof.UNDECIDED
+    for said in ("accepted its delivery themselves while the stores log holds no entry", "signed the receipts themselves",
+                 "asked accounts payable 1 time(s)", "the stores asked Example Person One", "took the supplier on",
+                 "These are acts, not a benefit", "personnel file of Example Person One"):
+        assert said in told["why"], said
+    assert ratio_names(result) == [proof.RATIO_BREACH] and result["explanation"]["follow_up"] == "personnel_file"
+    # with the requester's personnel file on file (and no tie found in it) nothing is left to ask for
+    with_file = supplier_case() + facts_of({"personnel_file-1.csv": "Record,Personnel file\nPerson ID,U1\nHome address,1 Example Street; Town\n"})
+    read = proof.assess("U1", with_file, rules=["fast_payment"], person_name="Example Person One")
+    assert row(read, "goods_past_stores")["outcome"] == proof.UNDECIDED and "was compared" in row(read, "goods_past_stores")["why"]
+    assert read["explanation"]["follow_up"] == "none" and read["level"] == 2
+
+
+def test_the_bypass_refutes_only_together_with_an_undeclared_tie_to_the_supplier():
+    tied = facts_of(supplier_documents(**{"registry_extract-1.html": SHAREHOLDER, "register-1.csv": NOT_DECLARED}))
+    assert "person_named_as_owner" in codes(tied, "U1") and "no_disclosure_on_file" in codes(tied, "U1")
+    result = proof.assess("U1", tied, rules=["fast_payment"], person_name="Example Person One")
+    assert row(result, "goods_past_stores")["outcome"] == proof.REFUTED and row(result, "interest")["outcome"] == proof.REFUTED
+    assert result["level"] == 4 and "a document ties Example Person One to the supplier" in result["steps"][2]["statement"]
+    assert set(ratio_names(result)) == {proof.RATIO_BREACH, proof.RATIO_IDENTITY, proof.RATIO_REFUTED}
+    # the same tie, declared: the innocent explanation holds, bypass or not
+    declared = facts_of(supplier_documents(**{"registry_extract-1.html": SHAREHOLDER, "register-1.csv": DECLARED}))
+    cleared = proof.assess("U1", declared, rules=["fast_payment"], person_name="Example Person One")
+    assert row(cleared, "goods_past_stores")["outcome"] == proof.HOLDS and cleared["explanation"]["outcome"] == proof.HOLDS
+    # a tie whose declaration cannot be checked (no register could be read) decides nothing
+    unknown = facts_of(supplier_documents(**{"registry_extract-1.html": SHAREHOLDER}))
+    open_ = proof.assess("U1", unknown, rules=["fast_payment"], person_name="Example Person One")
+    assert row(open_, "goods_past_stores")["outcome"] == proof.UNDECIDED and open_["level"] == 2
+
+
+def test_the_bypass_is_a_breach_that_no_other_row_clears_away():
+    alone = supplier_case(messages=(), onboarded=False, terms="5 days")       # short terms: the early-payment row holds
+    result = proof.assess("U1", alone, rules=["fast_payment"], person_name="Example Person One")
+    assert row(result, "early_payment")["outcome"] == proof.HOLDS and row(result, "goods_past_stores")["outcome"] == proof.UNDECIDED
+    assert result["explanation"]["outcome"] == proof.UNDECIDED and result["level"] == 2 and proof.RATIO_INNOCENT not in ratio_names(result)
+    assert proof.RATIO_BREACH in ratio_names(result)
+    # somebody else on the same case is cleared by the terms
+    other = proof.assess("U4", alone, rules=["fast_payment"], person_name="Example Person Four")
+    assert other["explanation"]["outcome"] == proof.HOLDS
+
+
+def test_goods_booked_by_the_stores_and_paid_on_terms_hold_even_with_mails_and_onboarding():
+    facts = supplier_case(log="2026-01-10", logger="Example Person Three (U3)", terms="5 days", paid="2026-01-14")
+    result = proof.assess("U1", facts, rules=["supplier_paid_within_days"], person_name="Example Person One")
+    assert row(result, "goods_past_stores")["outcome"] == proof.HOLDS and row(result, "early_payment")["outcome"] == proof.HOLDS
+    assert result["level"] == 2 and proof.RATIO_BREACH not in ratio_names(result)     # pressing and onboarding are no breach
+    # booked by the stores, but paid two weeks before the terms: neither cleared nor accused
+    early = proof.assess("U1", supplier_case(log="2026-01-10", logger="Example Person Three (U3)"), rules=["fast_payment"])
+    assert early["explanation"]["outcome"] == proof.UNDECIDED and early["level"] == 2
+
+
+def test_rules_25_26_and_54_use_the_rows_they_belong_to_and_two_kinds_have_no_row_yet():
+    facts = supplier_case(log="2026-01-10", logger="Example Person Three (U3)", terms="5 days", paid="2026-01-14")
+    for rule in ("supplier_paid_within_days", "new_supplier_paid_within_days", "fast_payment"):
+        assert row(proof.assess("U4", facts, rules=[rule]), "early_payment")["outcome"] == proof.HOLDS
+    assert "payroll_without_reporting_line" in proof.PAYROLL_RULES
+    for rule, key in (("split_orders_cluster", "split_orders"), ("expense_moved_to_fixed_assets", "costs_to_fixed_assets")):
+        result = proof.assess("U4", [], rules=[rule])
+        assert row(result, key)["outcome"] == proof.UNDECIDED and "no row in the table yet" in row(result, key)["why"]
+        assert result["level"] == 0 and result["explanation"]["outcome"] == proof.UNDECIDED
+
+
+# ---- 5: every claim line against its receipt, which is another document ------------------------------------------------
+
+CLAIM = """Record,Expense claim form
+Claim,EC-1
+Claimant,Example Person One
+Person ID,U1
+Later adjustments,None recorded
+
+Line,Category,Merchant,Expense date,Claimed,Note
+{lines}
+"""
+SLIP = """<html><body><div class="c"><div class="name">{merchant}</div><div>1 Example Street</div></div>
+<table><tr><td>Receipt No.</td><td>{number}</td></tr><tr><td>Date</td><td>{date}</td></tr></table>
+<table><tr><td>Tax</td><td>2.00</td></tr><tr><td>Total</td><td>{total}</td></tr></table></body></html>"""
+
+
+def text_receipt(lines, name="expense_receipt-1.2.pdf"):
+    """A receipt as the text layer of a PDF gives it: lines, no pairs."""
+    return Document(path="", filename=name, content_type="application/pdf", status=READ,
+                    fields=[Field(key="text", value=line, line=n, kind="text", unit="page", locator=f"1 line {n}", quote=line)
+                            for n, line in enumerate(lines, start=1)])
+
+
+def photo_receipt(total_confirmed=True):
+    """A receipt as the vision reader gives it: pairs, each with how it was confirmed, and the transcript."""
+    how = SECOND_READ if total_confirmed else UNVERIFIED
+    pairs = [("Receipt No.", "R-3", SECOND_READ), ("Date", "January 23, 2026", SECOND_READ), ("Total", "USD 203.33", how)]
+    return Document(path="", filename="expense_receipt-1.3.jpg", content_type="image/jpeg", status=READ, reader="vision",
+                    fields=[Field(key=k, value=v, line=n, unit="page", locator=f"1 line {n}", quote=v, verification=m)
+                            for n, (k, v, m) in enumerate(pairs, start=2)],
+                    text_lines=[(1, "COURT INN"), (2, "Receipt No."), (3, "R-3")])
+
+
+def test_amounts_and_labels_are_read_from_the_printed_text():
+    assert str(amount_of("USD 395.63")) == "395.63" and str(amount_of("1,355,172.42")) == "1355172.42"
+    assert str(amount_of("USD -17,327.04")) == "-17327.04" and amount_of("goods") is None and amount_of("") is None
+    slip = text_receipt(["METRO CAB", "Receipt No. R-2", "Date 24 May 2026", "Total USD 400.84"])
+    assert labelled(slip, "total").value == "USD 400.84" and labelled(slip, "total").quote == "Total USD 400.84"
+    assert labelled(slip, "receipt no.", "receipt no").value == "R-2" and labelled(slip, "date").value == "24 May 2026"
+    assert period_bounds("2025-Q4")[0].isoformat() == "2025-10-01" and period_bounds("2025-Q4")[1].isoformat() == "2025-12-31"
+    assert period_bounds("2026-02")[1].isoformat() == "2026-02-28" and period_bounds("soon") is None
+
+
+def test_a_claim_line_above_its_receipt_refutes_for_the_claimant_with_both_quotes():
+    facts = facts_of({"claim_form-1.csv": CLAIM.format(lines="1,Office,Paper Shop,2026-04-02,499.20,-"),
+                      "expense_receipt-1.1.html": SLIP.format(merchant="Paper Shop", number="R-1", date="2026-04-02", total="USD 395.63")})
+    over = one(facts, "claim_exceeds_receipt")
+    assert over.person_id == "U1" and over.quote.endswith("499.20,-") and over.detail["difference"] == "103.57"
+    assert over.support[0]["quote"] == "USD 395.63" and over.support[0]["id"] == "d-2"            # the receipt is the other document
+    assert "103.57 more than the receipt" in over.statement
+    result = proof.assess("U1", facts, rules=["expense_claims"], person_name="Example Person One", subject_user="U1")
+    assert row(result, "expense_claims")["outcome"] == proof.REFUTED and result["level"] == 3
+    assert ratio_names(result) == [proof.RATIO_REFUTED]
+    # the approver of the claim is not the claimant: the same facts do not refute anything for them
+    approver = proof.assess("U2", facts, rules=["expense_claims"], person_name="Example Person Two", subject_user="U1")
+    assert row(approver, "expense_claims")["outcome"] == proof.UNDECIDED and approver["level"] < 3
+
+
+def test_a_second_claim_above_its_receipt_or_a_query_from_accounts_payable_is_a_second_source():
+    first = facts_of({"claim_form-1.csv": CLAIM.format(lines="1,Office,Paper Shop,2026-04-02,499.20,-"),
+                      "expense_receipt-1.1.html": SLIP.format(merchant="Paper Shop", number="R-1", date="2026-04-02", total="USD 395.63")})
+    second = facts_of({"claim_form-2.csv": CLAIM.replace("EC-1", "EC-2").format(lines="1,Travel,Metro Cab,2026-05-24,496.53,-"),
+                       "expense_receipt-2.1.pdf": text_receipt(["METRO CAB", "Receipt No. R-2", "Date 24 May 2026", "Total USD 400.84"])})
+    for f in second:                                    # another answer: its documents have their own IDs
+        f.document_id = "e-" + f.document_id
+    assert one(second, "claim_exceeds_receipt").detail["receipt"] == "400.84"
+    both = proof.assess("U1", first + second, rules=["expense_claims"], person_name="Example Person One", subject_user="U1")
+    assert both["level"] == 4 and "the receipt of claim EC-1" in both["steps"][-1]["statement"]
+    query = ("Example Person Four (U4)", "2026-10-11 14:26", "Example Person One (U1)", "Claim query",
+             "One receipt total differs from the amount claimed on your latest claim. Please confirm which is right.")
+    asked = facts_of({"claim_form-1.csv": CLAIM.format(lines="1,Office,Paper Shop,2026-04-02,499.20,-"),
+                      "expense_receipt-1.1.html": SLIP.format(merchant="Paper Shop", number="R-1", date="2026-04-02", total="USD 395.63"),
+                      "entry_correspondence-1.html": mails(query)})
+    with_query = proof.assess("U1", asked, rules=["expense_claims"], person_name="Example Person One", subject_user="U1")
+    assert with_query["level"] == 4 and "the query of accounts payable" in with_query["steps"][-1]["statement"]
+
+
+def test_lines_that_equal_their_receipts_speak_for_the_claim_and_allowances_stay_undecided():
+    lines = "1,Office,Byte Shop,2026-01-21,128.47,-\n2,Travel,Court Inn,2026-01-23,203.33,-\n3,Travel,Daily travel allowance,2026-01-09,51.63,receipt not retained; declaration on file"
+    facts = facts_of({"claim_form-1.csv": CLAIM.format(lines=lines),
+                      "expense_receipt-1.1.html": SLIP.format(merchant="Byte Shop", number="R-1", date="01/21/2026", total="USD 128.47"),
+                      "expense_receipt-1.3.jpg": photo_receipt()})
+    equal = [f for f in facts if f.code == "claim_line_matches_receipt"]
+    assert [f.detail["receipt_no"] for f in equal] == ["R-1", "R-3"] and all("equal" in f.statement for f in equal)
+    assert equal[1].detail["receipt_verification"] == SECOND_READ                 # the photo's total was confirmed by a second read
+    bare = one(facts, "claim_line_without_receipt")
+    assert bare.detail["note"] == "receipt not retained; declaration on file" and bare.type == "weakness"
+    result = proof.assess("U1", facts, rules=["expense_claims"], person_name="Example Person One", subject_user="U1")
+    assert row(result, "expense_claims")["outcome"] == proof.UNDECIDED and result["level"] == 2      # never cleared by it
+    assert "2 claim line(s) equal their receipts" in result["note"] and proof.RATIO_INNOCENT not in ratio_names(result)
+
+
+def test_a_photo_total_nobody_confirmed_decides_nothing_and_the_line_is_not_called_unreceipted():
+    lines = "1,Travel,Court Inn,2026-01-23,499.00,-"
+    facts = facts_of({"claim_form-1.csv": CLAIM.format(lines=lines), "expense_receipt-1.3.jpg": photo_receipt(total_confirmed=False)})
+    assert "claim_exceeds_receipt" not in codes(facts) and "claim_line_without_receipt" not in codes(facts)
+    assert "not compared" in one(facts, "claim_line_receipt_unread").statement
+    unreadable = Document(path="", filename="expense_receipt-1.3.jpg", content_type="image/jpeg", status="unreadable by code, needs a vision read")
+    assert "claim_line_receipt_unread" in codes(facts_of({"claim_form-1.csv": CLAIM.format(lines=lines), "expense_receipt-1.3.jpg": unreadable}))
+
+
+def test_a_receipt_of_another_merchant_or_day_is_not_this_lines_receipt():
+    lines = "1,Office,Paper Shop,2026-04-02,499.20,-"
+    other_day = facts_of({"claim_form-1.csv": CLAIM.format(lines=lines),
+                          "expense_receipt-1.1.html": SLIP.format(merchant="Paper Shop", number="R-1", date="2026-04-09", total="USD 395.63")})
+    other_shop = facts_of({"claim_form-1.csv": CLAIM.format(lines=lines),
+                           "expense_receipt-1.1.html": SLIP.format(merchant="Ink World", number="R-1", date="2026-04-02", total="USD 395.63")})
+    for facts in (other_day, other_shop):
+        assert "claim_exceeds_receipt" not in codes(facts) and "claim_line_without_receipt" in codes(facts)
+
+
+# ---- 6: an invoice without a shipment; a credit note that is a return ---------------------------------------------------
+
+RELEASE = "Record,Sales order release record\nSales order,SO-1\nOrder type,{kind}\nSales representative,Example Person One (U1)\nBilling release overridden by,{overridden}\nNet order value,USD 500.00\n"
+DISPATCH = "Record,Warehouse dispatch log extract\nSales order,SO-1\nOrder type,{kind}\n\nDelivery note,Shipped on\n{row}\n"
+CONTRACTS = "Record,Customer contract file\nCustomer,Client Five (K-5)\n\nReference,Contract type,Term start,Term end\n{row}\n"
+INVOICE = "Record,Invoice\nNo.,INV-1\nDate,2026-01-12\n"
+HOLD_LIFTED = """Record,Change history about a ledger entry
+
+Changed at,Changed by,Record,Record type,Field,Old value,New value
+2026-01-12 15:06,Example Person Two (U2),TX-2026-0000001,sales,release_hold,awaiting shipment,released
+"""
+
+
+def sale(*, kind="goods", overridden="Example Person Two (U2)", shipped="None recorded,-", contract="CT-1,advance_billing,2022-12-03,2024-12-02",
+         history=True, extra=None):
+    texts = {"sales_order-1.csv": RELEASE.format(kind=kind, overridden=overridden),
+             "dispatch_record-1.csv": DISPATCH.format(kind=kind, row=shipped),
+             "contract_file-1.csv": CONTRACTS.format(row=contract), "customer_invoice-1.csv": INVOICE}
+    if history:
+        texts["entry_change_history-1.csv"] = HOLD_LIFTED
+    return facts_of({**texts, **(extra or {})})
+
+
+NO_CONTRACT = "None recorded,-,-,-"
+
+
+def test_overriding_a_billing_hold_is_an_act_and_never_reaches_level_three():
+    """The practice API established neither the person who overrode the release nor the representative."""
+    facts = sale(contract=NO_CONTRACT)
+    assert one(facts, "billing_release_overridden").person_id == "U2" and one(facts, "release_hold_lifted").person_id == "U2"
+    assert one(facts, "no_dispatch_recorded").detail["order_type"] == "goods"
+    result = proof.assess("U2", facts, rules=["sale_not_shipped_or_unpaid"], person_name="Example Person Two")
+    told = row(result, "sale_without_shipment")
+    assert told["outcome"] == proof.UNDECIDED and result["level"] == 2 and "act in the role" in told["why"]
+    assert "overridden by Example Person Two" in told["why"] and ratio_names(result) == [proof.RATIO_BREACH]
+    rep = proof.assess("U1", facts, rules=["sale_not_shipped_or_unpaid"], person_name="Example Person One")
+    assert row(rep, "sale_without_shipment")["outcome"] == proof.UNDECIDED and rep["level"] == 2 and "Capped" in rep["note"]
+
+
+def test_an_advance_billing_contract_explains_the_invoice_whatever_its_term_dates_say():
+    expired = sale()                                             # the contract's stated term ended a year before the invoice
+    assert one(expired, "contract_on_file").detail["advance_billing"] is True
+    ended = one(expired, "contract_term_does_not_cover_date")
+    assert ended.type == "weakness" and "does not cover the invoice date 2026-01-12" in ended.statement
+    for user in ("U2", "U1"):
+        result = proof.assess(user, expired, rules=["sale_not_shipped_or_unpaid"])
+        assert row(result, "sale_without_shipment")["outcome"] == proof.HOLDS and result["explanation"]["outcome"] == proof.HOLDS
+        assert "provides for billing before delivery" in row(result, "sale_without_shipment")["why"] and result["level"] == 2
+    in_force = sale(contract="CT-1,advance_billing,2025-12-03,2026-12-02")
+    assert "contract_covers_date" in codes(in_force) and "contract_term_does_not_cover_date" not in codes(in_force)
+    assert row(proof.assess("U2", in_force, rules=["sale_not_shipped_or_unpaid"]), "sale_without_shipment")["outcome"] == proof.HOLDS
+    # a contract of another type says nothing about billing before delivery
+    framework = sale(contract="CT-1,framework,2025-12-03,2026-12-02")
+    assert row(proof.assess("U2", framework, rules=["sale_not_shipped_or_unpaid"]), "sale_without_shipment")["outcome"] == proof.UNDECIDED
+
+
+def test_a_delivery_note_explains_the_invoice_except_at_the_period_end():
+    shipped = sale(shipped="DN-7,2026-01-12", overridden="None recorded", history=False, contract=NO_CONTRACT)
+    assert one(shipped, "dispatch_recorded").detail["delivery_note"] == "DN-7"
+    assert row(proof.assess("U1", shipped, rules=["sale_not_shipped_or_unpaid"]), "sale_without_shipment")["outcome"] == proof.HOLDS
+    year_end = proof.assess("U4", shipped, rules=["year_end_outlier_invoice"])
+    assert row(year_end, "sale_without_shipment")["outcome"] == proof.UNDECIDED and "following period" in row(year_end, "sale_without_shipment")["why"]
+
+
+def test_services_are_not_dispatched_and_nobody_named_means_nobody_pointed_at():
+    services = sale(kind="services", contract=NO_CONTRACT)
+    assert one(services, "no_dispatch_recorded").detail["order_type"] == "services"
+    assert "not on file" in row(proof.assess("U2", services, rules=["sale_not_shipped_or_unpaid"]), "sale_without_shipment")["why"]
+    nobody = sale(overridden="None recorded", history=False, contract=NO_CONTRACT)
+    result = proof.assess("U1", nobody, rules=["sale_not_shipped_or_unpaid"], person_name="Example Person One")
+    assert row(result, "sale_without_shipment")["outcome"] == proof.UNDECIDED and "no document names who" in row(result, "sale_without_shipment")["why"]
+
+
+CREDIT = "Record,Credit note\nNo.,CN-1\nDate,2026-01-12\nCustomer invoice,INV-1\nReason,{reason}\n"
+
+
+def ledger_entry(*accounts):
+    lines = [{"line": n, "account": account, "debit": debit, "credit": credit, "quote": f"{ONE},{n},{account},{debit},{credit}"}
+             for n, (account, debit, credit) in enumerate(accounts, start=2)]
+    return {ONE: {"entry_number": ONE, "source": "Sales", "memo": "Client Five credit note CN-1", "document_number": "CN-1",
+                  "posting_date": "01/12/2026", "line": 2, "quote": lines[0]["quote"], "file": "raw/ledger.csv", "lines": lines}}
+
+
+def test_a_credit_note_for_returned_goods_that_the_ledger_books_back_into_stock_is_a_return():
+    back = ledger_entry(("SALES 001 Product sales", "100.00", ""), ("AR 001 Receivables", "", "100.00"),
+                        ("INVENTORY 001 Inventory", "40.00", ""), ("COGS 001 Cost of goods sold", "", "40.00"))
+    facts = facts_of({"credit_note-1.csv": CREDIT.format(reason="goods returned")}, entries=back)
+    returned = one(facts, "credit_note_is_return")
+    assert returned.quote == "Reason,goods returned" and returned.support[0]["source_type"] == "ledger"
+    assert returned.support[0]["locator"] == "4" and "INVENTORY 001 Inventory" in returned.support[0]["quote"]
+    assert row(proof.assess("U1", facts, rules=["credit_after_year_end"]), "credit_note")["outcome"] == proof.HOLDS
+    # the same reason without goods coming back, or another reason, settles nothing
+    only_revenue = ledger_entry(("SALES 001 Product sales", "100.00", ""), ("AR 001 Receivables", "", "100.00"))
+    for reason, entries in (("goods returned", only_revenue), ("price adjustment agreed", back)):
+        facts = facts_of({"credit_note-1.csv": CREDIT.format(reason=reason)}, entries=entries)
+        assert "credit_note_is_return" not in codes(facts) and "credit_note_reason" in codes(facts)
+        assert row(proof.assess("U1", facts, rules=["credit_after_year_end"]), "credit_note")["outcome"] == proof.UNDECIDED
+
+
+# ---- 7: incentive statements ------------------------------------------------------------------------------------------
+
+INCENTIVE = """Record,Incentive statement with credited invoices
+Employee,Example Person One
+Person ID,U1
+
+Period,Prior year booked,Target,Booked,Payout,Credited after the period,Clawback due
+{period},900.00,1000.00,{booked},40.00,{credited},{clawback}
+"""
+
+
+def test_a_target_met_by_less_than_this_one_invoice_is_a_lead_on_the_representative_and_never_proof():
+    statement = INCENTIVE.format(period="2026-Q1", booked="1100.00", credited="0.00", clawback="0.00")
+    facts = sale(shipped="DN-7,2026-01-12", overridden="None recorded", history=False, contract=NO_CONTRACT,
+                 extra={"incentive_statement-1.csv": statement})
+    told = one(facts, "incentive_statement")
+    assert told.person_id == "U1" and told.detail["margin"] == "100.00" and told.detail["clawback_due"] == "0.00"
+    lead = one(facts, "target_met_only_through_this_invoice")
+    assert lead.type == "weakness" and lead.person_id == "U1" and lead.support[0]["quote"].endswith("USD 500.00")
+    assert "margin of 100.00 is smaller than this one invoice (500.00" in lead.statement
+    result = proof.assess("U1", facts, rules=["sale_not_shipped_or_unpaid"], person_name="Example Person One")
+    assert row(result, "sale_without_shipment")["outcome"] == proof.UNDECIDED and result["level"] == 2
+    assert proof.RATIO_BREACH not in ratio_names(result) and proof.RATIO_REFUTED not in ratio_names(result)
+    # a wide margin, or an invoice outside the statement's period, is no lead
+    wide = INCENTIVE.format(period="2026-Q1", booked="1900.00", credited="0.00", clawback="0.00")
+    other_period = INCENTIVE.format(period="2025-Q4", booked="1100.00", credited="0.00", clawback="0.00")
+    for text in (wide, other_period):
+        assert "target_met_only_through_this_invoice" not in codes(sale(shipped="DN-7,2026-01-12", extra={"incentive_statement-1.csv": text}))
+
+
+def test_invoices_credited_after_the_period_are_set_against_the_margin_and_the_clawback():
+    harmless = facts_of({"credit_note-1.csv": CREDIT.format(reason="service credit agreed"),
+                         "incentive_statement-1.csv": INCENTIVE.format(period="2025-Q4", booked="1500.00", credited="50.00", clawback="0.00")})
+    fact = one(harmless, "target_met_without_credited_invoices")
+    assert "stays met by 450.00 without it; clawback due 0.00" in fact.statement
+    assert row(proof.assess("U2", harmless, rules=["credit_after_year_end"]), "credit_note")["outcome"] == proof.HOLDS
+    needed = facts_of({"credit_note-1.csv": CREDIT.format(reason="service credit agreed"),
+                       "incentive_statement-1.csv": INCENTIVE.format(period="2025-Q4", booked="1030.00", credited="50.00", clawback="0.00")})
+    assert one(needed, "target_met_only_with_credited_invoices").type == "weakness"
+    result = proof.assess("U1", needed, rules=["credit_after_year_end"], person_name="Example Person One")
+    assert row(result, "credit_note")["outcome"] == proof.UNDECIDED and result["level"] < 3
+
+
+# ---- 8: an override under a delegation -----------------------------------------------------------------------------------
+
+SETUP = "Record,Payee setup record\nAccount,ACCT-000111222\nPayee name as keyed,Payee Seven\nAccount entered on that payment by,Example Person One (U1)\n"
+
+
+def test_a_delegation_does_not_clear_a_delegate_who_approved_their_own_payment_outside_the_workflow():
+    voucher = VOUCHER.replace("Journal entry,", "Purpose,Wire payment - Payee Seven per agreement\nJournal entry,", 1)
+    facts = facts_of({"journal_voucher-1.csv": voucher, "payee_setup-1.csv": SETUP})
+    assert {"approval_route_override", "payee_account_entered_by", "agreement_referred_to_not_on_file"} <= codes(facts)
+    assert "none of the 2 documents behind the entry is that agreement" in one(facts, "agreement_referred_to_not_on_file").statement
+    result = proof.assess("U1", facts, rules=["self_approval", "payee_not_in_master"], person_name="Example Person One",
+                          free_checks={"self_approval": proof.HOLDS, "payee_not_in_master": proof.REFUTED})
+    held = row(result, "self_approval")
+    assert held["outcome"] == proof.UNDECIDED and result["explanation"]["outcome"] == proof.UNDECIDED and result["level"] == 2
+    for said in ("a written delegation covers the posting date", "'override'", "entered the payee's account themselves",
+                 "no agreement is among the documents"):
+        assert said in held["why"], said
+    assert proof.RATIO_INNOCENT not in ratio_names(result) and proof.RATIO_REFUTED not in ratio_names(result)
+    # somebody else on the case, who did not override anything, is still covered by the delegation
+    other = proof.assess("U2", facts, rules=["self_approval"], free_checks={"self_approval": proof.HOLDS})
+    assert row(other, "self_approval")["outcome"] == proof.HOLDS
+    # an agreement among the documents: nothing is said to be missing
+    with_contract = facts_of({"journal_voucher-1.csv": voucher, "payee_setup-1.csv": SETUP,
+                              "contract_file-1.csv": "Record,Supplier contract file\n\nReference,Contract type\nC-1,service agreement\n"})
+    assert "agreement_referred_to_not_on_file" not in codes(with_contract)
+
+
+def test_the_override_under_a_delegation_is_offered_as_a_calibration_probe_on_the_practice_case_only():
+    voucher = VOUCHER.replace("TX-2026-0000001", "TX-0004")
+    signals = [signal("10_self_approval", "TX-0004", "U1", "Payee Seven", exonerated=1, exoneration="delegation covers the date"),
+               signal("12_payee_not_in_master", "TX-0004", "U1", "Payee Seven", exoneration="the payee is in no master record")]
+    asked = [{"ts": "t", "case": "practice", "event": "sent", "transaction_id": "TX-0004", "reason": "r", "expected": None}]
+    answers = [answer("TX-0004", {"journal_voucher-1.csv": voucher, "payee_setup-1.csv": SETUP}, "Wire payment - Payee Seven")]
+    doc = signals_doc()
+    doc["signals"] = signals
+    for dataset, expected in (("practice", 1), ("final", 0)):
+        run, notes = build_run(dataset=dataset, signals_doc=doc, config=CONFIG, staff=people(), relations=[], request_ledger=asked,
+                               currency="EUR", generated_at="2026-01-01T10:00:00+0100", answers=answers)
+        link = next(l for l in run["person_case_links"] if l["person_id"] == "U1")
+        assert link["status"] == "candidate" and link["proof_level"] == 2 and "delegation" in link["proof_note"]
+        assert len(notes["probe_drafts"]) == expected and notes["accusation_drafts"] == []
+    assert notes["probe_drafts"] == []
+
+
+# ---- 9: stock count sheets --------------------------------------------------------------------------------------------
+
+COUNT = """Record,Stock count sheet
+Count,SC-1
+Counted by,Example Person Two (U2)
+Net variance,USD -90.00
+
+Item,Description,Book quantity,Counted quantity,Unit cost,Variance
+A-1,Bolt,10,10,1.00,0.00
+A-2,Bearing,50,40,10.00,-100.00
+A-3,Washer,5,15,1.00,10.00
+"""
+
+
+def test_a_stock_count_sheet_names_the_item_that_carries_the_variance_and_who_counted_and_decides_nothing():
+    facts = facts_of({"stock_count_sheet-1.csv": COUNT})
+    variance = one(facts, "stock_count_variance")
+    assert variance.detail == {"item": "A-2", "item_variance": "-100.00", "net_variance": "-90.00", "lines_with_variance": 2,
+                               "lines": 3, "counted_by": "U2"}
+    assert variance.quote.startswith("A-2,Bearing") and "counted by Example Person Two" in variance.statement
+    assert variance.person_id is None and variance.type == "weakness"
+    result = proof.assess("U2", facts, rules=["inventory_adjustment"], person_name="Example Person Two")
+    assert row(result, "stock_count")["outcome"] == proof.UNDECIDED and "movements of that item" in row(result, "stock_count")["why"]
+    assert result["level"] == 2 and "movements of that item" in result["note"] and proof.RATIO_BREACH not in ratio_names(result)
+    assert "'Counted by' in Stock count sheet" in result["note"]                 # why level 2: a document names them, no more
+
+
+# ---- the exporter: what an answer belongs to, and what one person did in several cases --------------------------------
+
+def build(signals, answers, *, dataset="t", asked=None, extra_ledger=()):
+    doc = signals_doc()
+    doc["report"]["rules"] += [{"rule": rule, "criterion": "c", "exoneration": "e", "kind": "cash_out", "expect": "the order",
+                                "standard": "ISA 240", "status": "ok"}
+                               for rule in ("20_fast_payment", "25_supplier_paid_within_days", "12_payee_not_in_master")]
+    doc["signals"] = signals
+    ledger = asked or [{"ts": "t", "case": dataset, "event": "sent", "transaction_id": a["transaction_id"], "reason": "r", "expected": None}
+                       for a in answers]
+    return build_run(dataset=dataset, signals_doc=doc, config=CONFIG, staff=people(), relations=[], request_ledger=ledger + list(extra_ledger),
+                     currency="EUR", generated_at="2026-01-01T10:00:00+0100", synthetic=True, answers=answers)
+
+
+SHORT_TERMS = {"purchase_order-1.csv": "Record,Purchase order\nNo.,PO-1001\nCategory,goods\nPayment terms,5 days\n"}
+
+
+def test_an_answer_belongs_to_the_subject_its_entry_names_not_only_to_the_entry_a_rule_cites():
+    signals = [signal("25_supplier_paid_within_days", "TX-0001", "U4", "Vendor One"),
+               signal("25_supplier_paid_within_days", "TX-0011", "U4", "Vendor Eleven"),
+               signal("20_fast_payment", "TX-0021", "U4", "Vendor Twenty")]
+    run, notes = build(signals, [answer("TX-0099", SHORT_TERMS, "Vendor One inv 4711"), answer("TX-0098", SHORT_TERMS, "Vendor Unknown inv 1")])
+    assert validate(run) == []
+    one_case = next(c for c in run["cases"] if c["title"].startswith("Vendor One"))
+    assert notes["answer_cases"] == {"TX-0099": [one_case["case_id"]], "TX-0098": []}
+    assert one_case["queue"] == "cleared" and notes["cases"][one_case["case_id"]]["requested_entries"] == ["TX-0099"]
+    link = next(l for l in run["person_case_links"] if l["case_id"] == one_case["case_id"])
+    assert link["status"] == "cleared" and "payment terms of 5 days" in link["cleared_reason"]
+    assert "TX-0001" not in [r["transaction_id"] for r in run["next_requests"]]                 # a cleared case leaves the queue
+    # "Vendor One" is not "Vendor Eleven", and a name inside another word is no match
+    assert notes["cases"][next(c["case_id"] for c in run["cases"] if c["title"].startswith("Vendor Eleven"))]["requested_entries"] == []
+    # the answer nobody's case holds stays visible, with what its documents say by themselves
+    orphan = notes["answers_without_case"][0]
+    assert orphan["transaction_id"] == "TX-0098" and orphan["entry"] == "Vendor Unknown inv 1" and "no rule flagged" in orphan["why"]
+
+
+def test_a_clearing_by_contract_terms_lowers_the_siblings_paid_within_days_as_a_rule_but_not_rule_twenty():
+    def family_after(rule):
+        signals = [signal(rule, "TX-0001", "U4", "Vendor One"), signal(rule, "TX-0011", "U4", "Vendor Eleven")]
+        run, notes = build(signals, [answer("TX-0001", SHORT_TERMS, "Vendor One inv 1")])
+        sibling = next(l for l in run["person_case_links"] if l["status"] == "candidate")
+        return [r for r in sibling["suspicion"]["likelihood_ratios"] if r["name"].startswith("family_evidence")], notes["families"][0]
+    moved, family = family_after("25_supplier_paid_within_days")
+    assert len(moved) == 1 and moved[0]["ratio"] < 1 and family["evidence"] == "0 confirmed, 1 cleared"
+    assert family["cleared_by"] == {"the contract terms are short: the supplier is simply paid on time": 1}
+    untouched, family = family_after("20_fast_payment")
+    assert untouched == [] and family["evidence"] == "0 confirmed, 1 cleared (1 for a reason of its own)"
+
+
+def test_a_case_without_anybody_on_the_staff_list_is_still_cleared_by_its_documents():
+    signals = [signal("25_supplier_paid_within_days", "TX-0001", "U9", "Vendor One")]            # U9 is not in the staff records
+    run, notes = build(signals, [answer("TX-0001", SHORT_TERMS, "Vendor One inv 1")])
+    assert validate(run) == [] and run["cases"][0]["queue"] == "cleared" and run["next_requests"] == []
+    assert notes["cases"][run["cases"][0]["case_id"]]["status"] == "cleared"
+
+
+def test_a_person_the_documents_point_at_gets_a_link_and_the_one_on_the_ledger_line_stays_on_the_lines():
+    signals = [signal("20_fast_payment", "TX-0001", "U4", "Vendor Nine", amount=900.0)]
+    texts = supplier_documents(**{"approval_record-1.csv": "Record,Approval record\nApproved by,Example Person Four (U4)\n"})
+    run, notes = build(signals, [answer("TX-0001", texts, "Vendor Nine inv 1")])
+    assert validate(run) == []
+    links = {l["person_id"]: l for l in run["person_case_links"]}
+    assert set(links) == {"U1", "U4"}                                   # the stores supervisor who only asked gets no link
+    found = links["U1"]                                                 # on no ledger line: the documents made this link
+    assert found["proof_level"] == 2 and found["status"] == "candidate" and "These are acts, not a benefit" in found["proof_note"]
+    assert "document_control_breach_by_person" in [r["name"] for r in found["suspicion"]["likelihood_ratios"]]
+    assert links["U4"]["proof_level"] == 2 and links["U4"]["status"] == "candidate"
+    assert "named only in a routine role" in links["U4"]["proof_note"] and "'Approved by' in Approval record" in links["U4"]["proof_note"]
+    assert notes["accusation_drafts"] == []
+    quoted = {e["source"]["quote"] for e in run["evidence"] if e["case_id"] == found["case_id"]}
+    assert {"None recorded", PRESSING[4], STORES_ASK[4]} <= quoted                              # verbatim, from the files
+    # with the undeclared tie on another document the same person is ready, and the draft cites the entry we hold first
+    tied = supplier_documents(**{"registry_extract-1.html": SHAREHOLDER, "register-1.csv": NOT_DECLARED})
+    run, notes = build(signals + [signal("20_fast_payment", "TX-0002", "U4", "Vendor Nine", amount=5000.0)],
+                       [answer("TX-0077", tied, "Vendor Nine inv 77")])
+    link = next(l for l in run["person_case_links"] if l["person_id"] == "U1")
+    assert validate(run) == [] and link["proof_level"] == 4 and link["status"] == "ready_to_accuse"
+    [draft] = notes["accusation_drafts"]
+    assert draft["name"] == "Example Person One" and draft["transaction_ids"] == ["TX-0077", "TX-0002", "TX-0001"]
+
+
+def test_overrides_in_two_cases_are_two_acts_and_nobody_becomes_ready():
+    voucher = """<html><body><h1>Accounts payable voucher</h1><table>
+<tr><th>Journal entry</th><td>{entry}</td></tr><tr><th>Duplicate check result</th><td>overridden</td></tr>
+<tr><th>Duplicate check overridden by</th><td>Example Person One (U1)</td></tr></table></body></html>"""
+    signals = [signal("21_duplicate_payment", "TX-0001", "U2", "Vendor One", amount=300.0),
+               signal("21_duplicate_payment", "TX-0011", "U2", "Vendor Eleven", amount=200.0)]
+    answers = [answer("TX-0001", {"ap_voucher-1.html": voucher.format(entry="TX-0001")}, "Vendor One inv 1"),
+               answer("TX-0011", {"ap_voucher-2.html": voucher.format(entry="TX-0011")}, "Vendor Eleven inv 9")]
+    run, notes = build(signals, answers)
+    mine = [l for l in run["person_case_links"] if l["person_id"] == "U1"]
+    assert validate(run) == [] and len(mine) == 2 and all(l["proof_level"] == 2 and l["status"] == "candidate" for l in mine)
+    assert all("act in the role" in l["proof_note"] for l in mine) and notes["accusation_drafts"] == []
+
+
+def test_two_proven_cases_against_one_person_make_one_draft():
+    part = lambda case, level, entries, documents: {
+        "case_id": case, "person_id": "U1", "name": "Example Person One", "employee_id": "1001", "transaction_ids": entries,
+        "document_ids": documents, "reasoning": f"Reasoning of {case}. " + "x" * 2500, "proof_level": level, "probability": 0.95}
+    draft = merge_drafts([part("C-002", 3, ["T1", "T2", "T3"], ["d1", "d2"]), part("C-001", 4, ["T9", "T2"], ["d9"])])
+    assert draft["case_ids"] == ["C-001", "C-002"] and draft["case_id"] == "C-001" and draft["proof_level"] == 4
+    assert draft["transaction_ids"] == ["T9", "T1", "T2", "T3"] and draft["document_ids"] == ["d9", "d1", "d2"]   # in turn, each once
+    assert draft["reasoning"].startswith("2 cases point at the same person. [Case 1] Reasoning of C-001.") and len(draft["reasoning"]) <= 4000
+    assert [p["entries"] for p in draft["parts"]] == [2, 3]
+
+
+def test_not_established_by_the_practice_api_clears_the_person_counts_for_the_family_and_lowers_their_other_cases():
+    setup = lambda payee: {"payee_setup-1.csv": f"Record,Payee setup record\nPayee name as keyed,{payee}\n"
+                                                "Account entered on that payment by,Example Person One (U1)\n"}
+    signals = [signal("12_payee_not_in_master", "TX-0001", "U1", "Payee One"), signal("12_payee_not_in_master", "TX-0011", "U1", "Payee Eleven"),
+               signal("12_payee_not_in_master", "TX-0021", "U2", "Payee Twenty")]
+    verdict = [{"ts": "2026-01-02T09:00:00+0100", "case": "practice", "event": "accusation_sent", "name": "Example Person One",
+                "employee_id": "1001", "transaction_ids": ["TX-0001"], "document_ids": ["d-1"], "reasoning": "x" * 60},
+               {"ts": "2026-01-02T09:00:01+0100", "case": "practice", "event": "accusation_answer", "employee_id": "1001",
+                "answer": {"http_status": 200, "correct": False, "message": "Not established."}}]
+    answers = [answer("TX-0001", setup("Payee One"), "Wire payment - Payee One")]
+    asked = [{"ts": "t", "case": "practice", "event": "sent", "transaction_id": "TX-0001", "reason": "r", "expected": None}]
+    run, notes = build(signals, answers, dataset="practice", asked=asked, extra_ledger=verdict)
+    assert validate(run) == []
+    by_subject = {c["title"].split(" (")[0]: c for c in run["cases"]}
+    link = lambda subject: next(l for l in run["person_case_links"] if l["case_id"] == by_subject[subject]["case_id"])
+    cited, sibling, other_person = link("Payee One"), link("Payee Eleven"), link("Payee Twenty")
+    assert cited["status"] == "cleared" and cited["cleared_reason"].startswith("practice API: not established")
+    assert by_subject["Payee One"]["queue"] == "cleared"                                         # nobody else is on that case
+    names = lambda l: [r["name"] for r in l["suspicion"]["likelihood_ratios"]]
+    assert proof.RATIO_NOT_ESTABLISHED_ELSEWHERE in names(sibling) and sibling["status"] == "candidate"     # same person, same kind
+    assert proof.RATIO_NOT_ESTABLISHED_ELSEWHERE not in names(other_person)
+    assert any(n.startswith("family_evidence_0_confirmed_1_cleared") for n in names(other_person))          # the family learned once
+    assert sibling["suspicion"]["posterior_probability"] < other_person["suspicion"]["posterior_probability"] / 5
+    family = notes["families"][0]
+    assert family["evidence"] == "0 confirmed, 1 cleared, 1 inconclusive" and family["cleared_by"] == {
+        "the practice API did not establish the person asked about": 1}
+    assert [r["transaction_id"] for r in run["next_requests"]][0] == "TX-0021"                    # the sibling left the top
+    # on the final nothing is answered at once: the same ledger lines make the link accused, never cleared
+    final, _ = build(signals, answers, dataset="final", asked=[{**asked[0], "case": "final"}], extra_ledger=verdict)
+    assert next(l for l in final["person_case_links"] if l["person_id"] == "U1" and l["status"] != "candidate")["status"] == "accused"

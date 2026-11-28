@@ -378,9 +378,13 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
                 + ("; " + "; ".join(points) if points else ""))
         if declared:
             decide("goods_past_stores", HOLDS, _get(declared[0], "statement"), declared, "the register")
-        elif bypass and identity:
-            decide("goods_past_stores", REFUTED, told + f"; and a document ties {who} to the supplier", bypass + around + identity[:1],
+        elif bypass and identity and with_code(NOT_DECLARED | {DECLARED_LATE}, mine):
+            decide("goods_past_stores", REFUTED, told + f"; and a document ties {who} to the supplier, with no declaration on file "
+                   "before the supplier was taken on", bypass + around + identity[:1] + with_code(NOT_DECLARED | {DECLARED_LATE}, mine)[:1],
                    sources={"the correspondence": pressed + asked, "the tie between counterparty and person": identity})
+        elif bypass and identity:
+            decide("goods_past_stores", UNDECIDED, told + f"; and a document ties {who} to the supplier, but no register of disclosed "
+                   "interests could be read to see whether that was declared", bypass + around + identity[:1], blocks=True)
         elif bypass:
             on_file = with_code({"personnel_file_read"}, mine)
             decide("goods_past_stores", UNDECIDED, told + f". These are acts, not a benefit: no document ties {who} to the supplier"
