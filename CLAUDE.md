@@ -1,0 +1,138 @@
+# Paper Trail — BIG BERLIN HACK, Cortea track "Audit Clue: Who Cooked the Books?"
+
+Marcel competes solo; you write the code, he decides. Deadline Sunday 14:00 (submission form, editable until then), feature freeze Sunday 11:30, live demos Sunday 15:30,
+award ceremony 16:30.
+Scoring: detection, severity and evidence (false or unsupported accusations count negative), efficiency (how much
+is found for how many document requests), working tool and live demo, creativity. Weights were 40/25/20/15 % until
+24 Nov; the platform text of 28 Nov names no weights: <confirm>. Facts from the platform (28 Nov): a practice case
+(small company, solution published during the event) and a main case (manufacturer, about one million ledger
+entries over 13 months; staff, supplier, customer and company records are free). A document request is a
+transaction ID sent to the API; every ID sent counts on a public leaderboard. An accusation is sent to the API with
+the person's name and employee number, citing the documents that prove it. Documents include scans and photos. Cortea's own language: "AI supports. Auditors decide." and "no black-box AI". What Cortea told us
+this morning about requests, scoring, severity and submission: <fill in>.
+
+## Hard rules
+1. **Sample requests are the scarce resource.** Exactly one module (`sampling/client`) knows the API address.
+   It stores every response on disk and never requests the same item twice, appends every request to a ledger
+   (time, item, reason, expected value before, outcome after), enforces a hard cap from config, and refuses to
+   send anything unless called with an explicit `approved_by_marcel` flag. Tests and development run against a
+   local mock with the same interface. Never call the API from the shell, a notebook or a test. Before any real
+   request, show Marcel the ranked list with reasons and wait for his go. The unit is the transaction ID: every ID
+   in a call counts, so the cap and the ledger count IDs, not calls. **Accusations go through the same module and
+   the same gate:** sending one is scored and may be final; no test, script or agent ever sends an accusation.
+   Whether IDs on the practice case count: <from Cortea>; until that is known, treat them as counted.
+2. **Suspicion is not proof.** Rules and statistics produce candidates and priorities, never verdicts. A person is
+   accused only if at least one requested document points at that person; a document counts only for the person it
+   points to. Every statement in the UI and report carries its source: file or document ID, location, verbatim
+   quote. Quotes are pulled from the source file by code (physical line, page or cell), never typed by a model.
+   Only IDs that resolve may be cited; a finding with an unresolvable citation is dropped. A claim that something
+   is absent ("not disclosed in the notes") needs its own check against the full text. The ledger shows user IDs,
+   an accusation needs a name and employee number: map user ID to employee from the free staff records as an
+   explicit, cited step, and say what would prove who sat at the keyboard.
+   Keep two separate measures per person and case, both computed and both shown: **suspicion** (probability
+   from the signals in the free data; it steers the next request) and **proof level** (0 anomaly only, 1 control
+   breach documented, 2 a document points at the user ID, 3 the innocent explanation is refuted by a document,
+   4 two independent sources agree). Accuse only above both thresholds. The UI plots persons on these two axes.
+3. **Every candidate gets an exoneration test** (second approver, credit note in the same period, disclosed
+   related party, documented scrapping, investment request, deputy arrangement, accrual matched to the single
+   items, ...). Cleared items stay visible in a "checked and cleared" list with the reason. Mere errors without
+   benefit to anyone go to a separate queue (ISA 240: error vs fraud).
+4. **The model reads, the math decides.** Gemini extracts facts from documents as JSON with verbatim quotes; code
+   parses amounts and dates out of the quote itself (in a test the quote was right and the model's numeric field
+   wrong) and checks them against the ledger. On unreadable scans Gemini invents a complete, plausible document
+   without warning, and totals can still add up: a number from an image counts only if it matches a ledger posting
+   or a second independent read; the reader must be able to answer "unreadable". Probabilities come from an open
+   calculation (prior odds times named likelihood ratios), shown in the UI. No number in the UI comes from an
+   LLM's free text.
+5. **Everything is replayable.** The engine appends each step (signal found, request made, document read,
+   probability changed, person accused or cleared) to an event log. The UI renders from that log and can step
+   through it, so the demo works without network. Cache every LLM response on disk (key: content hash + prompt hash).
+6. Code, comments, README in English. Keys only from environment variables (loaded from
+   `~/.config/bbh/keys.env`); never commit keys or `data/`. Commit small and often, push after every commit.
+7. Nothing is copied from other repositories. General tooling prepared beforehand (this file, the request-guard
+   hook, the video script) is disclosed in the README.
+
+## Build order (main session)
+1. Sample client with mock, ledger, cache and cap (rule 1). 30 minutes, before anything else touches the API.
+   Then the practice case end to end (load, rules, a few requests, reader), and score our result against its
+   solution as soon as Cortea publishes it: that is the calibration for thresholds and for the reader.
+2. Loader for the free data into ClickHouse, driven by the dataset's own schema description (for a German GDPdU
+   export: `index.xml`, cp1252, `;`, decimal comma, `dd.mm.yyyy`). Check row counts, that the ledger sums to zero,
+   and five sample rows per table. Column names lie (in both July datasets "GEGENKONTO" held the entry number):
+   choose join keys by measured hit rate between tables, not by name. Store the physical line number of every
+   record (CSV files had blank lines and multi-line fields). Keep one long-lived ClickHouse connection. Text
+   extraction for all free documents.
+3. Read the free documents first, the audit planning document before all others, and turn them into a check
+   list: criterion, file, query, one SQL file per criterion. Materiality and approval thresholds come from there.
+   Then reconcile every control total the client's own documents state (row counts, volumes, counts per user,
+   trial balances, file hashes) against the ledger: in rehearsal these differences pointed straight at the cases.
+   A difference between two client documents is evidence; the position of rows in a file is only a search aid.
+4. **Data contract v0** (`contract/schema.json` plus a small fixture): persons, cases, evidence items, request
+   ledger, event log. Fix it by 13:30; the UI session builds against it. Change it only with a note in
+   `CONTRACT.md`. From rehearsal: keep user ID and person as separate fields, one location format for all file
+   types, the probability stored once (on the person-case link), the request ledger as data, not markdown.
+5. Layer A: free rules and reconciliations as SQL in ClickHouse, one table "person, prior, signals", each signal
+   with its exoneration test. Reconciliations between documents and ledger carried all findings in rehearsal;
+   statistics (Benford, isolation forest) carried none, so skip them unless the data asks for it. Cover the revenue
+   side too (invoice without goods issue and without a reversal pair, credit note after year-end with a service
+   date before it, credit limits, the following period), management override (posting by management without
+   approval, after the lock date, at night) and self-approval. Map everyone against everyone: a matrix user ×
+   user (who approves whose postings, who changes whose master data) and user × vendor/customer (who creates,
+   posts, pays); self-approval, fixed pairs and one-person chains fall out of it. With a few dozen users this is
+   one query, and it is the person network of the UI.
+6. First real requests: the 3 to 5 documents for the strongest suspects (they are needed for any accusation
+   anyway), after Marcel's go. Build the document reader on these real documents.
+7. Layer B: choose the next request by expected points across all flagged persons, stop when the best request no
+   longer pays its cost. From a sampling rehearsal before the event (14 requests): calibrate each
+   key type on a sure case before trusting a miss; request control-total documents (counts and volumes per user)
+   early, one request can move several persons; the next-period postings of a suspect customer decide year-end
+   cases (exchange rate points per request: <from Cortea>). Robust statistics (median, MAD), count a
+   repeated master-data fact once.
+8. Layer C: Gemini reader plus a "defender" pass that argues the innocent explanation for every accusation;
+   accuse only if the defender's explanation is refuted by a document. Gemini as measured on 26.11. (free tier):
+   5 requests per minute and only **20 requests per day** per model (failed 503 calls count too), except
+   `gemini-3.5-flash-lite` with 15 per minute and 500 per day. Parallel calls come back as 503. So one small Gemini
+   client with a throttle, a daily counter per model, at most 2 concurrent calls, `Retry-After` honoured. On the
+   free tier read documents with `gemini-3.5-flash-lite` (thinking `minimal`; 24 of 24 amounts right in the PDF
+   test) and keep the 20 daily calls of `gemini-3-flash-preview` for the defender pass. With paid or hackathon
+   credits the order is `gemini-3-flash-preview` (`minimal`), `gemini-3.5-flash-lite` (`minimal`),
+   `gemini-3.8-flash` (`low`), `gemini-4-hydrogen` (`low`).
+   Never the default thinking level (twice as slow, no gain). After the first 503 from a model, skip that model
+   for the rest of the run (it answered 503 ten times out of ten, sometimes only after 60 s); timeout 20 s. Limits
+   are different if Cortea or Google hand out credits on site: <fill in>.
+9. Severity as the net amount of the whole scheme, split by kind (cash out, profit overstated, pure control
+   breach), set against the materiality figures from the planning document; net, gross and VAT shown separately;
+   no netting against unrelated postings. Recompute every amount from the ledger lines; never take it from a
+   control list (in July, approval-log amounts were debit plus credit, and two teams reported fraud at double size).
+   Store each amount as a formula over cited ledger lines so the UI can show how it was computed.
+10. The curve "persons found vs requests" against random sampling and monetary unit sampling (ISA 530), from the
+    event log; a statement of residual risk at the stop.
+
+## Parallel sessions (own git worktree each, start when the contract exists)
+- **UI** (from about 14:00): React + TypeScript + Vite against the contract fixture. Person network, case file
+  per person with evidence chain and clickable sources, "next request and why", request ledger, replay slider,
+  the curve, cleared list, report export. Accept/reject per finding by the auditor.
+- **Partner modules** (from about 15:00), each switchable and with its own small test: Gradium realtime voice
+  (WebSocket: ask a question by voice, answer spoken), Vonage Verify (a code by SMS before an accusation is
+  released: four-eyes principle for accusations), Tavily (cite the standard behind each finding type, e.g.
+  ISA 240), ClickHouse and Gemini are already core. Five partners, four required.
+- **Evaluation** (evening or overnight): a red-team session that sees only the track description and the data
+  contract, not the detection code, writes a small synthetic company generator with hidden fraud and decoys; the
+  pipeline runs on 20 seeds; precision, recall and requests go into the README.
+
+## One command on new data
+The whole pipeline runs with one command on a new dataset folder, without code changes: file names resolved
+tolerantly (in July the scoring dataset arrived 70 minutes before the deadline with five renamed files and one
+missing), thresholds read from the planning document, no IDs from any dataset in rules or config. Missing files
+degrade a check to "not testable", they do not crash the run.
+
+## Definition of done for the submission
+Public repo with README (what, for whom, screenshot, setup, partner technologies and their role, evaluation
+numbers, disclosure, video link), a 2-minute video, the tool running locally from the event log without network.
+
+
+## Open on Saturday 11:30 (fill in as answers arrive)
+- API host, API reference and data download: not known yet. `.claude/hooks/sample-api-host.txt` holds a placeholder;
+  replace it with the real host as soon as it is known. The sample client refuses live mode until then.
+- Counting technologies (platform, tab Resources): Gradium, Aikido, ClickHouse, Google DeepMind, Tavily, Vonage.
+- Every `<fill in>`, `<from Cortea>` and `<confirm>` above.
