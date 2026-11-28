@@ -6,12 +6,20 @@ Everything in angle brackets is filled in from the Final run; nothing else needs
 
 Recording: the cockpit at `http://127.0.0.1:8765/` and the case files at `http://127.0.0.1:8765/ui/`, both served
 by `uv run python -m server --dataset final --readonly` (read-only: nothing can be sent while recording). Browser
-at 1440 px width, zoom 110 %. Spoken text about 290 words, which is two minutes at an unhurried pace.
+at 1440 px width, zoom 110 %. Spoken text about 270 words.
+
+The voice is Gradium's text to speech (`partners/gradium_voice.py`). The five passages that do not depend on the
+Final are recorded (`video/*.wav`, not in the repository): 16.1 s, 14.1 s, 16.4 s, 21.6 s and 4.0 s, together 72 s.
+That leaves about 45 s for the case (shot 4) and the Final numbers (shot 6):
+
+```bash
+uv run python -m partners.gradium_voice say "<text>" --out video/4-case.wav --approved-by-marcel
+```
 
 | Time | On screen | Spoken |
 |---|---|---|
 | 0:00 to 0:12 | The ledger scrolling in the cockpit ("data collected": `<n>` lines), then the title with the logo. | An auditor has a million ledger lines and may ask for the paperwork behind a few of them. Every request costs a unit, and every wrong accusation counts against you. Paper Trail chooses the few, and names a person only when a document proves it. |
-| 0:12 to 0:30 | Cockpit, rules stage: the list of rules with candidates, cleared and open. One signal opened: the ledger line, verbatim. | It loads the whole ledger and the company's own records and runs twenty-nine rules. A rule never names a culprit. It produces candidates, each with its own test for the innocent explanation, each cited to the ledger line. |
+| 0:12 to 0:30 | Cockpit, rules stage: the list of rules with candidates, cleared and open. One signal opened: the ledger line, verbatim. | It loads the whole ledger and the company's own records and runs thirty rules. A rule never names a culprit. It produces candidates, each with its own test for the innocent explanation, each cited to the ledger line. |
 | 0:30 to 0:48 | `/ui/` overview: persons on the two axes. Then "Next request and why" with the calculation open and the stop line. | Two measures, never mixed: suspicion steers the next request, proof decides whom to accuse. The suspicion is a calculation you can redo by hand. The queue ranks requests by expected persons per unit and draws the line where asking stops paying. |
 | 0:48 to 1:18 | Case file of `<person A>`: the evidence chain. Click a statement: the original document opens with the passage marked. Second click: the second document. | The documents are read by code, with file, line and the words themselves. Here `<act, in one clause>`. And here `<tie or contradiction, in one clause>`. An act and a tie on the same person: the innocent explanation is refuted. Every sentence opens its source with the passage marked. |
 | 1:18 to 1:38 | "Checked and cleared": three entries opened one after the other. | Most of what looks like fraud is not. A supplier paid into an employee's account: the interest was declared before the supplier was taken on. Pay after a final pay: a severance agreement, equal to the cent. On the practice case the organisers' API rejected twenty-five of our test questions. Those rejections became this list. |

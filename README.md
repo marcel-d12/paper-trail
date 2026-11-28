@@ -14,7 +14,7 @@ Video (2 minutes): `<link is added with the submission>`
 ## What it does
 
 1. **Free data first.** Ledger and company records are loaded into ClickHouse and reconciled (row counts, balance,
-   trial balances, every total the client's own records state). 29 rules, one SQL file each, turn them into
+   trial balances, every total the client's own records state). 30 rules, one SQL file each, turn them into
    candidates. Every signal cites its physical ledger line with the verbatim text and carries its own exoneration
    test. A rule never names a culprit.
 2. **One request at a time, ranked.** Each open case has a suspicion (prior odds times named likelihood ratios,
@@ -185,8 +185,9 @@ one run file in the data contract (`contract/schema.json`, `CONTRACT.md`).
 The four modules in `partners/` share four rules (`partners/_common.py`): each can be switched off and then
 answers "not available" without stopping the run; nothing is sent without an explicit approval, and sending a
 document to a model provider counts as a send; every answer is cached so the demo replays offline; no key is
-written anywhere. Status on Saturday night: Gemini has read practice documents live (every answer is cached); the other three are
-tested offline against scripted answers, their first live call waits for the author's approval.
+written anywhere. Status on Sunday morning: Gemini has read practice documents live and Gradium speaks the narration of the video
+(every answer is cached); Tavily and Vonage are tested offline against scripted answers, their first live call
+waits for the author's approval.
 
 ## Where things are
 

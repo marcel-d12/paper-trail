@@ -11,3 +11,4 @@ node_modules/
 CLAUDE.local.md
 ledger/requests-mock.jsonl
 .claude/worktrees/
+video/
