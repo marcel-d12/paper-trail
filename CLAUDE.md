@@ -166,6 +166,12 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
   setting (single confirmation, or a budget of units that Marcel releases); accusations always stay with him.
 - **Provability before request count.** Prefer a further document over an accusation at a lower proof level;
   efficiency is the second criterion, not the first. Never accuse the person on the ledger lines without a document.
+- **Weight the queue by financial damage too** (implemented as a damped factor that never lowers a case; Cortea
+  itself scores no amount).
+- **E-mail in both directions** (planned after the document reader): read correspondence and work through its
+  attachments automatically; outgoing mails as drafts, (A) the case file to the responsible auditor for sign-off
+  and (B) the document request to the client. Every outgoing mail is reviewed by a human first, B included,
+  because every request costs units.
 - Benchmark the tool against baselines (accuse the name on the ledger lines; random sampling; monetary unit
   sampling) on synthetic companies with known truth and on the practice case. No other team's repository is used.
 
