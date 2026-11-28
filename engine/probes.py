@@ -167,7 +167,7 @@ def documents_naming(person: dict, answers: list[dict], reader: Callable[..., An
             fields = naming_fields(document, person["name"], person.get("person_id", ""))
             if not fields:
                 continue
-            first = fields[0]
+            first = next((f for f in fields if person["name"] in f.value), fields[0])   # the full name before the bare ID
             quote = (first.quote or first.value).strip()
             found.append({"document_id": doc["document_id"], "transaction_id": answer["transaction_id"],
                           "title": document.title or doc.get("filename") or "", "label": first.key,
@@ -180,7 +180,10 @@ def choose_documents(naming: list[dict], entries: list[str]) -> list[dict]:
     """At most ``MAX_DOCUMENTS``: first the documents behind the cited entries, then other documents naming the person."""
     cited = set(entries)
     ordered = [d for d in naming if d["transaction_id"] in cited] + [d for d in naming if d["transaction_id"] not in cited]
-    return ordered[:MAX_DOCUMENTS]
+    once: dict[str, dict] = {}
+    for d in ordered:                      # the same document can come with several answers: cite it once
+        once.setdefault(d["document_id"], d)
+    return list(once.values())[:MAX_DOCUMENTS]
 
 
 # ---- questions -------------------------------------------------------------------------------------------------------

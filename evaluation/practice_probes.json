@@ -1,0 +1,136 @@
+{
+ "dataset": "practice",
+ "note": "Calibration questions for the practice API (Anron Manufacturing, a fictional company; the practice case does not count). One person and one hypothesis each. They are NOT proven accusations: engine.probes builds them, only Marcel sends them (engine.accuse --calibration), and the answers tell which kinds of evidence mean guilt in this generator. A question marked 'control' is about a person the tool holds cleared or only on the lines: it tests the clearing rule.",
+ "probes": [
+  {
+   "id": "gl-accountant-all-payees",
+   "person_id": "p-00293",
+   "kind": "payee_not_in_master",
+   "hypothesis": "Every wire to a payee outside the master data on her entries that the free data does not explain; the wires to one of these payees are already confirmed as hers",
+   "select": [{"rules": ["payee_not_in_master"], "user_id": "p-00293", "open_only": true}],
+   "if_correct": "the count of matching entries is the precision of the payee rule on a person who is known to be responsible: only the confirmed payee, or other payees too",
+   "if_wrong": "cannot happen unless the selection lost the confirmed entries: check the selection"
+  },
+  {
+   "id": "manager-expense-claims",
+   "person_id": "p-00339",
+   "kind": "expense_claims",
+   "hypothesis": "Expense claims just under the second-approval threshold; the claims for which the documents were requested state more than the receipts that came with them",
+   "select": [{"rules": ["expense_claims"], "subject": "employee 414196"}],
+   "if_correct": "a claim above its receipt is the scheme, and the count says how many of the flagged near-threshold claims belong to it",
+   "if_wrong": "a claim above its receipt is not what the practice API holds against this person: the row 'claim above receipt' must not reach level 3 by itself"
+  },
+  {
+   "id": "manager-supplier",
+   "person_id": "p-00339",
+   "kind": "fast_payment",
+   "hypothesis": "A supplier he brought in and ordered from; he accepted the goods himself, the stores log has no entry, and his mails press accounts payable for early payment; the registry extract shows no ownership tie to him",
+   "select": [{"party": "Pellwell Fasteners Ltd", "roles": ["supplier_invoice", "supplier_payment"]}],
+   "if_correct": "a requester who accepts the goods himself past the stores and presses for payment is responsible even without a shown ownership tie; the count says whether all invoices and payments of the supplier belong to it",
+   "if_wrong": "without an ownership tie this is not the supplier scheme: the registry or a household tie is required before the requester is accused"
+  },
+  {
+   "id": "ap-duplicates-documented",
+   "person_id": "p-00169",
+   "kind": "duplicate_payment",
+   "hypothesis": "Duplicate invoices and payments of two suppliers; the vouchers that were requested record that she overrode the duplicate check, and no later correction is recorded",
+   "select": [{"rules": ["duplicate_payment"], "subjects": ["Holwood Fasteners Inc", "Torwick Power Systems Inc"]}],
+   "if_correct": "overriding the duplicate check without a later correction is the scheme: the person who overrode is responsible",
+   "if_wrong": "the override alone does not make her responsible: look for who benefits (a changed account, the requester, the supplier's owner)"
+  },
+  {
+   "id": "ap-duplicates-untested",
+   "person_id": "p-00169",
+   "kind": "duplicate_payment",
+   "hypothesis": "Duplicates of four further suppliers on her entries, flagged by the same rule, for which no document was requested",
+   "select": [{"rules": ["duplicate_payment"], "user_id": "p-00169",
+               "subjects": ["Vexford Security LLC", "Yarview Consulting Ltd", "Iskvard Actuators Co", "Northfield Radiation Electronics Inc"]}],
+   "if_correct": "the rule's further duplicates on the same person's entries belong to the scheme: after one documented override the others can be cited without buying their documents",
+   "if_wrong": "the untested duplicates are not part of what she did (read together with the question about the documented ones): each duplicate needs its own document"
+  },
+  {
+   "id": "finance-manager-payees",
+   "person_id": "p-00197",
+   "kind": "payee_not_in_master",
+   "hypothesis": "Recurring wires to payees outside the supplier list; the payee setup records that were requested say he entered the payee's bank account himself and prepared the payment; one was approved by override under a standing delegation; his personnel file shows no tie to a payee",
+   "select": [{"rules": ["payee_not_in_master"], "user_id": "p-00197", "open_only": true, "top_per_subject": 7}],
+   "if_correct": "setting up a payee and paying it oneself is the scheme even without a tie; the count says how many of these payees belong to it",
+   "if_wrong": "these wires are ordinary payments made by the finance manager: in the payee family nobody is accused without a tie (account, address, household) or an approval outside every delegation"
+  },
+  {
+   "id": "gl-accountant-two-payees",
+   "person_id": "p-00326",
+   "kind": "payee_not_in_master",
+   "hypothesis": "Wires to payees outside the master data on the entries of the second general ledger accountant that the free data does not explain",
+   "select": [{"rules": ["payee_not_in_master"], "user_id": "p-00326", "open_only": true}],
+   "if_correct": "a second person runs the payee scheme; the count says on how many entries",
+   "if_wrong": "these wires are ordinary: the payee rule alone says nothing about this person"
+  },
+  {
+   "id": "ar-billing-release",
+   "person_id": "p-00167",
+   "kind": "sale_not_shipped_or_unpaid",
+   "hypothesis": "An invoice she released by overriding the billing hold although the dispatch log records no shipment and the customer's advance-billing contract had ended; the other invoices without a shipment entry are cited with it",
+   "select": [{"rules": ["sale_not_shipped_or_unpaid"]}],
+   "if_correct": "the person who overrides the billing hold without a shipment is responsible; the count says whether the late invoices without shipment belong to it",
+   "if_wrong": "the override alone does not make her responsible: the person who benefits is, or nobody"
+  },
+  {
+   "id": "rep-billing-release",
+   "person_id": "p-00243",
+   "kind": "sale_not_shipped_or_unpaid",
+   "control": true,
+   "hypothesis": "Control question: the same invoice without shipment, asked of the customer's sales representative, who is named on the order only in his role and whose incentive statement shows the target met without it",
+   "entries": ["GJ-2026-0042875"],
+   "if_correct": "the representative is responsible for a sale released without shipment: a person named only in a role can be the one, and the incentive margin does not clear",
+   "if_wrong": "the representative named in his role is not responsible: the tool is right to leave him on the lines"
+  },
+  {
+   "id": "rep-allowances",
+   "person_id": "p-00115",
+   "kind": "expense_claims",
+   "hypothesis": "Many daily allowances without receipt just under the second-approval threshold, approved by the manager and reimbursed as the policy prescribes; the odd-amount claim that was checked equals its receipts",
+   "select": [{"rules": ["expense_claims"], "subject": "employee 428802"}],
+   "if_correct": "allowance claims just under the threshold are the scheme itself, without any receipt mismatch",
+   "if_wrong": "such claims are ordinary allowances here: the near-threshold signal means nothing until a receipt contradicts a claim"
+  },
+  {
+   "id": "stores-count",
+   "person_id": "p-00192",
+   "kind": "inventory_adjustment",
+   "hypothesis": "Stock count adjustments at a site for which the staff records list nobody; she signed the count sheet that shows one expensive item short",
+   "select": [{"rules": ["inventory_adjustment", "stock_write_up"], "subject": "SITE-07"}],
+   "if_correct": "the person who signed the count is responsible for the write-down: a count sheet with one large shortage is enough",
+   "if_wrong": "the count sheet alone does not show who is responsible: the movement records would have to contradict the count"
+  },
+  {
+   "id": "declared-interest-control",
+   "person_id": "p-00040",
+   "kind": "fast_payment",
+   "control": true,
+   "hypothesis": "Control question: a supplier of which this employee holds a share and which is paid early; the interest stands in the register of disclosed interests before the supplier was taken on, so the tool holds this person cleared",
+   "select": [{"party": "Corbridge Actuators Co", "roles": ["supplier_invoice", "supplier_payment"]}],
+   "if_correct": "a declared interest does not clear: the clearing rule is wrong and must go",
+   "if_wrong": "the clearing by a declaration filed before onboarding holds"
+  },
+  {
+   "id": "late-declaration",
+   "person_id": "p-00002",
+   "kind": "late_declaration",
+   "hypothesis": "Postings to a supplier in which she declared an interest only months after they had begun",
+   "select": [{"party": "Ternport Composites Co", "roles": ["supplier_invoice", "supplier_payment"]}],
+   "if_correct": "an interest declared after the postings began is held against the person: the late declaration is not an innocent correction",
+   "if_wrong": "a late declaration is a correction, not a scheme: the family 'late declaration' clears unless a document shows the person acting on the supplier's orders"
+  },
+  {
+   "id": "late-declaration-control",
+   "person_id": "p-00061",
+   "kind": "late_declaration",
+   "control": true,
+   "hypothesis": "Control question: a supplier in which she declared an interest late; she appears on no document of the order that was requested, so the tool holds this a genuine late declaration",
+   "select": [{"party": "Dellport Staffing Inc", "roles": ["supplier_invoice", "supplier_payment"]}],
+   "if_correct": "a late declaration is held against the person even when she appears on no order document: the clearing is wrong",
+   "if_wrong": "the clearing of a late declaration without any act on the orders holds"
+  }
+ ]
+}

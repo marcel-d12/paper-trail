@@ -107,7 +107,7 @@ def calibration(dataset_dir: Path, drafts: list[dict], *, question: str | None, 
         if not drafts:
             print("No calibration question is available.")
         for draft in drafts:
-            control = "  [control: we hold this person cleared]" if draft.get("control") else ""
+            control = "  [control: the tool does not hold this person responsible]" if draft.get("control") else ""
             print(f"{draft['calibration_id']:28} {draft['name']:22} {draft['employee_id']:>7}  "
                   f"{len(draft['transaction_ids']):3} entries, {len(draft['document_ids']):2} documents{control}")
             print(f"{'':28} {draft.get('situation', '')}")
