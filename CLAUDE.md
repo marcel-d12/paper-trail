@@ -166,8 +166,11 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
   live in front of the audience.
 - Cortea's own criteria are the ones in the brief (who did it, efficiency, usable tool); the larger final dataset
   comes on Sunday, and the video should show who committed the fraud there.
-- Not answered yet: whether the final contains scans or photos, whether the patterns and formats stay the same, how
-  a wrong accusation weighs against a missed person.
+- **Photos are possible in the final, and the final dataset "can contain many things"** (Marcel's summary of the
+  answers). So the vision reader is required, not optional, and nothing may depend on the practice vocabulary:
+  unknown sources, accounts, document types and file types must degrade to "not testable" or "unreadable", never
+  crash and never be guessed.
+- Not answered yet: how a wrong accusation weighs against a missed person, and what number of units counts as good.
 
 ## Decisions by Marcel (Sat 28 Nov)
 - **Every send is reviewed.** No request and no accusation leaves on an earlier or conditional yes; the go is given
