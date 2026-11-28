@@ -870,8 +870,11 @@ def test_a_clearing_by_contract_terms_lowers_the_siblings_paid_within_days_as_a_
     moved, family = family_after("25_supplier_paid_within_days")
     assert len(moved) == 1 and moved[0]["ratio"] < 1 and family["evidence"] == "0 confirmed, 1 cleared"
     assert family["cleared_by"] == {"the contract terms are short: the supplier is simply paid on time": 1}
-    untouched, family = family_after("20_fast_payment")
-    assert untouched == [] and family["evidence"] == "0 confirmed, 1 cleared (1 for a reason of its own)"
+    # rule 20: the terms clear that one supplier for a reason of its own. With no case of the kind confirmed that counts
+    # half, so the unread sibling is lowered less than by a clearing that applies to it too
+    half, family = family_after("20_fast_payment")
+    assert [r["name"] for r in half] == ["family_evidence_1_cleared_for_own_reason_none_confirmed"] and moved[0]["ratio"] < half[0]["ratio"] < 1
+    assert family["evidence"] == "0 confirmed, 1 cleared (1 for a reason of its own)" and family["own_reason_weight"] == 0.5
 
 
 def test_a_case_without_anybody_on_the_staff_list_is_still_cleared_by_its_documents():
@@ -952,7 +955,9 @@ def test_not_established_by_the_practice_api_clears_the_person_counts_for_the_fa
     names = lambda l: [r["name"] for r in l["suspicion"]["likelihood_ratios"]]
     assert proof.RATIO_NOT_ESTABLISHED_ELSEWHERE in names(sibling) and sibling["status"] == "candidate"     # same person, same kind
     assert proof.RATIO_NOT_ESTABLISHED_ELSEWHERE not in names(other_person)
-    assert any(n.startswith("family_evidence_0_confirmed_1_cleared") for n in names(other_person))          # the family learned once
+    # the family learned once: the cited case was read without a finding, and the verdict on it takes that count's place
+    assert [n for n in names(other_person) if n.startswith("family_evidence")] == [
+        "family_evidence_0_confirmed_0_cleared_1_read_without_finding"]
     assert sibling["suspicion"]["posterior_probability"] < other_person["suspicion"]["posterior_probability"] / 5
     family = notes["families"][0]
     # the cited case had an answer already (inconclusive); the verdict settles it and is not counted as a second answer
@@ -1506,3 +1511,105 @@ def test_facts_the_practice_case_never_showed_pass_through_the_exporter_and_the_
     assert from_master[0]["source"]["source_type"] == "free_file" and from_master[0]["source"]["locator"]["value"] == "5"
     # none of the three accuses or clears anybody
     assert notes["accusation_drafts"] == [] and all(l["proof_level"] <= 2 and l["status"] == "candidate" for l in run["person_case_links"])
+
+
+# ---- round five: a family learns downward from what was read, without pulling a proven person below the threshold ------
+
+def early_paid(count):
+    return [signal("20_fast_payment", f"TX-{i:04d}", "U4", f"Vendor {i:02d}", amount=500.0 + i, line=2 + i) for i in range(1, count + 1)]
+
+
+def read_plainly(i, **more):
+    """An answer whose documents decide nothing and ask for nothing further."""
+    return {**answer(f"TX-{i:04d}", {"purchase_order-1.csv": f"Record,Purchase order\nNo.,PO-{i}\nSupplier,Vendor {i:02d}\nCategory,services\n"},
+                     f"Vendor {i:02d} inv {i}"), **more}
+
+
+def test_a_family_learns_from_cases_read_in_full_without_a_finding_and_the_stop_line_cuts_it_sooner():
+    signals = early_paid(10)
+    above = lambda run: sum(1 for r in run["next_requests"] if not r["below_stop_line"])
+    family_of = lambda notes: notes["families"][0]
+    run, notes = build(signals, [])
+    assert above(run) == 10 and family_of(notes)["evidence"] == "untested"
+    # two cases read without a finding: the kind is worth less, the rest is still asked
+    run, notes = build(signals, [read_plainly(1), read_plainly(2)])
+    assert validate(run) == [] and family_of(notes)["evidence"] == "0 confirmed, 0 cleared, 2 read without a finding"
+    assert above(run) == 8 and family_of(notes)["mean"] < family_of(notes)["prior_mean"]
+    # the third one takes the kind below the stop line: seven requests are not made
+    run, notes = build(signals, [read_plainly(i) for i in (1, 2, 3)])
+    assert validate(run) == [] and above(run) == 0 and len(run["next_requests"]) == 7
+    assert family_of(notes)["evidence"] == "0 confirmed, 0 cleared, 3 read without a finding" and family_of(notes)["read_without_finding"] == 3
+    told = [e["summary"] for e in run["events"] if e["type"] == "probability_changed" and "read in full without a finding" in e["summary"]]
+    assert told and "it counts as one case of this kind that did not prove real" in told[0]
+    # the cases that were read keep their own status and are not moved by what their siblings lacked
+    by_title = {c["case_id"]: c["title"] for c in run["cases"]}
+    for link in run["person_case_links"]:
+        moved = [r["name"] for r in link["suspicion"]["likelihood_ratios"] if r["name"].startswith("family_evidence")]
+        was_read = by_title[link["case_id"]].startswith(("Vendor 01", "Vendor 02", "Vendor 03"))
+        assert link["status"] == "candidate" and (moved == [] if was_read else len(moved) == 3), by_title[link["case_id"]]
+    assert all(notes["cases"][c]["outcome"] == "inconclusive" for c, t in by_title.items() if t.startswith("Vendor 01"))
+    # with the weight at zero the kind learns nothing from them, as before: all seven stay above the line
+    doc = signals_doc()
+    doc["signals"] = signals
+    ledger = [{"ts": "t", "case": "t", "event": "sent", "transaction_id": f"TX-{i:04d}", "reason": "r", "expected": None} for i in (1, 2, 3)]
+    deaf = {**CONFIG, "layer_b": {"family_weight_read_without_finding": 0}}
+    old, old_notes = build_run(dataset="t", signals_doc=doc, config=deaf, staff=people(), relations=[], request_ledger=ledger,
+                               currency="EUR", generated_at="2026-01-01T10:00:00+0100", synthetic=True,
+                               answers=[read_plainly(i) for i in (1, 2, 3)])
+    assert above(old) == 7 and abs(old_notes["families"][0]["mean"] - old_notes["families"][0]["prior_mean"]) < 1e-9
+
+
+def test_a_case_that_was_not_read_in_full_teaches_its_family_nothing():
+    signals = early_paid(4)
+    # a document that was not delivered, or one the code could not read, may hold what decides the case
+    for answered in (read_plainly(1, unavailable=["supplier_invoice-1.pdf"]),
+                     {**read_plainly(1), "documents": read_plainly(1)["documents"] + [
+                         {"document_id": "d-x", "filename": "expense_receipt-1.jpg", "content_type": "image/jpeg",
+                          "read_status": "unreadable by code, needs a vision read", "title": "", "fields": 0}]}):
+        run, notes = build(signals, [answered])
+        family = notes["families"][0]
+        assert family["evidence"] == "0 confirmed, 0 cleared, 1 inconclusive" and abs(family["mean"] - family["prior_mean"]) < 1e-9
+        assert not any(r["name"].startswith("family_evidence") for l in run["person_case_links"] for r in l["suspicion"]["likelihood_ratios"])
+
+
+def test_ten_siblings_read_without_a_finding_do_not_pull_a_proven_person_below_the_threshold():
+    """A kind of case with a weak rule (ratio 0.5) and ten look-alikes read first: whoever a tie and an act then prove
+    is ready all the same, because a case with documents of its own is judged by them."""
+    entries = (PAY_ENTRY, "TX-2026-0000311", "TX-2026-0000312")
+    pays = [{**signal("56_pay_far_above_peers", tid, "U4", "employee 1001", amount=5000.0, line=i), "subject_type": "employee"}
+            for i, tid in enumerate(entries, start=2)]
+    others, read = [], []
+    for n in range(1, 11):
+        number, first = 2000 + n, f"TX-2026-00009{n:02d}"
+        for k in range(3):
+            others.append({**signal("56_pay_far_above_peers", first if k == 0 else f"TX-2026-0001{n:02d}{k}", "U4", f"employee {number}",
+                                    amount=4000.0, line=20 + 3 * n + k), "subject_type": "employee"})
+        read.append(answer(first, {"payslip-1.csv": f"Record,Payslip\nEmployee number,{number}\nPay period,2026-01\n"},
+                           memo=f"Payroll 2026-01 employee {number}"))
+    pay_docs = {"payslip.csv": PAYSLIP, "holder.csv": PAY_HOLDER.format(holder="Outside Person", address="9 Far Street; Elsewhere"),
+                "history.csv": RECORD_HISTORY.format(who="Example Person Two (U2)", field="record", new="created")}
+    file_text = FILE_OF_TWO.format(contact="Outside Person", address="1 Other Way; Otherton")
+    proven = {**answer(PAY_ENTRY, pay_docs, memo="Payroll 2026-01 employee 1001"),
+              "facts": [f.as_dict() for f in ghost(file_of_two=file_text) if f.transaction_id == PAY_ENTRY]}
+    file_answer = answer(FILE_ENTRY, {"personnel.html": file_text}, memo="Payroll 2026-01 employee 1002")
+    spare = [{**signal("56_pay_far_above_peers", f"TX-2026-00030{k}", "U4", "employee 3001", amount=4000.0, line=90 + k),
+              "subject_type": "employee"} for k in range(3)]
+    doc = signals_doc()
+    doc["signals"] = pays + others + spare
+    config = {**CONFIG, "likelihood_ratios": {**CONFIG["likelihood_ratios"], "56_pay_far_above_peers": 0.5}}
+    answers = read + [proven, file_answer]
+    ledger = [{"ts": "t", "case": "t", "event": "sent", "transaction_id": a["transaction_id"], "reason": "r", "expected": None} for a in answers]
+    run, notes = build_run(dataset="t", signals_doc=doc, config=config, staff=people(), relations=[], request_ledger=ledger,
+                           currency="EUR", generated_at="2026-01-01T10:00:00+0100", synthetic=True, answers=answers)
+    assert validate(run) == []
+    family = next(f for f in notes["families"] if f["confirmed"])
+    assert family["evidence"] == "1 confirmed, 0 cleared, 10 read without a finding"
+    creator = next(l for l in run["person_case_links"] if l["person_id"] == "U2")
+    assert creator["proof_level"] == 4 and creator["status"] == "ready_to_accuse"
+    assert not any("read_without_finding" in r["name"] for r in creator["suspicion"]["likelihood_ratios"])
+    assert [d["person_id"] for d in notes["accusation_drafts"]] == ["U2"]
+    # the one case nobody has read carries what the ten showed (and what the proven one showed)
+    unread = next(c["case_id"] for c in run["cases"] if c["title"].startswith("employee 3001"))
+    moved = [r["ratio"] for l in run["person_case_links"] if l["case_id"] == unread for r in l["suspicion"]["likelihood_ratios"]
+             if r["name"].startswith("family_evidence")]
+    assert len(moved) == 11 and sum(r < 1 for r in moved) == 10 and sum(r > 1 for r in moved) == 1

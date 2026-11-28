@@ -358,7 +358,7 @@ def test_probes_exist_only_on_the_practice_case_and_say_what_is_not_proven(tmp_p
 
 # ---- 8. what a clearing says about the family -------------------------------------------------------------------------------
 
-def test_a_cleared_look_alike_is_counted_but_does_not_lower_the_other_cases_of_its_family():
+def test_a_cleared_look_alike_counts_half_against_the_unread_cases_of_its_family_while_none_is_confirmed():
     early = [signal("20_fast_payment", ONE, "U1", "Vendor Nine", exoneration="needs the documents", amount=50.0, line=3),
              signal("20_fast_payment", OTHER, "U1", "Vendor Six", exoneration="needs the documents", amount=40.0, line=7)]
     terms = answer(ONE, {"order.csv": ORDER.format(terms="5 days"), "voucher.csv": AP_DATES, "payment.csv": PAID.format(paid="2026-01-12")}, ENTRIES)
@@ -369,6 +369,7 @@ def test_a_cleared_look_alike_is_counted_but_does_not_lower_the_other_cases_of_i
     link = next(l for l in run["person_case_links"] if l["case_id"] == cleared["case_id"])
     assert link["status"] == "cleared" and "payment terms of 5 days" in link["cleared_reason"]
     family = next(f for f in notes["families"] if f["family"].startswith("fast payment"))
-    assert family["cleared"] == 1 and family["cleared_for_own_reason"] == 1 and abs(family["mean"] - family["prior_mean"]) < 1e-9
+    assert family["cleared"] == 1 and family["cleared_for_own_reason"] == 1 and family["own_reason_weight"] == 0.5
+    assert family["mean"] < family["prior_mean"]              # half an observation against the kind: no case of it is confirmed
     sibling = next(r for r in run["next_requests"] if " Vendor Six:" in r["reason"])
     assert sibling["optimism_bonus"] == 0.0 and abs(sibling["probability"] - sibling["expected_persons"]) < 1e-9

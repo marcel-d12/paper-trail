@@ -524,6 +524,7 @@ def build_run(
 
     # ---- documents that were received: facts, proof level, suspicion ----------------------------------------------
     thresholds = config["thresholds"]
+    settings_b = priority.settings(config)
     document_ratios = config.get("document_likelihood_ratios", {})
     case_answers: dict[str, list[dict]] = defaultdict(list)
     attached: dict[str, list[str]] = defaultdict(list)
@@ -757,15 +758,34 @@ def build_run(
             if outcome == priority.CLEARED:
                 for key in dict.fromkeys(r["key"] for r in holding_rows):
                     cleared_by[info["family"]][key] += 1
-            ratio = priority.observe(belief, outcome, specific=specific)
+            # Read in full, still undecided, and no further document is proposed for it: for the family that is one
+            # flagged case that did not prove real. The case itself stays undecided. "No further document" is what the
+            # queue itself applies: no row asks for one, or the personnel file it asks for was sent already, or the
+            # limit of follow-ups is reached. A document that could not be read, or was not delivered, is not "read".
+            read_in_full = (documents_held > 0 and unreadable == 0 and not any(answer.get("unavailable") for answer in held))
+            best_level = max((res["level"] for res in assessments.values()), default=0)
+            if info["follow_up"] == "none" or best_level < 1 or len(entries_held) > int(settings_b["max_follow_ups_per_case"]):
+                more_proposed = False
+            elif info["follow_up"] == "personnel_file":
+                more_proposed = any(fe["entry_number"] not in already_sent for fe in info["personnel_entries"])
+            else:
+                more_proposed = any(x["entry_number"] not in already_sent for x in info["open_sigs"])
+            nothing_found = outcome == priority.INCONCLUSIVE and read_in_full and not more_proposed
+            info["counted_as"] = priority.READ_WITHOUT_FINDING if nothing_found else outcome
+            ratio = priority.observe(belief, info["counted_as"], specific=specific, config=config)
             if ratio is not None:
                 named = {"name": priority.evidence_ratio_name(belief), "ratio": round(ratio, 6), "signal_id": None, "evidence_id": None}
-                why = (f"Family '{priority.family_label(info['family'])}': the answer to {', '.join(entries_held)} "
+                why = (f"Family '{priority.family_label(info['family'])}': the documents behind {', '.join(entries_held)} were read in "
+                       f"full without a finding and no further document could decide that case; it counts as one case of this "
+                       f"kind that did not prove real ({belief.evidence()})." if nothing_found else
+                       f"Family '{priority.family_label(info['family'])}': the answer to {', '.join(entries_held)} "
                        f"{outcome} a case of the same kind ({belief.evidence()}).")
                 for other_id, other in case_info.items():
                     if (other_id == case_id or not other["is_open"] or other["family"] != info["family"]
                             or other["outcome"] in (priority.CONFIRMED, priority.CLEARED)):
                         continue
+                    if nothing_found and case_answers.get(other_id):
+                        continue          # a case with documents of its own is judged by them, not by what its siblings lacked
                     other["family_ratios"].append(named)
                     for link in other["links"]:
                         if link["status"] != "candidate":
@@ -824,6 +844,7 @@ def build_run(
             by_family: dict[str, list[str]] = defaultdict(list)
             counted_before: set[str] = set()                  # families one of whose cited cases was already answered, without a result
             taken_back: set[str] = set()                      # families in which our own table had called such a case proven
+            read_before: set[str] = set()                     # families one of whose cited cases counted as read without a finding
             for link in touched:
                 info = case_info[link["case_id"]]
                 was = info["outcome"]
@@ -835,6 +856,9 @@ def build_run(
                 if was == priority.CLEARED or (was == priority.CONFIRMED and not nobody_left):
                     continue                                          # the documents settled this case: it is not counted twice
                 by_family[info["family"]].append(link["case_id"])
+                if info.get("counted_as") == priority.READ_WITHOUT_FINDING:
+                    read_before.add(info["family"])                   # counted as read without a finding: the verdict takes its place
+                    info["counted_as"] = priority.CLEARED
                 if was == priority.INCONCLUSIVE:
                     counted_before.add(info["family"])
                 if was == priority.CONFIRMED:                         # our table called it proven; the label says otherwise
@@ -847,10 +871,12 @@ def build_run(
                 moved = []
                 if family in beliefs:
                     ratio = priority.observe(beliefs[family], priority.CLEARED, counted_before=family in counted_before,
-                                             corrects_confirmation=family in taken_back)
+                                             corrects_confirmation=family in taken_back, config=config,
+                                             replaces_reading=family in read_before)
                     cleared_by[family]["practice_api"] += 1
-                    moved.append({"name": priority.evidence_ratio_name(beliefs[family]), "ratio": round(ratio, 6), "signal_id": None,
-                                  "evidence_id": None})
+                    if abs(ratio - 1.0) > 1e-9:     # a case already counted as read without a finding: the family stays where it was
+                        moved.append({"name": priority.evidence_ratio_name(beliefs[family]), "ratio": round(ratio, 6),
+                                      "signal_id": None, "evidence_id": None})
                 why = (f"Family '{priority.family_label(family)}': the practice API did not establish {staff[user_id]['name']} on "
                        f"{len(cleared_cases)} case(s) of this kind.")
                 for other_id, other in case_info.items():
@@ -888,6 +914,33 @@ def build_run(
             add_event("person_accused", person_id, target["case_id"], target["proof_evidence_ids"][:8], text[:600], {})
             accused_at[person_id] = min(item["requests"], accused_at.get(person_id, item["requests"]))
             accusations.append({"person_id": person_id, "name": staff[user_id]["name"], "case_id": target["case_id"], **record})
+
+    # ---- clearings for a reason of their own, settled on the final state of each family: as long as no case of the
+    #      family is confirmed, each counts as a part of an observation against it; once one is confirmed they say
+    #      nothing about the others. Only cases nobody has read yet are moved: a case with documents of its own is
+    #      judged by them.
+    for family, belief in beliefs.items():
+        ratio = priority.settle_own_reason(belief, config)
+        if ratio is None or abs(ratio - 1.0) < 1e-9:
+            continue
+        named = {"name": priority.own_reason_ratio_name(belief), "ratio": round(ratio, 6), "signal_id": None, "evidence_id": None}
+        why = (f"Family '{priority.family_label(family)}': {belief.cleared_for_own_reason} case(s) of this kind were cleared, each for "
+               f"a reason of its own, and none is confirmed; each counts as "
+               f"{float(settings_b['family_weight_cleared_for_own_reason']):g} of an observation against the kind.")
+        for other_id, other in case_info.items():
+            if (not other["is_open"] or other["family"] != family or case_answers.get(other_id)
+                    or other["outcome"] in (priority.CONFIRMED, priority.CLEARED)):
+                continue
+            other["family_ratios"].append(named)
+            for link in other["links"]:
+                if link["status"] != "candidate":
+                    continue
+                odds = config["prior_odds"]
+                for r in link["suspicion"]["likelihood_ratios"]:
+                    odds *= r["ratio"]
+                odds = ratio_events(link["person_id"], other_id, [named], odds, why=why)
+                link["suspicion"]["likelihood_ratios"] = link["suspicion"]["likelihood_ratios"] + [dict(named)]
+                link["suspicion"]["posterior_probability"] = probability(odds)
 
     # ---- the queue: one entry per open case; a proven or cleared case leaves it, a half-proven one comes first ------
     layer_b = priority.settings(config)

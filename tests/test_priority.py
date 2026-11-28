@@ -67,6 +67,16 @@ def test_beta_update_returns_the_ratio_of_the_family_mean():
     assert down < 1 and belief.cleared == 1 and belief.answered == 3
     assert priority.evidence_ratio_name(belief) == "family_evidence_1_confirmed_1_cleared"
     assert belief.evidence() == "1 confirmed, 1 cleared, 1 inconclusive"
+    # a case read in full without a finding counts against the family, and is named apart from the other two kinds
+    read = priority.observe(belief, priority.READ_WITHOUT_FINDING, config=CONFIG)
+    assert read < 1 and belief.read_without_finding == 1 and belief.answered == 4
+    assert belief.evidence() == "1 confirmed, 1 cleared, 1 read without a finding, 1 inconclusive"
+    assert priority.evidence_ratio_name(belief) == "family_evidence_1_confirmed_1_cleared_1_read_without_finding"
+    # a verdict on that very case takes the count's place: one case stays one observation
+    same = priority.observe(belief, priority.CLEARED, counted_before=True, replaces_reading=True, config=CONFIG)
+    assert abs(same - 1) < 1e-9 and belief.read_without_finding == 0 and belief.cleared == 2 and belief.answered == 4
+    off = priority.prior_belief("10_self_approval", CONFIG)
+    assert priority.observe(off, priority.READ_WITHOUT_FINDING, config={"layer_b": {"family_weight_read_without_finding": 0}}) is None
 
 
 def test_a_confirmed_answer_moves_the_other_cases_of_its_family_and_only_them():
@@ -112,7 +122,7 @@ def test_the_optimism_bonus_is_gone_after_the_first_answer_in_the_family():
         assert item["expected_gain"] == round((item["expected_persons"] + item["optimism_bonus"]) * item["damage_weight"], 4)
 
 
-def test_a_case_cleared_for_a_reason_of_its_own_leaves_the_queue_and_does_not_bury_its_family():
+def test_a_case_cleared_for_a_reason_of_its_own_leaves_the_queue_and_counts_half_against_its_unread_siblings():
     fast = [signal("20_fast_payment", ONE, "U1", "Vendor Nine", exoneration="faster than the supplier norm", amount=50.0, line=3),
             signal("20_fast_payment", SEVEN, "U1", "Vendor Six", exoneration="faster than the supplier norm", amount=40.0, line=7)]
     declared = answer(ONE, {"registry.html": REGISTRY, "register.csv": FILLED_REGISTER})
@@ -125,12 +135,15 @@ def test_a_case_cleared_for_a_reason_of_its_own_leaves_the_queue_and_does_not_bu
     assert {l["person_id"] for l in links} == {"U1", "U2"} and all(l["status"] == "cleared" for l in links)
     assert all("innocent explanation" in l["cleared_reason"] and "on file" in l["cleared_reason"] for l in links)
     assert [r["transaction_id"] for r in run["next_requests"]] == [SEVEN]          # only the sibling is left to ask
-    # the declaration cleared this one supplier; it says nothing about the next one (look-alikes and real cases come in pairs)
+    # the declaration cleared this one supplier for a reason of its own. No case of the kind is confirmed, so it counts as
+    # half an observation against the kind, for the sibling nobody has read yet; the event says why
     sibling_ratios = [r["name"] for r in link_of(run, "U1", "Vendor Six")["suspicion"]["likelihood_ratios"]]
-    assert not any(name.startswith("family_evidence") for name in sibling_ratios)
+    assert [n for n in sibling_ratios if n.startswith("family_evidence")] == ["family_evidence_1_cleared_for_own_reason_none_confirmed"]
     family = next(f for f in notes["families"] if f["family"].startswith("fast payment"))
-    assert family["cleared"] == 1 and family["cleared_for_own_reason"] == 1 and abs(family["mean"] - family["prior_mean"]) < 1e-9
-    assert "for a reason of its own" in family["evidence"]
+    assert family["cleared"] == 1 and family["cleared_for_own_reason"] == 1 and family["own_reason_weight"] == 0.5
+    assert family["mean"] < family["prior_mean"] and "for a reason of its own" in family["evidence"]
+    told = [e["summary"] for e in run["events"] if e["type"] == "probability_changed" and "for own_reason" in e["summary"].replace("_for_own", " for own")]
+    assert told and "each for a reason of its own, and none is confirmed" in told[0] and "0.5 of an observation" in told[0]
     assert item_for(run, "Vendor Six")["optimism_bonus"] == 0.0                     # but the family is no longer untested
     assert notes["curve"]["points"][-1] == {"requests": 1, "persons_proven": 0, "persons_accused": 0, "cases_resolved": 1}
     assert notes["accusation_drafts"] == []
@@ -216,6 +229,14 @@ def test_the_curve_counts_persons_and_cases_per_request_and_invents_no_baseline(
     general, own = priority.prior_belief("21_duplicate_payment", DOC_CONFIG), priority.prior_belief("21_duplicate_payment", DOC_CONFIG)
     assert priority.observe(general, priority.CLEARED) < 1 and priority.observe(own, priority.CLEARED, specific=True) is None
     assert own.cleared == 1 and own.cleared_for_own_reason == 1 and own.mean > general.mean
+    # what the own-reason clearing says about the family is settled on the family's final state, in any order of reading:
+    # half an observation while nothing is confirmed, nothing once a case of the kind is confirmed
+    half = priority.settle_own_reason(own, DOC_CONFIG)
+    assert half < 1 and own.own_reason_weight == 0.5 and own.mean > general.mean and priority.settle_own_reason(own, DOC_CONFIG) is None
+    priority.observe(own, priority.CONFIRMED)
+    back = priority.settle_own_reason(own, DOC_CONFIG)
+    assert back > 1 and own.own_reason_weight == 0.0 and abs(own.as_dict()["pseudo_count"] - 4.0) < 1e-9
+    assert priority.settle_own_reason(own, {"layer_b": {"family_weight_cleared_for_own_reason": 0}}) is None
     # a request that was voided never reached the API and is not a point on the curve
     voided = sent(ONE) + [{"ts": "2026-01-01T10:00:00+0100", "case": "t", "event": "sent", "transaction_id": TWO, "reason": "r", "expected": None},
                           {"ts": "2026-01-01T10:00:00+0100", "case": "t", "event": "voided", "transaction_id": TWO, "reason": "never left",

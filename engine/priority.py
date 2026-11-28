@@ -4,10 +4,15 @@ One document says something about many cases. Cases flagged by the same kind of
 rule form a *family*; each family has a Beta belief about "a flagged case of
 this family is real". The belief starts at what the configured ratios say today
 (with a small pseudo-count) and is updated by the outcome of every answered
-request: *confirmed* (a person reaches the proof threshold), *cleared* (a
-document or register shows the innocent explanation) or *inconclusive* (no
-update). The change is handed to the other open cases of the family as one
-more named likelihood ratio, so suspicion stays "prior odds times named ratios".
+case: *confirmed* (a person reaches the proof threshold), *cleared* (a
+document or register shows the innocent explanation), *read without a finding*
+(every document was read, the case stays undecided and no further document
+could decide it: one case of this kind that did not prove real) or
+*inconclusive* (a further document is still proposed: no update). A clearing
+for a reason of that one case counts half as long as no case of the family is
+confirmed, and not at all once one is. The change is handed to the other open
+cases of the family as one more named likelihood ratio, so suspicion stays
+"prior odds times named ratios".
 
 The ranking score of an open case is
 
@@ -37,8 +42,13 @@ DEFAULTS = {
     "max_follow_ups_per_case": 2,
     "stop_below_expected_persons_per_unit": 0.15,
     "budget_max_units": 20,
+    # how much one case counts against its family: read in full without a finding, and cleared for a reason of its own
+    # while no case of the family is confirmed (0 switches either off)
+    "family_weight_read_without_finding": 1.0,
+    "family_weight_cleared_for_own_reason": 0.5,
 }
 CONFIRMED, CLEARED, INCONCLUSIVE = "confirmed", "cleared", "inconclusive"
+READ_WITHOUT_FINDING = "read_without_finding"   # for the family only: the case itself stays inconclusive
 
 # Hook for the comparison lines of the curve "persons found against requests": random sampling and monetary unit
 # sampling (ISA 530). They are measured on the synthetic companies with known truth (``evaluation/``) and are
@@ -87,7 +97,10 @@ class Belief:
     confirmed: int = 0
     cleared: int = 0
     answered: int = 0  # cases of the family that have an answer, whatever it showed
-    cleared_for_own_reason: int = 0  # of the cleared ones: cleared by a detail of that one case (says nothing about the others)
+    cleared_for_own_reason: int = 0  # of the cleared ones: cleared by a detail of that one case
+    read_without_finding: int = 0  # read in full, still undecided, and no further document could decide them
+    observed: float = 0.0  # the weight the answers have added to the belief (the rest of alpha + beta is the prior)
+    own_reason_weight: float = 0.0  # of that weight: what clearings for a reason of their own contribute at present
 
     @property
     def mean(self) -> float:
@@ -105,14 +118,17 @@ class Belief:
     def evidence(self) -> str:
         if not self.answered:
             return "untested"
-        inconclusive = self.answered - self.confirmed - self.cleared
+        inconclusive = self.answered - self.confirmed - self.cleared - self.read_without_finding
         own = f" ({self.cleared_for_own_reason} for a reason of its own)" if self.cleared_for_own_reason else ""
-        return f"{self.confirmed} confirmed, {self.cleared} cleared{own}" + (f", {inconclusive} inconclusive" if inconclusive else "")
+        return (f"{self.confirmed} confirmed, {self.cleared} cleared{own}"
+                + (f", {self.read_without_finding} read without a finding" if self.read_without_finding else "")
+                + (f", {inconclusive} inconclusive" if inconclusive else ""))
 
     def as_dict(self) -> dict:
         return {"family": self.family, "mean": round(self.mean, 6), "sd": round(self.sd, 6),
-                "pseudo_count": round(self.alpha + self.beta - self.confirmed - (self.cleared - self.cleared_for_own_reason), 6),
-                "cleared_for_own_reason": self.cleared_for_own_reason,
+                "pseudo_count": round(self.alpha + self.beta - self.observed, 6),
+                "cleared_for_own_reason": self.cleared_for_own_reason, "read_without_finding": self.read_without_finding,
+                "own_reason_weight": round(self.own_reason_weight, 6),
                 "confirmed": self.confirmed, "cleared": self.cleared, "answered": self.answered, "evidence": self.evidence()}
 
 
@@ -128,43 +144,86 @@ def prior_belief(family: str, config: dict) -> Belief:
 
 
 def observe(belief: Belief, outcome: str, specific: bool = False, counted_before: bool = False,
-            corrects_confirmation: bool = False) -> float | None:
+            corrects_confirmation: bool = False, config: dict | None = None, replaces_reading: bool = False) -> float | None:
     """Count one answered case. Returns new odds / old odds of the family mean, or None when nothing was learned.
 
     ``counted_before`` says the case was already counted as answered (it had been inconclusive, and a later verdict
     now settles it): the outcome is recorded, the number of answered cases stays. ``corrects_confirmation`` says the
     case had been counted as confirmed and a label now says otherwise: that confirmation is taken back in the same
-    step, so the returned ratio undoes it as well.
+    step, so the returned ratio undoes it as well. ``replaces_reading`` says the case had been counted as read
+    without a finding: that count becomes this outcome, so one case stays one observation.
+
+    ``READ_WITHOUT_FINDING``: every document of the case was read, it stays undecided and no further document could
+    decide it. For the family that is one flagged case that did not prove real (weight
+    ``family_weight_read_without_finding``); the case itself stays inconclusive.
 
     ``specific`` marks a clearing that rests on a detail of that one case (its own contract terms, its own
-    declaration in the register, its own rehire). Such a clearing is counted, and the family is no longer
-    "untested", but it does not lower the other cases of the family: look-alikes and real cases come in pairs, and
-    the reason that cleared one says nothing about the next. Only a clearing whose reason applies to the siblings
-    too moves them.
+    declaration in the register, its own rehire). It is counted here and moves nothing by itself: what such
+    clearings say about the family depends on whether the family has a confirmed case, and that is settled once, on
+    the family's final state (``settle_own_reason``).
     """
+    weights = settings(config or {})
     if not counted_before:
         belief.answered += 1
+    before = belief.odds
+    if outcome == READ_WITHOUT_FINDING:
+        weight = float(weights["family_weight_read_without_finding"])
+        belief.read_without_finding += 1
+        belief.beta += weight
+        belief.observed += weight
+        return belief.odds / before if weight else None
     if outcome not in (CONFIRMED, CLEARED):
         return None
+    if replaces_reading and belief.read_without_finding > 0:
+        weight = float(weights["family_weight_read_without_finding"])
+        belief.read_without_finding -= 1
+        belief.beta -= weight
+        belief.observed -= weight
     if outcome == CLEARED and specific:
         belief.cleared += 1
         belief.cleared_for_own_reason += 1
-        return None
-    before = belief.odds
+        return belief.odds / before if belief.odds != before else None
     if corrects_confirmation and belief.confirmed > 0:
         belief.alpha -= 1
         belief.confirmed -= 1
+        belief.observed -= 1
     if outcome == CONFIRMED:
         belief.alpha += 1
         belief.confirmed += 1
     else:
         belief.beta += 1
         belief.cleared += 1
+    belief.observed += 1
+    return belief.odds / before
+
+
+def settle_own_reason(belief: Belief, config: dict) -> float | None:
+    """What the clearings for a reason of their own say about the family, decided on its final state.
+
+    Look-alikes and real cases come in pairs: once one case of the family is confirmed, a look-alike that was cleared
+    by a detail of its own says nothing about the next case, and such clearings do not lower the family. As long as
+    NO case of the family is confirmed, each of them counts as ``family_weight_cleared_for_own_reason`` of an
+    observation against the family: a kind of case that only ever shows look-alikes is worth fewer requests.
+    Called once per export, after every answer and verdict is counted, so the order in which the cases were read
+    plays no part. Returns new odds / old odds, or None when nothing moves.
+    """
+    weight = 0.0 if belief.confirmed else float(settings(config)["family_weight_cleared_for_own_reason"]) * belief.cleared_for_own_reason
+    if weight == belief.own_reason_weight:
+        return None
+    before = belief.odds
+    belief.beta += weight - belief.own_reason_weight
+    belief.observed += weight - belief.own_reason_weight
+    belief.own_reason_weight = weight
     return belief.odds / before
 
 
 def evidence_ratio_name(belief: Belief) -> str:
-    return f"family_evidence_{belief.confirmed}_confirmed_{belief.cleared}_cleared"
+    return (f"family_evidence_{belief.confirmed}_confirmed_{belief.cleared}_cleared"
+            + (f"_{belief.read_without_finding}_read_without_finding" if belief.read_without_finding else ""))
+
+
+def own_reason_ratio_name(belief: Belief) -> str:
+    return f"family_evidence_{belief.cleared_for_own_reason}_cleared_for_own_reason_none_confirmed"
 
 
 def optimism_bonus(belief: Belief, config: dict) -> float:

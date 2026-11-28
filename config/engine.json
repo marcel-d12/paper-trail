@@ -113,14 +113,16 @@
     "document_refutes_innocent_explanation": 34,
     "practice_api_not_established_in_same_family": 0.1
   },
-  "layer_b_note": "PRELIMINARY AND UNCALIBRATED. Layer B: learning across cases of the same family, the ranking score and the stop rule. score = (expected persons per unit + optimism bonus) x damage weight. A family's belief starts at prior odds x the ratio of its rule, held with family_pseudo_count pseudo-observations; a confirmed or cleared answer counts as one observation.",
+  "layer_b_note": "PRELIMINARY AND UNCALIBRATED. Layer B: learning across cases of the same family, the ranking score and the stop rule. score = (expected persons per unit + optimism bonus) x damage weight. A family's belief starts at prior odds x the ratio of its rule, held with family_pseudo_count pseudo-observations; a confirmed or cleared answer counts as one observation. A case whose documents were all read, that stays undecided and for which no further document is proposed counts against its family with family_weight_read_without_finding (the case itself stays undecided). A clearing for a reason of that one case counts with family_weight_cleared_for_own_reason as long as no case of the family is confirmed, and with nothing once one is (look-alikes and real cases come in pairs). Both move only cases nobody has read yet: a case with documents of its own is judged by them. Counted on the practice case on 28 Nov: 6 of 192 flagged cases belong to confirmed people, and each of the five people showed in the first or second answer of the case.",
   "layer_b": {
     "family_pseudo_count": 4,
     "optimism_bonus_sd_multiple": 0.5,
     "repeat_request_discount": 0.5,
     "max_follow_ups_per_case": 2,
     "stop_below_expected_persons_per_unit": 0.15,
-    "budget_max_units": 20
+    "budget_max_units": 20,
+    "family_weight_read_without_finding": 1,
+    "family_weight_cleared_for_own_reason": 0.5
   },
   "ratio_counts_note": "Counted on the practice case on 28 Nov at 23:00 (192 cases flagged; 6 of them belong to the five people the practice API confirmed; documents were read for 41). Per rule: flagged cases, confirmed among them, read and not confirmed. 12_payee_not_in_master 105, 2, 2 (the two confirmed ones are the two cases of rule 14; the practice API did not establish the finance manager on 14 recurring payees nor the accountant on 52 further wires, so the rule alone speaks against a case rather than for it: 0.5). 14_recurring_payee_outside_usual_channel 2, 2, 0 (raised to 40 so that a case with both rules stands where it stood). 20_fast_payment 2, 0, 2. 21_duplicate_payment 7, 2, 4. 23_late_declaration 3, 0, 2. 25_supplier_paid_within_days 11, 0, 8 read by supplier (contractual 5-day terms): 1. 28_invoice_repeats_amount 10, 2, 8 (both confirmed ones are also cases of rule 21; alone 0 of 8: 1.5). 30_credit_after_year_end 5, 0, 3. 32_sale_not_shipped_or_unpaid 7, 0, 2. 33_year_end_outlier_invoice 1, 0, 1. 40_inventory_adjustment 3, 0, 3. 41_stock_write_up 3, 0, 2. 50_expense_claims 1, 1, 0. 51_payroll_gap, 52_headcount_control_total and 53_pay_after_final_pay together 8 employees, 0, 8 (a rehire, a withdrawn resignation, six payments covered by a recorded severance agreement or leave payout); the three fire on one and the same break, so each is 1.5. 55_claims_near_threshold 3, 0, 1. 56_pay_far_above_peers 1, 1, 0. A ratio is roughly (share confirmed among the flagged, with half a case added to each side) against prior odds of 0.05, never above what a count of one or two supports. Rules that flagged nothing on the practice case keep their first guess."
 }
