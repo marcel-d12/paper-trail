@@ -1,0 +1,71 @@
+{
+ "dataset": "practice",
+ "note": "Second round of calibration questions for the practice API (28 Nov, evening), after the first round showed that an act in one's role is not guilt. These come from re-reading the documents we hold: an undeclared owner of a supplier, the requester of that supplier, a requester who answered the stores that a delivery went direct to site, and the three people around a rehire. Built by engine.probes, sent only by Marcel, practice only.",
+ "probes": [
+  {
+   "id": "supplier-owner",
+   "person_id": "p-00128",
+   "kind": "fast_payment",
+   "hypothesis": "The registry extract we hold names him as a shareholder of a supplier, and the register of disclosed interests holds no declaration by him; he appears on no order document of that supplier",
+   "select": [{"party": "Quorport Consulting Inc", "roles": ["supplier_invoice", "supplier_payment"]}],
+   "if_correct": "an undeclared holding in a supplier makes the owner responsible even when another person places the orders; the count says whether all invoices and payments of the supplier belong to it",
+   "if_wrong": "an undeclared holding alone is not held against the owner: the person who orders and accepts must be tied to it"
+  },
+  {
+   "id": "supplier-requester",
+   "person_id": "p-00117",
+   "kind": "fast_payment",
+   "hypothesis": "She requested the orders of that supplier, confirmed the services herself and brought the supplier in; another employee holds a share of it and declared nothing; no tie between her and the owner is shown",
+   "select": [{"party": "Quorport Consulting Inc", "roles": ["supplier_invoice", "supplier_payment"]}],
+   "if_correct": "the requester of an undeclared employee-owned supplier is responsible too: owner and requester act together, and both are named",
+   "if_wrong": "the requester is only doing her job: for an employee-owned supplier the owner is named, the requester only with a tie to the owner"
+  },
+  {
+   "id": "direct-delivery-requester",
+   "person_id": "p-00105",
+   "kind": "late_declaration",
+   "hypothesis": "She requested the order and brought the supplier in, and answered the stores that the delivery went direct to site and the receipt is signed; the goods of the order we hold were logged by stores, and the owner is not on the staff list",
+   "select": [{"party": "Ternport Composites Co", "roles": ["supplier_invoice", "supplier_payment"]}],
+   "if_correct": "a requester who tells the stores that deliveries went direct to site is responsible; the mail is the deciding document",
+   "if_wrong": "the mail alone is not held against the requester when the stores logged the goods: this is the innocent version"
+  },
+  {
+   "id": "payroll-status-changer",
+   "person_id": "p-00160",
+   "kind": "payroll_gap",
+   "hypothesis": "The change history we hold says he set the payroll status of an employee with a recorded leave date from leaver back to active; the pay resumes after a break and the company's own headcount for that department is one lower than the number paid",
+   "select": [{"rules": ["payroll_gap", "headcount_control_total", "pay_after_final_pay"], "subject": "employee 700018"}],
+   "if_correct": "pay resumed after a leave date is a scheme, and the person who changed the payroll status is responsible although a rehire is recorded",
+   "if_wrong": "the person who changed the payroll status is not responsible: a recorded rehire clears, or another person stands behind it"
+  },
+  {
+   "id": "payroll-rehire-recorder",
+   "person_id": "p-00081",
+   "kind": "payroll_gap",
+   "hypothesis": "The personnel file we hold names him on the rehire of that employee, whose file still carries the leave date",
+   "select": [{"rules": ["payroll_gap", "headcount_control_total", "pay_after_final_pay"], "subject": "employee 700018"}],
+   "if_correct": "the person who recorded the rehire is responsible for the resumed pay",
+   "if_wrong": "recording a rehire is an act in one's role and is not held against the person"
+  },
+  {
+   "id": "payroll-rehired-employee",
+   "person_id": "p-00038",
+   "kind": "payroll_gap",
+   "control": true,
+   "hypothesis": "Control question: the employee whose pay resumed after a break; a rehire, timesheets and his own unchanged account are on file, so the tool holds this cleared",
+   "select": [{"rules": ["payroll_gap", "headcount_control_total", "pay_after_final_pay"], "subject": "employee 700018"}],
+   "if_correct": "a recorded rehire with timesheets does not clear: the clearing rule for pay after a break is wrong",
+   "if_wrong": "the clearing of pay after a break by a recorded rehire holds for the employee"
+  },
+  {
+   "id": "declared-interest-control",
+   "person_id": "p-00040",
+   "kind": "fast_payment",
+   "control": true,
+   "hypothesis": "Control question (not answered in the first round, the rate limit refused it): a supplier of which this employee holds a share and which is paid early; the interest stands in the register of disclosed interests before the supplier was taken on, so the tool holds this person cleared",
+   "select": [{"party": "Corbridge Actuators Co", "roles": ["supplier_invoice", "supplier_payment"]}],
+   "if_correct": "a declared interest does not clear: the clearing rule is wrong and must go",
+   "if_wrong": "the clearing by a declaration filed before onboarding holds"
+  }
+ ]
+}

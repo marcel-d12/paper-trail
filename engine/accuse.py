@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -44,6 +45,7 @@ from engine.probes import VERDICTS as VERDICTS_FILE
 
 
 PROBE_DATASET = "practice"
+PAUSE_SECONDS = 7.0      # between calibration questions: the practice API refused the eleventh accusation within a minute
 
 
 def load_drafts(dataset_dir: Path, probe: bool = False, calibration: bool = False) -> list[dict]:
@@ -96,8 +98,16 @@ def verdict_line(draft: dict, answer: dict) -> str:
     return f"{draft['calibration_id']:28} {draft['name']:22} {result}"
 
 
+def retry_after(answer: dict) -> float | None:
+    """Seconds to wait if the API refused for its rate limit; None for every other answer."""
+    if answer.get("http_status") != 429:
+        return None
+    found = re.search(r"(\d+)\s*second", str(answer.get("message", "")))
+    return min(float(found.group(1)) + 2.0, 90.0) if found else 62.0
+
+
 def calibration(dataset_dir: Path, drafts: list[dict], *, question: str | None, everything: bool, send: bool,
-                client_factory=make_client) -> int:
+                client_factory=make_client, pause: float = PAUSE_SECONDS, sleep=time.sleep) -> int:
     """List, show or send calibration questions. Sending is Marcel's step, for the practice case only."""
     if question:
         chosen = [d for d in drafts if d.get("calibration_id") == question]
@@ -125,14 +135,24 @@ def calibration(dataset_dir: Path, drafts: list[dict], *, question: str | None, 
     verdicts_path = dataset_dir / VERDICTS_FILE
     verdicts = json.loads(verdicts_path.read_text(encoding="utf-8")) if verdicts_path.exists() else []
     print("\nAnswers of the practice API:")
-    for draft in chosen:
+    def ask(draft: dict) -> dict:
         try:
-            answer = client.accuse(
+            return client.accuse(
                 name=draft["name"], employee_id=str(draft["employee_id"]), transaction_ids=draft["transaction_ids"],
                 document_ids=draft["document_ids"], reasoning=draft["reasoning"], approved_by_marcel=True,
                 replace=True)   # one person may be asked about several hypotheses
-        except Exception as error:   # one refused question must not stop the others; nothing is retried
-            answer = {"error": f"{type(error).__name__}: {str(error)[:300]}"}
+        except Exception as error:   # one refused question must not stop the others
+            return {"error": f"{type(error).__name__}: {str(error)[:300]}"}
+
+    for number, draft in enumerate(chosen):
+        if number:
+            sleep(pause)
+        answer = ask(draft)
+        wait = retry_after(answer)
+        if wait is not None:      # refused for the rate limit: no verdict and no try; wait as told and ask once more
+            print(f"{draft['calibration_id']:28} rate limit of the API, waiting {wait:.0f} s and asking once more", flush=True)
+            sleep(wait)
+            answer = ask(draft)
         print(verdict_line(draft, answer), flush=True)
         verdicts.append({"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "calibration_id": draft["calibration_id"],
                          "person_id": draft.get("person_id"), "name": draft["name"], "employee_id": draft["employee_id"],

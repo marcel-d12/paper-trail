@@ -165,7 +165,10 @@ def test_send_needs_a_choice_and_one_failure_does_not_stop_the_rest(tmp_path, ca
     assert accuse.calibration(folder, drafts, question=None, everything=False, send=True, client_factory=lambda d: client) == 2
     assert client.calls == []
     assert accuse.calibration(folder, drafts, question="no-such-id", everything=False, send=True, client_factory=lambda d: client) == 2
-    assert accuse.calibration(folder, drafts, question=None, everything=True, send=True, client_factory=lambda d: client) == 0
+    waits = []
+    assert accuse.calibration(folder, drafts, question=None, everything=True, send=True, client_factory=lambda d: client,
+                              sleep=waits.append) == 0
+    assert waits == [accuse.PAUSE_SECONDS]                       # one pause between two questions
     assert [c["employee_id"] for c in client.calls] == ["1001", "1002"]
     assert all(c["approved_by_marcel"] is True and c["replace"] is True for c in client.calls)
     verdicts = json.loads((folder / probes.VERDICTS).read_text(encoding="utf-8"))
@@ -190,3 +193,24 @@ def test_a_rejected_question_is_not_reported_as_a_verdict():
     assert "REJECTED" in line and "no verdict" in line and "wrong" not in line
     assert "wrong" in accuse.verdict_line(draft, {"http_status": 200, "correct": False})
     assert "CORRECT  3 of 4" in accuse.verdict_line(draft, {"http_status": 200, "correct": True, "entries_matched": 3, "entries_cited": 4})
+
+
+class LimitedOnce(FakeClient):
+    def accuse(self, **kwargs):
+        if not self.calls:
+            self.calls.append(kwargs)
+            return {"http_status": 429, "code": "LIMITED", "message": "Per-minute request limit reached; retry in 57 seconds."}
+        return super().accuse(**kwargs)
+
+
+def test_a_rate_limit_answer_is_waited_out_and_asked_once_more(tmp_path, capsys):
+    folder = built(tmp_path)
+    drafts = accuse.load_drafts(folder, calibration=True)
+    client, waits = LimitedOnce(), []
+    assert accuse.calibration(folder, drafts, question="alpha-claims", everything=False, send=True,
+                              client_factory=lambda d: client, sleep=waits.append) == 0
+    assert waits == [59.0] and len(client.calls) == 2
+    verdicts = json.loads((folder / probes.VERDICTS).read_text(encoding="utf-8"))
+    assert len(verdicts) == 1 and verdicts[0]["answer"]["correct"] is True
+    assert accuse.retry_after({"http_status": 200, "correct": False}) is None
+    assert accuse.retry_after({"http_status": 429, "message": "slow down"}) == 62.0
