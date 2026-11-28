@@ -190,24 +190,44 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
   sampling) on synthetic companies with known truth and on the practice case. No other team's repository is used.
 
 ## Runbook for Sunday (final 09:00 to 14:00; read this first in a new session)
-1. 09:00, as soon as the final is released: `uv run python -m engine.pipeline final`. It fetches the two free
-   downloads, unpacks, loads into ClickHouse with all checks, prints what this dataset calls things (roles), runs
-   the rules and writes `data/final/run.json`. Rehearsed on Saturday: 108 s on the practice case; the load of 1.08
-   million lines took 99 s plus 65 s of checks, the rules about 35 s. Read the role mapping first: a role that
-   could not be mapped makes its rules "not testable", and that is the first thing to repair.
+0. Before anything can be requested: **the unit cap of the final is 0 in `config/engine.json`** (`request_cap.final`),
+   so the sample client refuses every request for that dataset. Marcel names the cap at the morning briefing; set
+   it, then start the server. Nobody sends a document request or an accusation for `final` before Sunday 09:00.
+1. 09:00: `uv run python -m engine.pipeline final` (no short timeout: the whole run takes about five minutes on a
+   million lines; load 110 s, checks 100 s, roles 20 s, rules 45 s, export 6 s). It fetches the two free downloads,
+   unpacks, loads into ClickHouse with all checks, prints what this dataset calls things (roles), runs the rules
+   and writes `data/final/run.json`. Read the role mapping first: a role that could not be mapped makes its rules
+   "not testable", and that is the first thing to repair. Then `python -m engine.pipeline final --no-download
+   --skip-load` re-runs rules and export in under a minute after a rule or config change.
 2. Look at it without any way to send: `uv run python -m server --dataset final --readonly`, cockpit at
-   `http://127.0.0.1:8765/`, case files and replay at `/ui/`.
+   `http://127.0.0.1:8765/`, case files and replay at `/ui/`. The server reads the config at start: restart it
+   after a change to the cap.
 3. Real requests only by Marcel: he starts `uv run python -m server --dataset final --live` in his own terminal
    (it prints a PIN), switches the Cortea interface on and releases single requests or a budget of units. After
-   every answer the server reads the documents, recomputes proof and re-ranks by itself.
-4. Accusations only by Marcel, from his own prompt: `! uv run python -m engine.accuse data/final --person
+   every answer the server reads the documents, recomputes proof and re-ranks by itself. **First batch: one entry
+   per kind of case, released one by one and read by hand before any budget mode.** On the final no oracle says
+   whether a reading is right. Agents never construct a `SampleClient` with a live transport themselves, also not
+   in a one-off script: the cockpit is the only way a request leaves.
+4. Kinds of case the practice company never showed (split orders, costs moved into fixed assets by journal, stock
+   counts, sales in the wrong period, wires booked against payables) have no row in the proof table or an untested
+   one. Read their first answers with Marcel, and extend the table only from what the documents say, with a test.
+   Until then they stay undecided and nobody is accused on them.
+5. Scans and photos: `uv run python -m engine.vision_batch data/final` lists what code cannot read (dry run).
+   It is sent to Gemini only after Marcel's go for the final's documents (`--approved-by-marcel`).
+6. Accusations only by Marcel, from his own prompt: `! uv run python -m engine.accuse data/final --person
    <employee number> --send` (without `--send` it shows the draft). The guard hook blocks that flag for agents,
    and the session's safety check refuses an agent's attempt as well. Read every draft before he sends it: on
-   Saturday two of three new drafts rested on wrong inferences until the proof table was made specific.
-5. From about 11:30: record the 2-minute video on the final results (it is the submission and is judged first);
-   README with numbers; submission form before 14:00. If in the final round: live slot 15:30, awards 16:30.
+   Saturday two of three new drafts rested on wrong inferences until the proof table was made specific. Leave a
+   few seconds between two accusations (the API refused the eleventh within a minute).
+7. From about 11:30: record the 2-minute video on the final results (script and recorded narration:
+   `docs/VIDEO.md`, `video/`); README with the Final section, the benchmark table, the video link and the sentence
+   of disclosure Marcel words; submission form before 14:00. If in the final round: live slot 15:30, awards 16:30.
 - If the uplink is slow (it was 25 KB/s at Saturday noon and 2.4 MB/s in the afternoon), the load is the
-  bottleneck: a local ClickHouse needs only `CLICKHOUSE_HOST`, `CLICKHOUSE_SECURE=0` and `CLICKHOUSE_PORT`.
+  bottleneck (it uploads about 18 MB): a local ClickHouse needs only `CLICKHOUSE_HOST`, `CLICKHOUSE_SECURE=0` and
+  `CLICKHOUSE_PORT`.
+- What the tool would do by itself is measured by `PYTHONPATH=. uv run python evaluation/replay_practice.py`
+  (practice case from an empty ledger over the answers on disk): all five confirmed people drafted within 17
+  requests with the first-guess weights, within 11 with the weights counted on that same case, nobody else drafted.
 
 ## What the practice documents taught (73 answers read by hand on Saturday; the final comes from the same organisers)
 - Every kind of entry returns a fixed set of record types, all machine-written (HTML, CSV, PDF with text), with one
