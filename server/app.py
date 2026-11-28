@@ -53,6 +53,9 @@ from sampling.client import HOST_FILE, PLACEHOLDER_SUFFIX, LiveTransport, MockTr
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PAGE = Path(__file__).resolve().parent / "cockpit.html"
+UI_DIST = Path(__file__).resolve().parent.parent / "ui" / "dist"  # the built investigation UI, served under /ui/
+UI_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
+            ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".ico": "image/x-icon"}
 SEND_PATH = "/api/send/request"
 BUDGET_PATH = "/api/send/budget"
 DERIVED = ("run.json", "documents.json", "accusation_drafts.json", "run_notes.json")  # what a rebuild writes
@@ -573,9 +576,22 @@ def make_handler(app: Cockpit):
                 return self._send(200, page.encode("utf-8"), "text/html")
             if path == "/api/state":
                 return self._send(200, app.state())
-            if path == "/run.json":
+            if path in ("/run.json", "/ui/run.json"):  # the UI asks for the run file next to its own page
                 run = app.run_file()
                 return self._send(200, run) if run else self._send(404, {"error": "No run file yet."})
+            if path == "/ui":
+                self.send_response(302)
+                self.send_header("Location", "/ui/")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            if path.startswith("/ui/"):
+                root = UI_DIST.resolve()
+                target = (root / (path[len("/ui/"):] or "index.html")).resolve()
+                if root != target and root not in target.parents:
+                    return self._send(404, {"error": "Not found."})
+                if not target.is_file():
+                    return self._send(404, {"error": "The UI is not built. Run: cd ui && npm ci && npm run build"})
+                return self._send(200, target.read_bytes(), UI_TYPES.get(target.suffix, "application/octet-stream"))
             return self._send(404, {"error": "Not found."})
 
         def do_POST(self) -> None:

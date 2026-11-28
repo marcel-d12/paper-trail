@@ -358,3 +358,29 @@ def test_budget_needs_the_cached_inputs_and_the_page_offers_it(tmp_path, serve):
     with urllib.request.urlopen(base + "/", timeout=5) as response:
         page = response.read().decode()
     assert "Release budget" in page and "stop line" in page and "persons proven" in page
+
+
+def test_the_built_ui_is_served_under_ui_without_leaving_its_folder(tmp_path, serve, monkeypatch):
+    import server.app as server_app
+
+    def raw(base, path):
+        try:
+            with urllib.request.urlopen(base + path, timeout=5) as response:
+                return response.status, response.read().decode()
+        except urllib.error.HTTPError as error:
+            return error.code, ""
+
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<!doctype html><title>ui</title>")
+    (dist / "assets" / "app.js").write_text("console.log(1)")
+    (tmp_path / "secret.txt").write_text("not for the browser")
+    monkeypatch.setattr(server_app, "UI_DIST", dist)
+    base = serve(mock_app(tmp_path))
+    status, body = raw(base, "/ui/")
+    assert status == 200 and "<title>ui</title>" in body
+    assert raw(base, "/ui/assets/app.js") == (200, "console.log(1)")
+    assert raw(base, "/ui/run.json")[0] == raw(base, "/run.json")[0]
+    assert raw(base, "/ui/../secret.txt")[0] == 404
+    assert raw(base, "/ui/%2e%2e/secret.txt")[0] == 404
+    assert raw(base, "/ui/missing.js")[0] == 404
