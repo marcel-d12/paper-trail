@@ -52,6 +52,26 @@ documents as possible. Built at BIG BERLIN HACK (28–29 November 2026, Berlin) 
   metrics. The language-model stages are shown but not wired yet: a model is only needed for scans and images,
   and code computes whether something is proven.
 
+## When is a person "ready to accuse"?
+
+Suspicion (prior odds times named likelihood ratios) and proof level (0 to 4) are two separate measures; both
+thresholds must be met. Proof level 3 means that the innocent explanation is refuted, and that is decided per kind
+of case from one table in `engine/proof.py` (`EXPLANATIONS`). Each row either holds (the person is cleared, with the
+source cited), is refuted, or stays undecided; undecided never goes above level 2, and a kind of case without a row
+is always undecided. A payment to the named person's own account is a routine fact, not a tie to somebody else.
+
+| Situation | The innocent explanation holds if | It is refuted if |
+|---|---|---|
+| The same person prepared and approved an entry | The delegation register covers the date | No delegation covers the date and a document records an approval route outside the workflow |
+| An employee is tied to the counterparty (owner, partner, shareholder, officer, account, address) | The register of disclosed interests carries a declaration by that employee for that counterparty, filed on or before the onboarding date | The whole register holds no such declaration, or it was filed after the onboarding date |
+| An invoice was entered or paid twice | The ledger or the voucher records a refund, credit or later adjustment | A document shows the payment went to an account that is not the supplier's own, keyed by or tied to the person |
+| An employee's expense claims stand out | A repayment or later adjustment is recorded | A document shows a claim above its receipt, one receipt claimed twice, or an amount above a rate in a policy record |
+| Money went to a payee outside the master data | A contract or agreement is on file, or the register of disclosed interests names the payee | The payee's account or address ties it to an employee who is not the named payee |
+| Pay starts again after a break | The personnel file records a rehire or a leave | A leave date precedes the pay, no rehire is recorded, and a document names who changed the record or whose account is paid |
+
+Level 4 needs two sources that rest on different documents. The same table is written to `run_notes.json`
+(`innocent_explanations`) with every export.
+
 ## UI
 
 `ui/` is the auditor's front end: React, TypeScript and Vite, no backend. It reads one run file in data contract v0

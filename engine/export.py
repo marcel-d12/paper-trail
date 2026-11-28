@@ -690,6 +690,7 @@ def build_run(
                       "baselines_note": "Comparison lines (random sampling, monetary unit sampling) are measured on the synthetic "
                                         "companies and registered in engine.priority.BASELINE_CURVES; none is drawn until then."}
     notes["cases"] = case_states
+    notes["innocent_explanations"] = proof.explanation_table()   # the one table level 3 is decided from, for the UI
     notes["accusation_drafts"] = accusation_drafts(links, persons, cases, case_info, evidence, case_documents)
     for relation in relations:
         for key in ("from_user_id",) + (("to_id",) if relation["to_type"] == "user" else ()):
