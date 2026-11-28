@@ -171,10 +171,10 @@ def test_first_document_unreadable(ds):
         assert case["document"] in ds.truth["unreadable_documents"]
         assert case["document"] in [d["document_id"] for d in ready["documents"]]
         assert ds.doc_path(case["document"]).suffix == ".pdf"
-        # the largest entry of the scheme is the one with the unreadable paperwork
-        same_kind = [e for e in scheme["entries"] if ds.entries[e][0]["Memo"].split()[-2:] != ds.entries[case["entry"]][0]["Memo"].split()[-2:] or True]
-        comparable = [e for e in same_kind if ds.signature(e, scheme["party_names"]) == ds.signature(case["entry"], scheme["party_names"])]
-        assert ds.amount(case["entry"]) == max(ds.amount(e) for e in comparable)
+        # among the entries of its kind, the largest one is the one with the unreadable paperwork
+        kind = ds.signature(case["entry"], scheme["party_names"])
+        comparable = [e for e in scheme["entries"] if ds.signature(e, scheme["party_names"]) == kind]
+        assert len(comparable) >= 2 and ds.amount(case["entry"]) == max(ds.amount(e) for e in comparable)
         for part in scheme["guilty"]:
             person = part["person"]["person_id"]
             assert not any(person in names.get(d["document_id"], []) for d in ready["documents"])

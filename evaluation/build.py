@@ -392,6 +392,18 @@ def truth_document(w: World, name: str, version: str, selected: list[str]) -> di
             item["entries"] = unique(item["entries"])
     out = {
         "dataset": name, "dataset_version": version, "seed": w.seed, "company": w.company["name"],
+        "legend": {
+            "guilty": "the people to find; an accusation is right when it names one of them and cites at least one of their entries",
+            "schemes": "per fraud: who did what, the entries, the evidence documents and the smallest sets of documents that prove it",
+            "context_entries": "ordinary postings a scheme builds on (for example the invoices that were capitalised); citing only these does not count",
+            "lookalikes": "innocent cases with the ledger footprint of a pattern, each with the documents or free records that clear it",
+            "traps": "people named on the ledger lines or in the paperwork of a scheme only because it is their job",
+            "phantoms": "employees who do not exist; accusing them is a false accusation",
+            "honest_mistakes": "errors that were caught and reversed, or never caught but of no benefit to anyone",
+            "edge_cases": "cases planted to probe the scoring",
+            "document_names": "document ID -> person IDs of the staff named in it (documents naming nobody are left out)",
+            "unreadable_documents": "documents delivered as illegible scans; they name nobody",
+        },
         "fraud_patterns": selected,
         "guilty": [{**plain(g["person"]), "schemes": g["schemes"], "entries": plain(g["entries"]),
                     "document_ids": plain(g["document_ids"])} for g in guilty.values()],

@@ -763,19 +763,20 @@ def capitalised_costs(w: World, fraud: bool, collusive: bool) -> None:
         """Maintenance invoices of the quarter, booked to repairs at entry, moved to property and equipment."""
         when = w.month_days(w.year, month)[-rng.randint(1, 3)]
         earlier = [d for d in w.bdays if 6 < (when - d).days < 75]
-        items, total = [], 0
+        items, total, invoices = [], 0, []
         for text in rng.sample(texts, rng.randint(3, 4)):
             s = rng.choice(repairers)
             amount = rng.randint(400000, 1900000)
             p = B.make_purchase(w, rng, s, s.buyer, amount, rng.choice(earlier), service_text=text)
             B.pay_purchase(w, rng, p)
             items.append((s.name, p.inv_no, text, amount))
+            invoices.append(p.invoice)
             total += amount
         return B.make_journal(
             w, rng, when, "Reclass repairs and maintenance per account review",
             [("FIXED ASSET 001", total, 0), ("REPAIRS 001", 0, total)], kind="reclass", reason=reason,
             requested_by=requester, period=f"{w.year}-Q{month // 3}", from_account="REPAIRS 001 Repairs and maintenance",
-            to_account="FIXED ASSET 001 Property and equipment", finding=finding, items=items)
+            to_account="FIXED ASSET 001 Property and equipment", finding=finding, items=items, invoices=invoices)
 
     if fraud:
         controller = cast(w, rng, ["controller"])
@@ -831,6 +832,7 @@ def capitalised_costs(w: World, fraud: bool, collusive: bool) -> None:
             "hint": "journals that move repairs and maintenance expense to property and equipment",
             "party_names": [], "employee_nos": [],
             "guilty": parts, "entries": entries, "min_requests": 1,
+            "context_entries": [e for j in journals for e in j.invoices],
         })
         job_traps(w, "CAPEX", entries, [controller] + ([chief] if chief else []))
         degrade_later(w, headline.entry, doc_of(headline.entry, "journal_voucher"), "poor_quality")
