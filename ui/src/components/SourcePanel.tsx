@@ -199,7 +199,7 @@ function RefDetail({ id }: { id: string }) {
                   : s.user_ids.map((userId, i) => {
                       const person = personOfUser(view.index, userId);
                       return (
-                        <span key={userId}>
+                        <span key={`${userId}-${i}`}>
                           {i > 0 && ", "}
                           <span className="mono">{userId}</span>{" "}
                           {person ? (

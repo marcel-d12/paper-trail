@@ -170,7 +170,7 @@ function NextRequestTeaser() {
         <dd>
           {r.moves_person_ids.length === 0
             ? "no person named"
-            : r.moves_person_ids.map((id, i) => (
+            : [...new Set(r.moves_person_ids)].map((id, i) => (
                 <span key={id}>
                   {i > 0 && ", "}
                   <PersonLink personId={id} />

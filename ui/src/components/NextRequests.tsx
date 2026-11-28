@@ -36,7 +36,7 @@ function Moves({ request }: { request: NextRequest }) {
   if (request.moves_person_ids.length === 0) return <span className="small muted">no person named</span>;
   return (
     <div style={{ display: "grid", gap: 4, minWidth: 330 }}>
-      {request.moves_person_ids.map((personId) => {
+      {[...new Set(request.moves_person_ids)].map((personId) => {
         const top = linksOfPerson(view, personId)[0];
         return (
           <div key={personId} className="kv-inline" style={{ color: "var(--ink)" }}>

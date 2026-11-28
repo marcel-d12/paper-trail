@@ -214,8 +214,8 @@ export function RequestLedger() {
                           <RefChip id={entry.transaction_id} />
                         ) : entry.event === "accusation_sent" ? (
                           <span className="chips">
-                            {entry.transaction_ids.map((id) => (
-                              <RefChip key={id} id={id} />
+                            {entry.transaction_ids.map((id, i) => (
+                              <RefChip key={`${id}-${i}`} id={id} />
                             ))}
                           </span>
                         ) : null}
