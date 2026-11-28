@@ -1,13 +1,24 @@
-"""Read one stored document into fields, by code.
+"""Read one stored document into fields.
 
 The documents behind a ledger entry are mostly machine-written HTML and CSV
-with labelled values. Code can read those exactly, so no language model is
-involved here: every field keeps its file, its physical line and the verbatim
-text. What code cannot read (an image, a PDF without a text layer) is returned
-as "unreadable by code, needs a vision read" with no fields at all. Nothing is
-ever guessed.
+with labelled values. Code reads those exactly, so no language model is
+involved: every field keeps its file, its physical line and the verbatim text
+(``verification`` = ``copied_from_text``).
 
-Pure functions, no network, no database.
+What code cannot read (an image, a PDF without a text layer) goes to the vision
+reader, and comes back in the same field structure. A vision field is only as
+good as its confirmation, and says so:
+
+* ``second_independent_read``: value and label stand the same way in a second,
+  differently worded read;
+* ``matches_ledger``: the value is an amount equal to a ledger amount;
+* ``unverified``: the model read it, nothing confirms it. Such a field is kept
+  visible, but ``Document.trusted()`` leaves it out, so no fact and no proof
+  step can rest on it.
+
+A document the vision reader calls illegible stays unreadable; nothing is ever
+guessed. This module sends nothing: by default it only picks up vision reads
+that are already on disk (made earlier, after Marcel's go for that send).
 """
 
 from __future__ import annotations
@@ -18,11 +29,19 @@ from dataclasses import asdict, dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
 
+from typing import Any, Callable, Iterable
+
 from engine.parse import html_text_lines, parse_record_csv
 
 READ = "read"
 UNREADABLE = "unreadable by code, needs a vision read"
+UNREADABLE_BY_VISION = "unreadable: the vision read calls the document not legible"
 MISSING = "file missing"
+
+# how a field was verified (the contract's verification methods)
+COPIED, SECOND_READ, LEDGER_MATCH, UNVERIFIED = "copied_from_text", "second_independent_read", "matches_ledger", "unverified"
+BY_CODE, BY_VISION = "code", "vision"
+STORED = "stored"   # read_document(vision=STORED): use a vision read only if it is already on disk
 
 
 @dataclass
@@ -40,6 +59,8 @@ class Field:
     table: int = 0           # running number of the table inside the document (cells only)
     row: int = 0             # row inside that table, 1-based (cells only)
     parts: list[str] = field(default_factory=list)  # the separate text pieces of a multi-line value
+    verification: str = COPIED   # copied_from_text | second_independent_read | matches_ledger | unverified
+    note: str = ""               # why a field is unverified
 
 
 @dataclass
@@ -51,6 +72,19 @@ class Document:
     title: str = ""
     fields: list[Field] = field(default_factory=list)
     text_lines: list[tuple[int, str]] = field(default_factory=list)
+    reader: str = BY_CODE        # code | vision
+    note: str = ""
+
+    def trusted(self) -> "Document":
+        """The same document without the fields nothing confirms. Facts and proof are built from this view only."""
+        if all(f.verification != UNVERIFIED for f in self.fields):
+            return self
+        return Document(path=self.path, filename=self.filename, content_type=self.content_type, status=self.status,
+                        title=self.title, fields=[f for f in self.fields if f.verification != UNVERIFIED],
+                        text_lines=self.text_lines, reader=self.reader, note=self.note)
+
+    def unconfirmed(self) -> list[Field]:
+        return [f for f in self.fields if f.verification == UNVERIFIED]
 
     def pairs(self) -> list[Field]:
         return [f for f in self.fields if f.kind == "pair"]
@@ -70,7 +104,8 @@ class Document:
 
     def summary(self) -> dict:
         return {"filename": self.filename, "content_type": self.content_type, "status": self.status,
-                "title": self.title, "fields": len(self.fields)}
+                "title": self.title, "fields": len(self.fields), "reader": self.reader,
+                "unconfirmed_fields": len(self.unconfirmed())}
 
     def as_dict(self) -> dict:
         return {**self.summary(), "path": self.path, "field_list": [asdict(f) for f in self.fields]}
@@ -358,10 +393,106 @@ def read_bytes(raw: bytes, filename: str, content_type: str = "", path: str = ""
     return document
 
 
-def read_document(path: Path | str | None, filename: str | None = None, content_type: str = "") -> Document:
-    """Read one stored document. A missing file is a status, not an error."""
+# ---- vision ---------------------------------------------------------------------------------
+
+VisionReader = Callable[[Path, Iterable[Any]], "dict | None"]
+
+
+def from_vision_read(result: dict, filename: str | None = None, content_type: str = "") -> Document:
+    """A vision read (``partners.gemini_reader.read_document``) as a document with the usual fields.
+
+    A confirmed field whose label both reads show next to its value keeps the method that confirmed it. A field
+    whose label is only the model's reading, and every field the reader dropped, is kept as ``unverified`` with
+    the reason. Labels in a row above several lines of values make a table: those fields are cells.
+    """
+    info = result.get("document") or {}
+    path = str(info.get("path") or "")
+    document = Document(path=path, filename=filename or Path(path).name, status=READ, reader=BY_VISION,
+                        content_type=content_type or str(info.get("mime_type") or ""))
+    status = result.get("status")
+    if status == "unreadable":
+        document.status = UNREADABLE_BY_VISION
+        document.note = str(result.get("reason") or "")
+        return document
+    if status != "ok":
+        document.status = UNREADABLE
+        document.note = str(result.get("reason") or "no vision read is available")
+        return document
+    document.title = str(result.get("title") or "")
+    document.text_lines = [(n, line) for n, line in enumerate(result.get("transcript") or [], start=1)]
+
+    confirmed = [f for f in result.get("fields") or [] if isinstance(f, dict)]
+    # labels above two or more rows of values make a table; a single row of labelled values stays plain pairs
+    rows_of: dict[int, set[int]] = {}
+    for f in confirmed:
+        layout = f.get("layout") or {}
+        if f.get("label_confirmed_by") == "above_value" and layout.get("table") is not None:
+            rows_of.setdefault(layout["table"], set()).add(layout["row"])
+    tables = {key: number for number, key in enumerate(sorted(k for k, rows in rows_of.items() if len(rows) >= 2), start=1)}
+
+    for f in confirmed:
+        label_by = f.get("label_confirmed_by", "before_value" if f.get("label_before_value") else None)
+        method = str((f.get("verification") or {}).get("method") or UNVERIFIED)
+        layout = f.get("layout") or {}
+        line = int(layout.get("line") or 0)
+        page = f.get("page") or 1
+        table = tables.get(layout.get("table"), 0) if label_by == "above_value" else 0
+        row = sorted(rows_of[layout["table"]]).index(layout["row"]) + 1 if table else 0
+        note = "" if label_by else f"the value is confirmed ({method}), but its label is only the model's reading"
+        document.fields.append(Field(
+            key=str(f.get("key") or ""), value=str(f.get("value") or ""), line=line, kind="cell" if table else "pair",
+            unit="page", locator=f"{page} line {line}" if line else str(page), quote=str(f.get("quote") or f.get("value") or ""),
+            table=table, row=row, parts=[str(f.get("value") or "")], verification=method if label_by else UNVERIFIED, note=note))
+    for f in result.get("dropped") or []:
+        if not isinstance(f, dict) or not str(f.get("value") or "").strip():
+            continue
+        document.fields.append(Field(
+            key=str(f.get("key") or ""), value=str(f.get("value") or ""), line=0, kind="pair", unit="page",
+            locator=str(f.get("page") or 1), quote=str(f.get("quote") or f.get("value") or ""),
+            parts=[str(f.get("value") or "")], verification=UNVERIFIED, note=str(f.get("reason") or "not confirmed")))
+    if not document.fields:
+        document.status = UNREADABLE_BY_VISION
+    return document
+
+
+def stored_vision_read(path: Path, ledger_amounts: Iterable[Any] = ()) -> dict | None:
+    """The vision read of a file as far as it is already on disk. Sends nothing.
+
+    The answers of the vision reader are cached by content. If both reads of this file are there, the result is
+    rebuilt from them (the confirmation is recomputed by code each time); if a request would be needed, None.
+    """
+    try:
+        from partners import gemini_reader
+        from partners._common import ApprovalRequired
+    except Exception:   # the partner module is switched off or not installed
+        return None
+    try:
+        result = gemini_reader.reader().read_document(path, ledger_amounts=ledger_amounts, approved_by_marcel=False)
+    except ApprovalRequired:
+        return None
+    return result if result.get("status") in ("ok", "unreadable") else None
+
+
+def read_document(path: Path | str | None, filename: str | None = None, content_type: str = "", *,
+                  vision: "VisionReader | str | None" = STORED, ledger_amounts: Iterable[Any] = ()) -> Document:
+    """Read one stored document. A missing file is a status, not an error.
+
+    ``vision`` decides what happens to a file code cannot read: ``"stored"`` (the default) uses a vision read only
+    if it is already on disk, a callable ``(path, ledger_amounts) -> result`` is asked for one, ``None`` leaves the
+    file unreadable. ``ledger_amounts`` are the amounts of the ledger entry; they confirm amounts and are never sent.
+    """
     if not path or not Path(path).is_file():
         return Document(path=str(path or ""), filename=filename or (Path(path).name if path else ""),
                         content_type=content_type, status=MISSING)
     path = Path(path)
-    return read_bytes(path.read_bytes(), filename or path.name, content_type, str(path))
+    raw = path.read_bytes()
+    document = read_bytes(raw, filename or path.name, content_type, str(path))
+    if vision is None or document.status != UNREADABLE or sniff(raw, filename or path.name, content_type) not in ("image", "pdf"):
+        return document
+    amounts = list(ledger_amounts)
+    result = stored_vision_read(path, amounts) if vision == STORED else vision(path, amounts)
+    if not result:
+        return document
+    seen = from_vision_read(result, filename or path.name, content_type)
+    seen.path = str(path)
+    return seen

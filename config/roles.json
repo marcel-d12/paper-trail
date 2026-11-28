@@ -1,0 +1,315 @@
+{
+  "_note": "Generic accounting vocabulary, no dataset values. The engine maps what THIS dataset calls its columns, record tables and accounts onto these roles and reports the mapping with its evidence; a role that cannot be mapped makes the rules that need it 'not testable'. If Sunday's data uses other words, add a spelling here: no code change.",
+  "ledger_columns": {
+    "entry_number": [
+      "entry_number",
+      "entry_no",
+      "journal_entry",
+      "journal_entry_number",
+      "transaction_id",
+      "voucher_number"
+    ],
+    "source": [
+      "source",
+      "journal",
+      "journal_source",
+      "journal_type",
+      "ledger",
+      "module",
+      "subledger",
+      "origin"
+    ],
+    "memo": [
+      "memo",
+      "description",
+      "text",
+      "narrative",
+      "line_description",
+      "posting_text",
+      "booking_text"
+    ],
+    "document_number": [
+      "document_number",
+      "document_no",
+      "doc_number",
+      "doc_no",
+      "document",
+      "reference",
+      "reference_number",
+      "external_reference"
+    ],
+    "preparer": [
+      "preparer",
+      "prepared_by",
+      "created_by",
+      "entered_by",
+      "posted_by",
+      "user",
+      "user_name"
+    ],
+    "preparer_id": [
+      "preparer_id",
+      "prepared_by_id",
+      "created_by_id",
+      "entered_by_id",
+      "posted_by_id",
+      "user_id"
+    ],
+    "approver": [
+      "approver",
+      "approved_by",
+      "released_by",
+      "authorised_by",
+      "authorized_by"
+    ],
+    "approver_id": [
+      "approver_id",
+      "approved_by_id",
+      "released_by_id",
+      "authorised_by_id",
+      "authorized_by_id"
+    ]
+  },
+  "record_tables": {
+    "staff": {
+      "required": {
+        "person_id": [
+          "person_id",
+          "employee_id",
+          "staff_id",
+          "user_id"
+        ],
+        "name": [
+          "name",
+          "employee_name",
+          "full_name"
+        ]
+      },
+      "optional": {
+        "employee_no": [
+          "employee_no",
+          "employee_number",
+          "personnel_no",
+          "personnel_number",
+          "staff_no"
+        ],
+        "title": [
+          "title",
+          "job_title",
+          "position",
+          "role_title"
+        ],
+        "department": [
+          "department",
+          "dept",
+          "cost_centre",
+          "cost_center"
+        ],
+        "site": [
+          "site",
+          "location",
+          "plant"
+        ],
+        "manager": [
+          "manager",
+          "manager_id",
+          "reports_to",
+          "line_manager"
+        ]
+      }
+    },
+    "suppliers": {
+      "required": {
+        "supplier_id": [
+          "supplier_id",
+          "vendor_id",
+          "creditor_id"
+        ],
+        "name": [
+          "name",
+          "supplier_name",
+          "vendor_name"
+        ]
+      },
+      "optional": {
+        "category": [
+          "category",
+          "type",
+          "supplier_category",
+          "vendor_category"
+        ]
+      }
+    },
+    "customers": {
+      "required": {
+        "customer_id": [
+          "customer_id",
+          "debtor_id",
+          "client_id"
+        ],
+        "name": [
+          "name",
+          "customer_name",
+          "client_name"
+        ]
+      },
+      "optional": {}
+    },
+    "authority": {
+      "required": {
+        "title": [
+          "title",
+          "job_title",
+          "position"
+        ],
+        "approval_limit": [
+          "approval_limit",
+          "limit",
+          "authority_limit",
+          "signing_limit"
+        ]
+      },
+      "optional": {
+        "role": [
+          "role",
+          "role_id",
+          "role_code"
+        ],
+        "scope": [
+          "scope"
+        ]
+      }
+    },
+    "delegations": {
+      "required": {
+        "from_person": [
+          "from",
+          "delegator",
+          "delegated_by",
+          "from_person"
+        ],
+        "to_person": [
+          "to",
+          "delegate",
+          "delegated_to",
+          "to_person"
+        ],
+        "valid_from": [
+          "valid_from",
+          "from_date",
+          "start",
+          "start_date"
+        ],
+        "valid_to": [
+          "valid_to",
+          "to_date",
+          "end",
+          "end_date"
+        ]
+      },
+      "optional": {
+        "scope": [
+          "scope",
+          "purpose"
+        ]
+      }
+    },
+    "disclosures": {
+      "required": {
+        "filed_on": [
+          "filed_on",
+          "declared_on",
+          "date",
+          "filed"
+        ],
+        "employee": [
+          "employee",
+          "declared_by",
+          "person",
+          "staff_member"
+        ]
+      },
+      "optional": {
+        "supplier": [
+          "supplier",
+          "vendor",
+          "counterparty",
+          "party"
+        ],
+        "supplier_id": [
+          "supplier_id",
+          "vendor_id",
+          "counterparty_id"
+        ],
+        "nature": [
+          "nature",
+          "interest",
+          "description",
+          "details"
+        ]
+      }
+    },
+    "chart": {
+      "required": {
+        "account": [
+          "account",
+          "account_code",
+          "code",
+          "gl_account"
+        ],
+        "name": [
+          "name",
+          "account_name",
+          "description"
+        ]
+      },
+      "optional": {}
+    }
+  },
+  "account_roles": {
+    "cash": {
+      "include": "\\bcash\\b|bank account|\\bkasse\\b|\\bbankkonto\\b|checking account",
+      "exclude": "fee|charge|interest|gebühr|zins"
+    },
+    "payables": {
+      "include": "accounts payable|trade payable|trade creditor|^creditors|kreditoren|verbindlichkeiten aus l",
+      "exclude": "interest|tax|withh|dividend|payroll|accrued"
+    },
+    "receivables": {
+      "include": "accounts receivable|trade receivable|^debtors|debitoren|forderungen aus l",
+      "exclude": "allowance|doubtful|tax"
+    },
+    "inventory": {
+      "include": "^inventor(y|ies)\\b|^stock$|^stocks$|vorr[aä]te|raw materials|finished goods|work in progress",
+      "exclude": "variance|adjust|count|shrink|write|reserve|cost of"
+    },
+    "inventory_adjustment": {
+      "include": "stock count|count variance|inventory adjust|stock adjust|shrinkage|inventory write|inventory variance|inventurdifferenz",
+      "exclude": ""
+    },
+    "cogs": {
+      "include": "cost of goods|cost of sales|\\bcogs\\b|wareneinsatz",
+      "exclude": ""
+    },
+    "revenue": {
+      "include": "revenue|\\bsales\\b|turnover|umsatz|erl[oö]se",
+      "exclude": "tax|steuer|return|discount|deferred|cost of|unearned"
+    },
+    "fixed_assets": {
+      "include": "property and equipment|property, plant|fixed asset|\\bequipment\\b|machinery|\\bbuildings?\\b|\\bland\\b|vehicles?|sachanlagen|capital work",
+      "exclude": "depreciation|accumulated|tax|rent|expense|repairs|maintenance|lease"
+    },
+    "payroll_expense": {
+      "include": "wages|salar|l[oö]hne|geh[aä]lter",
+      "exclude": "payable|bank|withh|accrued"
+    },
+    "accrued": {
+      "include": "accrued expenses|accrued liabilit|^accruals|sonstige r[uü]ckstellung",
+      "exclude": "interest"
+    },
+    "sales_tax": {
+      "include": "sales tax|\\bvat\\b|value added|umsatzsteuer",
+      "exclude": ""
+    }
+  }
+}

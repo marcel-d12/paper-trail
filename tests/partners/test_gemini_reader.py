@@ -153,9 +153,11 @@ def test_read_keeps_only_what_the_ledger_or_a_second_read_confirms(tmp_path, key
     kept, dropped = by_key(result["fields"]), by_key(result["dropped"])
     assert list(kept) == ["Approved by", "Total", "Invoice no.", "[stamp]"] and list(dropped) == ["Bank", "Supplier"]
 
-    assert kept["Approved by"] == {
-        "key": "Approved by", "value": "Jane Doe (U-17)", "quote": "Approved by: Jane Doe (U-17)", "page": 1, "amount": None,
-        "label_before_value": True, "confirmed_by": ["second_independent_read"],
+    assert kept["Approved by"] == {   # the quote is the line of the second read on which label and value stand
+        "key": "Approved by", "value": "Jane Doe (U-17)", "quote": "APPROVED BY: Jane Doe (U-17)", "page": 1, "amount": None,
+        "label_before_value": True, "label_confirmed_by": "before_value",
+        "layout": {"line": 5, "lines": 1, "header_line": None, "columns": 1, "table": None, "row": None},
+        "confirmed_by": ["second_independent_read"],
         "verification": {"method": "second_independent_read", "usable": True}}
     assert kept["Total"]["confirmed_by"] == ["matches_ledger", "second_independent_read"]
     assert kept["Total"]["verification"] == {"method": "matches_ledger", "usable": True}
@@ -165,7 +167,7 @@ def test_read_keeps_only_what_the_ledger_or_a_second_read_confirms(tmp_path, key
     assert kept["Total"]["label_before_value"] and kept["Invoice no."]["label_before_value"]
 
     assert dropped["Bank"]["reason"] == "the value does not stand in its own quote"
-    assert dropped["Supplier"]["reason"] == "no ledger amount matches and the quote does not stand on one line of the second read"
+    assert dropped["Supplier"]["reason"] == "no ledger amount matches and the value does not stand in the second read"
     assert all(d["verification"] == {"method": "unverified", "usable": False} for d in result["dropped"])
     assert result["reads"] == [{"read": "fields", "model": LITE, "cached": False}, {"read": "transcript", "model": LITE, "cached": False}]
 
@@ -237,11 +239,13 @@ def test_malformed_fields_and_short_quotes_are_dropped(tmp_path, key, scan):
         {"key": "No quote", "value": "abc", "page": 1}, {"key": "Ok", "value": "Net 30", "quote": "Terms: Net 30", "page": True}]}
     reader, _, _ = make(tmp_path, said(odd), said({"readable": True, "lines": ["Qty 1", "Terms: Net 30"]}))
     result = reader.read_document(scan, approved_by_marcel=True)
-    assert [f["key"] for f in result["fields"]] == ["Ok"]
-    assert [d["reason"] for d in result["dropped"]] == [
-        "a field needs a key, a value and a quote", "a field needs a key, a value and a quote",
-        "a field needs a key, a value and a quote",
-        "no ledger amount matches and the quote is too short for a second read to confirm"]   # "1" stands in any transcript
+    # "1" stands in any transcript, so a short value counts only with its label directly before it ("Qty 1")
+    assert [(f["key"], f["label_confirmed_by"]) for f in result["fields"]] == [("Qty", "before_value"), ("Ok", None)]
+    assert [d["reason"] for d in result["dropped"]] == ["a field needs a key, a value and a quote"] * 3
+    lone = {"readable": True, "title": "", "fields": [{"key": "Pieces", "value": "1", "quote": "1", "page": 1}]}
+    reader, _, _ = make(tmp_path / "lone", said(lone), said({"readable": True, "lines": ["Qty 1", "Terms: Net 30"]}))
+    assert [d["reason"] for d in reader.read_document(scan, approved_by_marcel=True)["dropped"]] == [
+        "no ledger amount matches and the value is too short for a second read to confirm without its label"]
 
 
 def test_two_pairs_on_one_line_are_not_mixed_up(tmp_path, key, scan):
@@ -267,9 +271,11 @@ def test_a_row_of_labels_above_a_row_of_values_confirms_no_pair(tmp_path, key, s
     table = {"readable": True, "lines": ["Prepared by   Approved by", "Jane Doe (U-17)   John Roe (U-3)"]}
     reader, _, _ = make(tmp_path, said(fields), said(table))
     result = reader.read_document(scan, approved_by_marcel=True)
-    assert by_key(result["dropped"])["Approved by"]["reason"].endswith("the quote does not stand on one line of the second read")
-    assert [(f["key"], f["label_before_value"]) for f in result["fields"]] == [("Prepared by", False)]   # a real line, but no printed pair
-    assert gemini.as_document(result).fields == [] and result["title"] == ""   # the heading spans two lines too
+    # the name does stand in the second read, so the values are kept; but the row under the labels does not fit
+    # what the first read paired (the second label would get the second name), so no label is confirmed
+    assert [(f["key"], f["label_confirmed_by"]) for f in result["fields"]] == [("Approved by", None), ("Prepared by", None)]
+    assert result["dropped"] == [] and result["title"] == ""   # the heading spans two lines too
+    assert gemini.as_document(result).fields == []             # nothing with a confirmed label is passed on
 
 
 def test_pdf_pages_are_checked_against_the_file(tmp_path, key):
@@ -332,8 +338,13 @@ def test_a_read_becomes_a_document_the_engine_can_use(tmp_path, key, scan):
     assert [f.key for f in document.fields] == ["Approved by", "Total", "Invoice no."]   # the stamp has no printed label
     assert "verification.method" in gemini.as_document.__doc__   # the caller must carry the provenance over
     approved = document.get("approved by")
-    assert (approved.value, approved.quote, approved.unit, approved.locator, approved.kind) == (
-        "Jane Doe (U-17)", "Approved by: Jane Doe (U-17)", "page", "1", "pair")
+    assert (approved.value, approved.quote, approved.unit, approved.locator, approved.kind, approved.verification) == (
+        "Jane Doe (U-17)", "APPROVED BY: Jane Doe (U-17)", "page", "1 line 5", "pair", "second_independent_read")
+    assert document.get("total").verification == "matches_ledger" and document.reader == "vision"
+    everything = gemini.as_document(result, content_type="image/png", confirmed_only=False)
+    loose = {f.key: f for f in everything.unconfirmed()}
+    assert set(loose) == {"[stamp]", "Bank", "Supplier"} and "label is only the model's reading" in loose["[stamp]"].note
+    assert everything.trusted().fields == document.fields
     assert gemini.as_document({"status": "unreadable", "document": {"path": str(scan)}, "fields": []}).status == UNREADABLE
 
 
@@ -604,3 +615,79 @@ def test_cli_sends_only_with_the_flag(tmp_path, key, scan, monkeypatch, capsys):
     assert '"method": "matches_ledger"' in out and SECRET not in out and len(http.calls) == 3
     assert gemini.main(["read", str(scan), "--ledger-amount", "1190.00"]) == 0
     assert capsys.readouterr().out.count("already cached, nothing would be sent") == 2
+
+
+# ---- the layout rules: which label the second read confirms -------------------------------------
+
+def supported(fields, lines):
+    return {(fields[n]["key"], fields[n]["value"]): s["label"] for n, s in gemini.confirm_against_second_read(fields, lines).items()}
+
+
+def pair(key, value):
+    return {"key": key, "value": value, "quote": value}
+
+
+def test_a_label_on_the_line_above_confirms_its_value_and_no_other():
+    fields = [pair("ADDRESS AS KEYED", "None recorded"), pair("ENTERED BY", "None recorded"), pair("FIRST PAYMENT", "TX-2026-0000007"),
+              pair("ENTERED BY", "TX-2026-0000007")]                      # the last one is a wrong pairing of the first read
+    lines = ["PAYEE RECORD", "ADDRESS AS KEYED", "None recorded", "FIRST PAYMENT", "TX-2026-0000007", "ENTERED BY", "None recorded"]
+    assert supported(fields, lines) == {
+        ("ADDRESS AS KEYED", "None recorded"): "above_value", ("ENTERED BY", "None recorded"): "above_value",
+        ("FIRST PAYMENT", "TX-2026-0000007"): "above_value", ("ENTERED BY", "TX-2026-0000007"): None}   # value seen, label not
+
+
+def test_a_row_of_labels_confirms_a_full_row_of_values_in_the_same_order():
+    lines = ["Prepared by   Approved by", "Jane Doe (U-17)   John Roe (U-3)"]
+    right = [pair("Prepared by", "Jane Doe (U-17)"), pair("Approved by", "John Roe (U-3)")]
+    assert set(supported(right, lines).values()) == {"above_value"}
+    swapped = [pair("Approved by", "Jane Doe (U-17)"), pair("Prepared by", "John Roe (U-3)")]
+    assert set(supported(swapped, lines).values()) == {None}
+
+
+def test_a_block_of_labels_confirms_full_rows_only():
+    """Labels one per line, then the cells one per line. A row with an empty cell tells nothing about its columns."""
+    lines = ["Account", "Debit", "Credit", "Total", "10.00", "10.00", "Fees", "10.00", "Cash", "20.00", "Old value", "New value",
+             "pending", "approved"]
+    fields = [pair("Account", "Total"), pair("Debit", "10.00"), pair("Credit", "10.00"),     # a full row
+              pair("Account", "Fees"), pair("Account", "Cash"), pair("Credit", "20.00"),     # rows with an empty cell
+              pair("Old value", "pending"), pair("New value", "approved"),
+              pair("New value", "pending")]                                                 # wrong: "pending" stands under the last label
+    seen = supported(fields, lines)
+    assert [seen[(f["key"], f["value"])] for f in fields] == ["above_value"] * 3 + [None, None, None] + ["above_value"] * 2 + [None]
+
+
+def test_a_value_wrapped_onto_the_next_line_is_found():
+    fields = [pair("Requested by", "Emil Example (p-00339)")]
+    assert supported(fields, ["Requested by", "Emil Example (p-", "00339)"]) == {("Requested by", "Emil Example (p-00339)"): "above_value"}
+    assert supported(fields, ["Requested by Emil Example (p-", "00339)"]) == {("Requested by", "Emil Example (p-00339)"): "before_value"}
+    assert supported(fields, ["Emil Example", "p-00339 and more"]) == {}        # never pieced together otherwise
+
+
+def picture(tmp_path, blur: float):
+    from PIL import Image, ImageDraw, ImageFilter
+
+    image = Image.new("RGB", (900, 500), "white")
+    draw = ImageDraw.Draw(image)
+    for row in range(14):
+        draw.text((40, 30 + row * 30), f"Approved by   Example Person {row}   amount {row * 113 + 7}.00", fill="black")
+    if blur:
+        image = image.resize((300, 167)).filter(ImageFilter.GaussianBlur(blur))
+    path = tmp_path / f"page-{blur}.png"
+    image.save(path)
+    return path
+
+
+def test_a_blurred_picture_is_unreadable_without_any_request(tmp_path, key):
+    reader, http, _ = make(tmp_path)                                        # no answer is scripted: any request would fail the test
+    result = reader.read_document(picture(tmp_path, 2.0), approved_by_marcel=True)
+    assert result["status"] == "unreadable" and result["fields"] == [] and http.calls == []
+    assert result["quality"]["legible"] is False and "too blurred" in result["reason"]
+    assert gemini.picture_quality(picture(tmp_path, 0).read_bytes(), "image/png")["legible"] is True
+    assert gemini.picture_quality(b"%PDF-1.4", "application/pdf")["edge_strength"] is None   # a PDF is not measured
+
+
+def test_a_file_without_a_useful_suffix_is_recognised_by_its_content(tmp_path, key):
+    path = tmp_path / "document-without-suffix"
+    path.write_bytes(SCAN)
+    reader, http, _ = make(tmp_path, said({"readable": False, "title": "", "fields": []}))
+    assert reader.read_document(path, approved_by_marcel=True)["document"]["mime_type"] == "image/png"

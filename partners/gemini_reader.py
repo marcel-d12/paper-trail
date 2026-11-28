@@ -17,9 +17,17 @@ code, needs a vision read"). The model copies, code decides:
 
 A ledger match confirms an amount, not the words around it. Evidence that names
 a person should therefore rest on ``second_independent_read``. A field's key is
-the model's label for the value; code vouches for it only where
-``label_before_value`` is true, that is where the label is printed directly
-before the value in the quote.
+the model's label for the value; code vouches for it only where both reads show
+the label next to the value (``label_confirmed_by``):
+
+* ``before_value``: the label is printed directly before the value in the quote;
+* ``above_value``: in the second read the line above the value's line consists of
+  labels the first read named, one for every value on the value's line, in the
+  same order. A row that leaves a column empty confirms no label, because the
+  order no longer tells the columns apart.
+
+Everything else keeps its value but not its label: such a field, and every
+dropped one, is shown as unconfirmed and carries no weight (``engine.documents``).
 
 **``defend(case_facts)``** is the defender pass: the model argues the strongest
 innocent explanation for an accusation and names the document that would
@@ -343,6 +351,232 @@ def _compact(text: str) -> str:
     return re.sub(r"(?<!\d)[^\w]|[^\w](?!\d)", "", text)
 
 
+def _tokens(text: str) -> tuple[str, ...]:
+    """A printed label or line as comparable words: case, spacing and punctuation ignored."""
+    return tuple(t for t in (_compact(word) for word in unicodedata.normalize("NFKC", text).split()) if t)
+
+
+def _split_into_labels(line: tuple[str, ...], labels: Iterable[tuple[str, ...]]) -> list[tuple[str, ...]] | None:
+    """The line as a row of known labels that covers it exactly (longest label first), or None."""
+    ordered = sorted((l for l in set(labels) if l), key=len, reverse=True)
+
+    def walk(position: int) -> list[tuple[str, ...]] | None:
+        if position == len(line):
+            return []
+        for label in ordered:
+            if line[position:position + len(label)] == label:
+                rest = walk(position + len(label))
+                if rest is not None:
+                    return [label] + rest
+        return None
+
+    return walk(0) if line else None
+
+
+HEADER_REACH = 60   # lines a table row may stand below its header row
+
+
+class _Lines:
+    """The second read, line by line, in the form the checks compare: words without case, spacing or punctuation."""
+
+    def __init__(self, lines: list[str]) -> None:
+        self.raw = lines
+        self.tokens = [_tokens(line) for line in lines]
+        self.text = ["".join(tokens) for tokens in self.tokens]
+        self.bounds = []
+        for tokens in self.tokens:
+            marks, at = {0}, 0
+            for token in tokens:
+                at += len(token)
+                marks.add(at)
+            self.bounds.append(marks)
+
+    def places(self, value: str) -> list[tuple[int, int, int, int]]:
+        """Where a value stands: (line, start, end, lines spanned), at word boundaries only.
+
+        A value may run over the end of a line onto the next one if it fills that next line completely
+        (a wrapped cell); it is never pieced together in any other way.
+        """
+        found = []
+        if not value:
+            return found
+        for j, text in enumerate(self.text):
+            start = text.find(value)
+            while start >= 0:
+                if start in self.bounds[j] and start + len(value) in self.bounds[j]:
+                    found.append((j, start, start + len(value), 1))
+                start = text.find(value, start + 1)
+            if j + 1 < len(self.text) and 0 < len(self.text[j + 1]) < len(value) and value.endswith(self.text[j + 1]):
+                head = value[: len(value) - len(self.text[j + 1])]
+                if text.endswith(head) and len(text) - len(head) in self.bounds[j]:
+                    found.append((j, len(text) - len(head), len(text), 2))
+        return found
+
+    def quote(self, line: int, spans: int) -> str:
+        return " ".join(self.raw[line: line + spans])
+
+
+def confirm_against_second_read(fields: list[dict], lines: list[str]) -> dict[int, dict]:
+    """What the second read confirms about the first read's fields. Pure: no model, no network.
+
+    For each field (by index) that the second read supports: ``{"line", "spans", "quote", "label", "header_line",
+    "columns"}``. ``label`` says how the label is confirmed, or is None when only the value is:
+
+    * ``before_value``: on one line of the second read the label stands directly before the value;
+    * ``above_value``: the label stands above the value in a way both reads agree on. Three layouts count:
+      a label alone on the line directly above a value that fills its line; a row of labels above a row of values
+      that fills its line, label for label in the same order; and a block of labels, one per line, followed by
+      rows of values, one per line, in the same order. A row that leaves a column empty fits none of them, and so
+      confirms no label: the order would no longer tell the columns apart.
+
+    A value shorter than ``MIN_QUOTE`` characters counts only together with its label.
+    """
+    second = _Lines(lines)
+    keys = ["".join(_tokens(f["key"])) for f in fields]
+    values = ["".join(_tokens(f["value"])) for f in fields]
+    places = [second.places(value) for value in values]
+    label_lines = {j: text for j, text in enumerate(second.text) if text and text in set(keys)}   # a line that is exactly one label
+    known = {tuple(_tokens(f["key"])) for f in fields}
+    header_rows = {j: split for j, tokens in enumerate(second.tokens)
+                   if (split := _split_into_labels(tokens, known)) and len(split) >= 2}
+    out: dict[int, dict] = {}
+
+    def take(n: int, line: int, spans: int, label: str | None, header: int | None = None, columns: int = 1,
+             table: int | None = None, row: int | None = None) -> None:
+        if n not in out or (out[n]["label"] is None and label):
+            out[n] = {"line": line, "spans": spans, "quote": second.quote(line, spans), "label": label,
+                      "header_line": header, "columns": columns, "table": table, "row": row}
+
+    # 1. the label directly before the value on the same line
+    for n, spots in enumerate(places):
+        for line, start, _end, spans in spots:
+            if keys[n] and second.text[line][:start].endswith(keys[n]) and start - len(keys[n]) in second.bounds[line]:
+                take(n, line, spans, "before_value")
+                break
+
+    # 2. a row of labels above a row of values that fills its line, label for label
+    for line, text in enumerate(second.text):
+        if not text or line in header_rows or line in label_lines:
+            continue
+        header = next((i for i in range(line - 1, max(line - 1 - HEADER_REACH, -1), -1) if i in header_rows), None)
+        if header is None:
+            continue
+        position, row = 0, []
+        for label in ("".join(tokens) for tokens in header_rows[header]):
+            match = [n for n in range(len(fields)) if keys[n] == label and values[n] and text.startswith(values[n], position)
+                     and position + len(values[n]) in second.bounds[line]]
+            if not match:
+                row = []
+                break
+            row.append(match[0])
+            position += len(values[match[0]])
+        if row and position == len(text):
+            for n in row:
+                take(n, line, 1, "above_value", header, len(row), table=header, row=line)
+
+    # 3. a block of labels, one per line, then rows of values, one per line, in the same order
+    runs, line = [], 0
+    while line < len(second.text):
+        if line in label_lines:
+            start = line
+            while line in label_lines:
+                line += 1
+            runs.append((start, line - start))
+        else:
+            line += 1
+    in_block = set()
+    for start, width in runs:
+        if width < 2:
+            continue
+        in_block.update(range(start, start + width))
+        at = start + width
+        while at + width <= len(second.text):
+            row = []
+            for column in range(width):
+                label, text = label_lines[start + column], second.text[at + column]
+                match = [n for n in range(len(fields)) if keys[n] == label and values[n] == text]
+                if not match or at + column in label_lines:
+                    row = []
+                    break
+                row.append((match[0], at + column, start + column))
+            if not row:
+                break
+            for n, value_line, header in row:
+                take(n, value_line, 1, "above_value", header, width, table=start, row=at)
+            at += width
+
+    # 4. one label alone on the line directly above a value that fills its line (or its two lines)
+    for n, spots in enumerate(places):
+        for line, start, end, spans in spots:
+            fills = start == 0 and end == len(second.text[line])
+            above = next((i for i in range(line - 1, -1, -1) if second.text[i]), None)
+            if fills and above is not None and above not in in_block and second.text[above] == keys[n] and keys[n]:
+                take(n, line, spans, "above_value", above, 1)
+                break
+
+    # 5. the value alone: it stands somewhere in the second read, long enough not to be there by chance
+    for n, spots in enumerate(places):
+        if spots and n not in out and len(values[n]) >= MIN_QUOTE:
+            take(n, spots[0][0], spots[0][3], None)
+    return out
+
+
+MIN_EDGE_STRENGTH = 80   # preliminary; see evaluation_vision/RESULTS.md for the pictures it was set on
+
+
+def picture_quality(content: bytes, mime: str) -> dict:
+    """Is the picture sharp enough to be read at all? Measured by code, without any model.
+
+    ``edge_strength`` is the 99.9th percentile of the absolute Laplacian of the grey picture (0 to 128): printed
+    text in focus saturates it, a blurred photo does not. Measured on the test pictures: 100 to 128 for pictures
+    the reader read without a wrong field, 47 to 58 for pictures on which both reads agreed on wrong characters.
+    Below ``MIN_EDGE_STRENGTH`` the document is reported unreadable and nothing is sent. PDFs are not measured.
+    """
+    if not mime.startswith("image/"):
+        return {"edge_strength": None, "legible": True, "why": "not measured for this file type"}
+    try:
+        from PIL import Image, ImageFilter
+
+        image = Image.open(io.BytesIO(content)).convert("L")
+        width, height = image.size
+        if width < 40 or height < 40:
+            return {"edge_strength": 0, "legible": False, "why": f"the picture is only {width} x {height} pixels"}
+        edges = image.filter(ImageFilter.Kernel((3, 3), [0, 1, 0, 1, -4, 1, 0, 1, 0], scale=1, offset=128))
+        histogram = edges.crop((6, 6, width - 6, height - 6)).histogram()
+    except Exception as error:   # no Pillow, or not a picture Pillow can open: not measured, the two reads decide
+        return {"edge_strength": None, "legible": True, "why": f"not measured ({type(error).__name__})"}
+    strength = [0] * 129
+    for value, count in enumerate(histogram):
+        strength[min(abs(value - 128), 128)] += count
+    need, seen, edge = sum(strength) * 0.999, 0, 128
+    for level, count in enumerate(strength):
+        seen += count
+        if seen >= need:
+            edge = level
+            break
+    legible = edge >= MIN_EDGE_STRENGTH
+    return {"edge_strength": edge, "legible": legible,
+            "why": "sharp enough" if legible else f"too blurred for a reliable read (edge strength {edge}, needed {MIN_EDGE_STRENGTH})"}
+
+
+def _mime_of(path: Path, content: bytes) -> str | None:
+    """The media type by suffix, else by the first bytes (a stored document may carry no useful suffix)."""
+    known = MIME_TYPES.get(path.suffix.lower())
+    if known:
+        return known
+    if content[:4] == b"%PDF":
+        return "application/pdf"
+    if content[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if content[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return "image/webp"
+    if content[:2] == b"BM":
+        return "image/bmp"
+    return None
+
+
 def _page_count(content: bytes) -> int | None:
     try:
         from pypdf import PdfReader
@@ -457,21 +691,33 @@ class GeminiReader:
     # ---- (a) read a scan ----------------------------------------------------------------
 
     def read_document(self, path: Path | str, *, ledger_amounts: Iterable[Any] = (), second_read: bool = True,
-                      approved_by_marcel: bool = False) -> dict:
-        """Fields of an image or a PDF without text, each checked by code. See the module docstring."""
+                      approved_by_marcel: bool = False, quality_gate: bool = True) -> dict:
+        """Fields of an image or a PDF without text, each checked by code. See the module docstring.
+
+        A picture that is too blurred (``picture_quality``) is reported unreadable without any request, because
+        on such pictures the model invents plausible content and two reads agree on it. ``quality_gate=False``
+        is for measuring exactly that.
+        """
         path = Path(path)
-        mime = MIME_TYPES.get(path.suffix.lower())
-        if mime is None:
-            return not_available(PARTNER, f"cannot read {path.suffix or 'a file without suffix'}; supported: {', '.join(MIME_TYPES)}")
         try:
             content = path.read_bytes()
         except OSError as error:
+            if MIME_TYPES.get(path.suffix.lower()) is None:
+                return not_available(PARTNER, f"cannot read {path.suffix or 'a file without suffix'}; supported: {', '.join(MIME_TYPES)}")
             return not_available(PARTNER, f"cannot open {path.name}: {type(error).__name__}")
+        mime = _mime_of(path, content)
+        if mime is None:
+            return not_available(PARTNER, f"cannot read {path.suffix or 'a file without suffix'}; supported: {', '.join(MIME_TYPES)}")
         if not content or len(content) > MAX_INLINE_BYTES:
             return not_available(PARTNER, f"{path.name} is empty or larger than {MAX_INLINE_BYTES // 2**20} MB")
         document = {"path": str(path), "sha256": hashlib.sha256(content).hexdigest(), "bytes": len(content), "mime_type": mime}
         what = f"The document {path.name} ({len(content)} bytes) to Google Gemini"
         chain = self.chains["read"]
+        quality = picture_quality(content, mime)
+        if quality_gate and not quality["legible"]:
+            return {"status": "unreadable", "document": document, "title": "", "fields": [], "dropped": [], "reads": [],
+                    "quality": quality, "reason": f"the picture is {quality['why']}; nothing was sent",
+                    "verification": {"method": "unreadable", "usable": False}}
 
         first = self._generate("fields", cache_key(content, FIELDS_PROMPT, FIELDS_SCHEMA), document_parts(content, mime, FIELDS_PROMPT),
                                FIELDS_SCHEMA, chain, _is_fields, approved_by_marcel, what)
@@ -480,6 +726,7 @@ class GeminiReader:
         reads = [{"read": "fields", "model": first["model"], "cached": first["cached"]}]
         if not first["data"]["readable"]:
             return {"status": "unreadable", "document": document, "title": "", "fields": [], "dropped": [], "reads": reads,
+                    "quality": quality, "reason": "the model calls the document not legible",
                     "verification": {"method": "unreadable", "usable": False}}
 
         ledger = {cents for amount in ledger_amounts if (cents := _cents(amount)) is not None}
@@ -493,12 +740,10 @@ class GeminiReader:
             field = {"key": key, "value": value, "quote": quote, "page": page}
             if not key or not _compact(value) or not _compact(quote):
                 dropped.append(_dropped(field, "a field needs a key, a value and a quote"))
-            elif _compact(value) not in _compact(quote):
-                dropped.append(_dropped(field, "the value does not stand in its own quote"))
             else:
                 candidates.append((field, ledger_match(value, ledger)))
 
-        transcript: list[str] | None = None   # the lines of read 2, each in its comparison form
+        lines: list[str] | None = None        # the lines of read 2 as the model wrote them
         second_note = "no second read was made"
         if second_read and any(matched is None for _, matched in candidates):
             second = self._generate("transcript", cache_key(content, TRANSCRIPT_PROMPT, TRANSCRIPT_SCHEMA),
@@ -509,35 +754,17 @@ class GeminiReader:
             else:
                 reads.append({"read": "transcript", "model": second["model"], "cached": second["cached"]})
                 if second["data"]["readable"]:
-                    transcript = [_compact(str(line)) for line in second["data"]["lines"]]
-                    second_note = "the quote does not stand on one line of the second read"
+                    lines = [" ".join(str(line).split()) for line in second["data"]["lines"]]
+                    second_note = "the value does not stand in the second read"
                 else:
                     second_note = "the second read calls the document not readable"
 
-        def on_one_line(text: str) -> bool:
-            """Line by line, never across lines: a row of labels above a row of values is not a pair."""
-            return transcript is not None and len(text) >= MIN_QUOTE and any(text in line for line in transcript)
-
-        fields = []
-        for field, matched in candidates:
-            quote = _compact(field["quote"])
-            confirmed = [name for name, holds in (("matches_ledger", matched is not None),
-                                                  ("second_independent_read", on_one_line(quote))) if holds]
-            if not confirmed:
-                too_short = transcript is not None and len(quote) < MIN_QUOTE
-                why = "the quote is too short for a second read to confirm" if too_short else second_note
-                dropped.append(_dropped(field, f"no ledger amount matches and {why}"))
-                continue
-            readings = amounts_of(field["value"])
-            amount = matched if matched is not None else readings[0] if len(readings) == 1 else None
-            label = _compact(field["key"])
-            fields.append({**field, "amount": None if amount is None else format(amount, "f"),
-                           # the printed label stands directly before the value: "A: x B: y" pairs A with x only
-                           "label_before_value": bool(label) and label + _compact(field["value"]) in quote,
-                           "confirmed_by": confirmed, "verification": {"method": confirmed[0], "usable": True}})
+        fields, more_dropped = judge_fields(candidates, lines, second_note)
         title = " ".join(str(first["data"].get("title") or "").split())
-        return {"status": "ok", "document": document, "title": title if on_one_line(_compact(title)) else "",
-                "fields": fields, "dropped": dropped, "reads": reads}
+        shown = lines is not None and len(_compact(title)) >= MIN_QUOTE and any(_compact(title) in _compact(line) for line in lines)
+        return {"status": "ok", "document": document, "title": title if shown else "",
+                "fields": fields, "dropped": dropped + more_dropped, "reads": reads, "transcript": lines or [],
+                "quality": quality}
 
     def describe_read(self, path: Path | str) -> list[dict]:
         """The requests a read can cause (the second only if a field needs it), for a dry run. Sends nothing."""
@@ -599,29 +826,70 @@ class GeminiReader:
         return answer if answer["status"] != "ok" else {**answer, "request_shape": "accepted"}
 
 
+def judge_fields(candidates: list[tuple[dict, Decimal | None]], lines: list[str] | None,
+                 second_note: str = "the value does not stand in the second read") -> tuple[list[dict], list[dict]]:
+    """Which fields of a first read are kept, given the second read's lines (or None) and the ledger matches.
+
+    ``candidates`` are (field, ledger amount or None). A field is kept if its amount equals a ledger amount or if
+    its value stands in the second read; the quote of a field the second read confirms is the second read's line.
+    Returns (kept, dropped).
+    """
+    support = confirm_against_second_read([field for field, _ in candidates], lines) if lines else {}
+    kept, dropped = [], []
+    for number, (field, matched) in enumerate(candidates):
+        seen = support.get(number)
+        own_quote = _compact(field["value"]) in _compact(field["quote"])
+        confirmed = [name for name, holds in (("matches_ledger", matched is not None and own_quote),
+                                              ("second_independent_read", seen is not None)) if holds]
+        if not confirmed:
+            if not own_quote:
+                reason = "the value does not stand in its own quote"
+            elif lines is not None and len("".join(_tokens(field["value"]))) < MIN_QUOTE:
+                reason = "no ledger amount matches and the value is too short for a second read to confirm without its label"
+            else:
+                reason = f"no ledger amount matches and {second_note}"
+            dropped.append(_dropped(field, reason))
+            continue
+        readings = amounts_of(field["value"])
+        amount = matched if matched is not None and own_quote else readings[0] if len(readings) == 1 else None
+        label = _compact(field["key"])
+        quote = seen["quote"] if seen else field["quote"]
+        # without a second read the label can only be taken from the model's own quote of the line
+        before = seen["label"] == "before_value" if seen else bool(label) and label + _compact(field["value"]) in _compact(quote)
+        label_by = "before_value" if before else seen["label"] if seen else None
+        layout = None
+        if seen:
+            layout = {"line": seen["line"] + 1, "lines": seen["spans"],
+                      "header_line": None if seen["header_line"] is None else seen["header_line"] + 1, "columns": seen["columns"],
+                      "table": seen["table"], "row": seen["row"]}
+        kept.append({**field, "quote": quote, "amount": None if amount is None else format(amount, "f"),
+                     "label_before_value": before, "label_confirmed_by": label_by, "layout": layout,
+                     "confirmed_by": confirmed, "verification": {"method": confirmed[0], "usable": True}})
+    return kept, dropped
+
+
 def _dropped(field: dict, reason: str) -> dict:
     return {**field, "reason": reason, "verification": {"method": "unverified", "usable": False}}
 
 
-def as_document(result: dict, filename: str | None = None, content_type: str = ""):
+def as_document(result: dict, filename: str | None = None, content_type: str = "", *, confirmed_only: bool = True):
     """A read as an ``engine.documents.Document``, so ``engine.facts`` can work on it like on any other.
 
-    Only fields whose printed label stands directly before the value are passed on: the facts are
-    driven by labels, and a label from elsewhere on the page is the model's reading, not a quote.
-
-    The ``Document`` cannot say how a field was confirmed. Evidence built from it must take its
-    ``verification.method`` from the read (``matches_ledger`` or ``second_independent_read``), not
-    the ``copied_from_text`` that holds for documents code has read itself.
+    The conversion lives in ``engine.documents.from_vision_read``. Every field carries how it was confirmed
+    (its ``verification.method``: ``matches_ledger`` or ``second_independent_read``); a field whose label no
+    second read confirms, and every dropped field, is ``unverified``. With ``confirmed_only`` (the default here)
+    only the confirmed fields are passed on; the engine itself keeps the unconfirmed ones visible, without weight.
     """
-    from engine.documents import READ, UNREADABLE, Document, Field
+    from engine.documents import UNVERIFIED, from_vision_read
 
-    document = result.get("document") or {}
-    fields = [Field(key=f["key"], value=f["value"], line=0, kind="pair", unit="page", locator=str(f["page"] or ""),
-                    quote=f["quote"], parts=[f["value"]])
-              for f in result.get("fields") or [] if f["label_before_value"]]
-    path = str(document.get("path") or "")
-    return Document(path=path, filename=filename or Path(path).name, content_type=content_type or str(document.get("mime_type") or ""),
-                    status=READ if fields else UNREADABLE, title=str(result.get("title") or ""), fields=fields)
+    document = from_vision_read(result, filename=filename, content_type=content_type)
+    if confirmed_only:
+        document.fields = [f for f in document.fields if f.verification != UNVERIFIED]
+        if not document.fields:
+            from engine.documents import UNREADABLE
+
+            document.status = UNREADABLE
+    return document
 
 
 _default: GeminiReader | None = None

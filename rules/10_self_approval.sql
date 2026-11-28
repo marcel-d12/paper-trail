@@ -1,6 +1,8 @@
 -- criterion: The same person prepared and approved an entry.
 -- exoneration: A written delegation to that person covers the posting date (policy: journals outside the workflow only under a written delegation).
 -- kind: control_breach
+-- needs: column:preparer_id, column:approver_id
+-- uses: record:delegations
 -- expect: the approval record: who released the entry and under which authority, and who received the money
 -- standard: ISA 240 (management override of controls), ISA 315 (segregation of duties)
 select e.entry_number as entry_number, e.prep_id as user_id, e.amt as amount,

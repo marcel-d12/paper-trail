@@ -20,7 +20,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Iterable
 
-from engine.documents import READ, Document, Field, norm_key
+from engine.documents import COPIED, READ, Document, Field, norm_key
 from engine.parse import parse_decimal, parse_record_csv, snake
 
 PERSON_VALUE = re.compile(r"^(?P<name>[^()]+?)\s*\((?P<token>[^()\s]+)\)$")
@@ -80,6 +80,7 @@ class Fact:
     support: list[dict] = field(default_factory=list)   # further cited sources the fact rests on
     detail: dict = field(default_factory=dict)
     source_type: str = "requested_document"             # or "free_file": a record of the free data, cited by path and line
+    verification: str = "copied_from_text"              # how the field behind the fact was verified (see engine.documents)
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -143,7 +144,8 @@ class Context:
 
 
 def _source(fact_field: Field) -> dict:
-    return {"unit": fact_field.unit, "locator": fact_field.locator, "quote": fact_field.quote or fact_field.value}
+    return {"unit": fact_field.unit, "locator": fact_field.locator, "quote": fact_field.quote or fact_field.value,
+            "verification": fact_field.verification}
 
 
 def _is_none(value: str) -> bool:
@@ -176,6 +178,13 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
         # ---- a person named with an ID the staff records know
         named = PERSON_VALUE.match(value)
         user = ctx.person(named.group("token")) if named else None
+        if user and f.verification != COPIED and norm_text(named.group("name")) != norm_text(ctx.name_of(user)):
+            # a model read this: an ID whose printed name differs from the staff record is a misread, not a person
+            add(UNCONFIRMED, "unconfirmed_read", f,
+                f"{title}: the read shows '{value}' under '{f.key}', but the staff records list this ID as "
+                f"{ctx.name_of(user)}. The read is not trusted and carries no weight.", UNCONFIRMED,
+                would_be="person_in_role", why="the printed name does not fit the ID in the staff records")
+            continue
         if user:
             if key in MESSAGE_KEYS:
                 pass  # handled with the message below
@@ -342,9 +351,43 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
     return facts
 
 
+UNCONFIRMED = "unconfirmed"   # type and family of what a vision read shows but nothing confirms
+SHOWN_UNCONFIRMED = ("person_in_role", "person_named", "control", "weakness", "register", "link")
+
+
+def unconfirmed_facts(documents: list[tuple[str, Document]], transaction_id: str, ctx: Context) -> list[Fact]:
+    """What the unconfirmed fields of a vision read would say, kept visible and without any weight.
+
+    Such a fact names no person (``person_id`` is empty), has its own type, code and family, and so matches
+    nothing the proof looks for. The name it would point at stays readable in the statement.
+    """
+    out: list[Fact] = []
+    for document_id, document in documents:
+        loose = document.unconfirmed()
+        if not loose:
+            continue
+        view = Document(path=document.path, filename=document.filename, content_type=document.content_type, status=document.status,
+                        title=document.title, fields=loose, reader=document.reader)
+        notes = {(f.key, f.value, f.locator): f.note for f in loose}
+        for fact in document_facts(view, document_id, transaction_id, ctx):
+            if fact.type not in SHOWN_UNCONFIRMED:
+                continue
+            why = notes.get((fact.label, fact.value, fact.locator)) or "not confirmed by a second read or a ledger amount"
+            out.append(Fact(**{**fact.as_dict(), "type": UNCONFIRMED, "code": "unconfirmed_read", "family": UNCONFIRMED,
+                               "person_id": None, "verification": "unverified",
+                               "detail": {**fact.detail, "would_be": fact.code, "would_point_at": fact.person_name, "why": why},
+                               "statement": f"Unconfirmed vision read, no weight ({why}): {fact.statement}"}))
+    return out
+
+
 def answer_facts(documents: Iterable[tuple[str, Document]], transaction_id: str, ctx: Context) -> list[Fact]:
-    """The facts of all documents behind one entry, plus the cross-checks that need several of them."""
-    documents = list(documents)
+    """The facts of all documents behind one entry, plus the cross-checks that need several of them.
+
+    Only fields that are verified count: a vision read's unconfirmed fields are left out of every fact and
+    cross-check and are listed separately, visible and weightless (``unconfirmed_facts``).
+    """
+    everything = list(documents)
+    documents = [(document_id, document.trusted()) for document_id, document in everything]
     facts: list[Fact] = []
     for document_id, document in documents:
         facts.extend(document_facts(document, document_id, transaction_id, ctx))
@@ -437,6 +480,7 @@ def answer_facts(documents: Iterable[tuple[str, Document]], transaction_id: str,
             fact.statement += " The account is keyed under this same name: the holder is the named payee."
 
     facts.extend(cross_checks(documents, facts, transaction_id, ctx, paid_into))
+    facts.extend(unconfirmed_facts(everything, transaction_id, ctx))
     return facts
 
 

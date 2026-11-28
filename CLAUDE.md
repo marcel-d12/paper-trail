@@ -189,9 +189,47 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
 - Benchmark the tool against baselines (accuse the name on the ledger lines; random sampling; monetary unit
   sampling) on synthetic companies with known truth and on the practice case. No other team's repository is used.
 
-## Open
+## Runbook for Sunday (final 09:00 to 14:00; read this first in a new session)
+1. 09:00, as soon as the final is released: `uv run python -m engine.pipeline final`. It fetches the two free
+   downloads, unpacks, loads into ClickHouse with all checks, prints what this dataset calls things (roles), runs
+   the rules and writes `data/final/run.json`. Rehearsed on Saturday: 108 s on the practice case; the load of 1.08
+   million lines took 99 s plus 65 s of checks, the rules about 35 s. Read the role mapping first: a role that
+   could not be mapped makes its rules "not testable", and that is the first thing to repair.
+2. Look at it without any way to send: `uv run python -m server --dataset final --readonly`, cockpit at
+   `http://127.0.0.1:8765/`, case files and replay at `/ui/`.
+3. Real requests only by Marcel: he starts `uv run python -m server --dataset final --live` in his own terminal
+   (it prints a PIN), switches the Cortea interface on and releases single requests or a budget of units. After
+   every answer the server reads the documents, recomputes proof and re-ranks by itself.
+4. Accusations only by Marcel, from his own prompt: `! uv run python -m engine.accuse data/final --person
+   <employee number> --send` (without `--send` it shows the draft). The guard hook blocks that flag for agents,
+   and the session's safety check refuses an agent's attempt as well. Read every draft before he sends it: on
+   Saturday two of three new drafts rested on wrong inferences until the proof table was made specific.
+5. From about 11:30: record the 2-minute video on the final results (it is the submission and is judged first);
+   README with numbers; submission form before 14:00. If in the final round: live slot 15:30, awards 16:30.
+- If the uplink is slow (it was 25 KB/s at Saturday noon and 2.4 MB/s in the afternoon), the load is the
+  bottleneck: a local ClickHouse needs only `CLICKHOUSE_HOST`, `CLICKHOUSE_SECURE=0` and `CLICKHOUSE_PORT`.
+
+## State on Saturday evening
+- Practice case (does not count): 4 units used. Proven by documents and ready: one person (general ledger
+  accountant; the payee account of her self-approved wires is her own payroll account), draft assembled, not yet
+  sent by Marcel. One supplier case cleared as the innocent look-alike (interest declared in the free register
+  before onboarding). Expense-claim case and duplicate-payment case: suspicion, not proven. Open leads from free
+  data: pay that resumes after a break (one employee, three rules agree), a second employee paid after a "final
+  pay", two more early-paid suppliers, sixteen recurring wires to payees outside the supplier list.
+- Built and on main: sample client with live transport, loader, role mapping, 20 rules (22 files in `rules/` with the two setup files), exporter with cases,
+  proof table (innocent explanation holds, refuted or undecided, per kind of case), Layer B (families learn from
+  every answer, stop line, budget mode), deterministic document reader, cockpit server (mock, read-only, live) that
+  also serves the React UI under `/ui/`, partner modules (Tavily, Vonage, Gemini, Gradium; dry run by default and
+  none called live yet except Gemini reading practice documents, which Marcel approved), the red team's synthetic
+  companies with scorer (`evaluation/`, data in `data/synth-N`), `engine/pipeline.py`, `engine/accuse.py`.
+- Still running or open on Saturday evening: vision reader measured on synthetic photos of practice documents;
+  benchmark on the synthetic companies against the baselines with a gap list (branch `benchmark`); UI design pass
+  with Marcel; e-mail import and drafts; video storyboard; README numbers. Partner test calls for Tavily, Vonage
+  and Gradium wait for Marcel's yes; Vonage also needs `APPROVER_PHONE` in the keys file.
 - The team "Paper Trails" is registered; the token is in `~/.config/bbh/keys.env` as `CORTEA_TOKEN` (valid until
-  Mon 30 Nov 12:00). `LiveTransport` is implemented; the free `usage` call answered with 0 units on Sat 13:40.
+  Mon 30 Nov 12:00).
+- Marcel's laptop keeps running with the lid closed (`/etc/systemd/logind.conf.d/60-lid-battery.conf`, to be
+  removed after the event).
 
 ## Open at the start (older notes; the section above wins where they differ)
 - API host, API reference and data download: not known yet. `.claude/hooks/sample-api-host.txt` holds a placeholder;
