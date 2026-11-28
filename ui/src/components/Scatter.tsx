@@ -12,7 +12,7 @@ import { StatusGlyph, StatusShape } from "./bits";
 
 const W = 760;
 const H = 420;
-const M = { left: 188, right: 30, top: 30, bottom: 46 };
+const M = { left: 188, right: 30, top: 48, bottom: 46 };
 const PLOT_W = W - M.left - M.right;
 const PLOT_H = H - M.top - M.bottom;
 const BAND = PLOT_H / 5;
@@ -29,6 +29,9 @@ interface Point {
   name: string;
   label: string;
 }
+
+/** Rough width of a 12px label; good enough to decide on which side of a mark it fits. */
+const labelWidth = (text: string, strong: boolean) => text.length * (strong ? 7 : 6.4);
 
 const STATUSES: LinkStatus[] = ["candidate", "ready_to_accuse", "accused", "cleared"];
 
@@ -98,8 +101,8 @@ export function Scatter() {
           {zoneBottom > M.top && zoneLeft < M.left + PLOT_W && (
             <rect className="zone" x={zoneLeft} y={M.top} width={M.left + PLOT_W - zoneLeft} height={zoneBottom - M.top} />
           )}
-          <text x={M.left + PLOT_W} y={M.top - 12} textAnchor="end" className="strong">
-            Both thresholds met: the auditor decides
+          <text x={M.left + PLOT_W} y={14} textAnchor="end" className="strong">
+            Shaded: both thresholds met, the auditor decides
           </text>
 
           {/* Proof-level bands. */}
@@ -115,7 +118,7 @@ export function Scatter() {
             </g>
           ))}
           <line className="axis-line" x1={M.left} x2={M.left + PLOT_W} y1={M.top + PLOT_H} y2={M.top + PLOT_H} />
-          <text x={12} y={M.top - 12} className="strong">
+          <text x={12} y={14} className="strong">
             Proof level
           </text>
 
@@ -133,15 +136,20 @@ export function Scatter() {
           </text>
 
           {/* The two accusation thresholds. */}
-          <line className="threshold" x1={zoneLeft} x2={zoneLeft} y1={M.top} y2={M.top + PLOT_H} />
-          <text x={zoneLeft - 6} y={M.top + PLOT_H - 6} textAnchor="end" className="strong halo">
-            suspicion ≥ {fmtPct(thresholds.accuse_min_probability)}
+          <line className="threshold" x1={zoneLeft} x2={zoneLeft} y1={M.top - 4} y2={M.top + PLOT_H} />
+          <text
+            x={zoneLeft}
+            y={M.top - 9}
+            textAnchor={zoneLeft > M.left + PLOT_W - 70 ? "end" : zoneLeft < M.left + 70 ? "start" : "middle"}
+            className="strong"
+          >
+            threshold: suspicion ≥ {fmtPct(thresholds.accuse_min_probability)}
           </text>
           {minLevel >= 1 && minLevel <= 4 && (
             <>
-              <line className="threshold" x1={M.left} x2={M.left + PLOT_W} y1={zoneBottom} y2={zoneBottom} />
-              <text x={M.left + 6} y={zoneBottom - 5} className="strong halo">
-                proof level ≥ {thresholds.accuse_min_proof_level}
+              <line className="threshold" x1={M.left - 8} x2={M.left + PLOT_W} y1={zoneBottom} y2={zoneBottom} />
+              <text x={M.left - 12} y={zoneBottom + 4} textAnchor="end" className="strong" style={{ fontSize: 11 }}>
+                threshold: level ≥ {thresholds.accuse_min_proof_level}
               </text>
             </>
           )}
@@ -153,7 +161,13 @@ export function Scatter() {
             const selected = point.link.person_id === selectedPersonId;
             const emphasised = point.link.status === "ready_to_accuse" || point.link.status === "accused";
             const showLabel = labelAll || emphasised || isActive || selected;
-            const labelLeft = point.cx > M.left + PLOT_W * 0.7;
+            const strong = emphasised || selected;
+            const width = labelWidth(point.label, strong);
+            const labelLeft = point.cx + 13 + width > W - 4;
+            // A label that runs across the suspicion threshold gets a plate, so the dashed line
+            // does not strike through the name.
+            const from = labelLeft ? point.cx - 13 - width : point.cx + 13;
+            const crosses = from - 3 < zoneLeft && zoneLeft < from + width + 3;
             return (
               <g
                 key={k}
@@ -173,13 +187,11 @@ export function Scatter() {
                 <circle r={9.5} fill="var(--surface)" />
                 <circle className="focus-ring" r={12} style={selected ? { stroke: "var(--ink)" } : undefined} />
                 <StatusShape status={point.link.status} r={6} />
+                {showLabel && crosses && (
+                  <rect x={(labelLeft ? -13 - width : 13) - 4} y={-9} width={width + 8} height={18} rx={3} fill="var(--surface)" opacity={0.92} />
+                )}
                 {showLabel && (
-                  <text
-                    className={emphasised || selected ? "strong halo" : "halo"}
-                    x={labelLeft ? -13 : 13}
-                    y={4}
-                    textAnchor={labelLeft ? "end" : "start"}
-                  >
+                  <text className={strong ? "strong halo" : "halo"} x={labelLeft ? -13 : 13} y={4} textAnchor={labelLeft ? "end" : "start"}>
                     {point.label}
                   </text>
                 )}

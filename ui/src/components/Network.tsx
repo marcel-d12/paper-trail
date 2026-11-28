@@ -18,6 +18,20 @@ const LEFT_X = 262;
 const RIGHT_X = 498;
 const TOP = 30;
 const LABEL_ALL_EDGES_UP_TO = 10;
+const LABEL_GAP = 17;
+
+/** Moves labels that would sit on top of each other apart, keeping their vertical order. */
+function spread(labels: { key: string; y: number }[]): Map<string, number> {
+  const sorted = [...labels].sort((a, b) => a.y - b.y);
+  const out = new Map<string, number>();
+  let previous = Number.NEGATIVE_INFINITY;
+  for (const label of sorted) {
+    const y = Math.max(label.y, previous + LABEL_GAP);
+    out.set(label.key, y);
+    previous = y;
+  }
+  return out;
+}
 
 const TYPE_LABEL: Record<RelationTargetType, string> = { user: "Users", vendor: "Vendors", customer: "Customers" };
 const TYPE_COLOR: Record<RelationTargetType, string> = {
@@ -92,7 +106,14 @@ export function Network() {
       y += 6;
     }
     const height = Math.max(TOP + HEADER + left.length * ROW, y) + 8;
-    return { edges: [...edges.values()], left, right, leftY, rightY, headers, height };
+    // A label sits at the middle of its line. All lines are labelled only if no two labels would
+    // then sit on top of each other.
+    const list = [...edges.values()];
+    const middle = new Map<string, number>();
+    for (const edge of list) middle.set(edge.key, (leftY.get(edge.from)! + rightY.get(rightKey(edge.to_type, edge.to_id))!) / 2);
+    const ys = [...middle.values()].sort((a, b) => a - b);
+    const labelsFit = list.length <= LABEL_ALL_EDGES_UP_TO && ys.every((y, i) => i === 0 || y - ys[i - 1]! >= LABEL_GAP);
+    return { edges: list, left, right, leftY, rightY, headers, height, middle, labelsFit };
   }, [relations]);
 
   if (relations.length === 0) {
@@ -103,7 +124,9 @@ export function Network() {
   const activeEdges = active === null ? null : layout.edges.filter((e) => e.key === active || touches(e, active));
   const activeNodes =
     activeEdges === null ? null : new Set(activeEdges.flatMap((e) => [leftKey(e.from), rightKey(e.to_type, e.to_id)]).concat(active ?? []));
-  const labelAll = layout.edges.length <= LABEL_ALL_EDGES_UP_TO;
+  const labelAll = layout.labelsFit;
+  const labelled = layout.edges.filter((e) => (activeEdges !== null ? activeEdges.includes(e) : labelAll || e.self));
+  const labelY = spread(labelled.map((e) => ({ key: e.key, y: layout.middle.get(e.key)! })));
 
   const userLines = (userId: string): { second: string; personId: string | null } => {
     const user = view.index.users.get(userId);
@@ -218,10 +241,21 @@ export function Network() {
               >
                 <path d={d} className={`net-edge${edge.self ? " self" : ""}${dim ? " dim" : ""}`} strokeWidth={width} strokeLinecap="round" />
                 <path d={d} fill="none" stroke="transparent" strokeWidth={16} style={{ cursor: "pointer" }} />
-                {(labelAll || highlighted || edge.self) && !dim && (
-                  <text className={edge.self || highlighted ? "strong halo" : "halo"} x={mid} y={(y1 + y2) / 2 - 5} textAnchor="middle">
-                    {edge.self ? `self: ${text}` : text}
-                  </text>
+                {labelY.has(edge.key) && (
+                  <>
+                    <rect
+                      x={mid - (text.length + (edge.self ? 6 : 0)) * 3.3 - 6}
+                      y={labelY.get(edge.key)! - 21}
+                      width={(text.length + (edge.self ? 6 : 0)) * 6.6 + 12}
+                      height={16}
+                      rx={3}
+                      fill="var(--surface)"
+                      opacity={0.94}
+                    />
+                    <text className={edge.self || highlighted ? "strong" : undefined} x={mid} y={labelY.get(edge.key)! - 9} textAnchor="middle">
+                      {edge.self ? `self: ${text}` : text}
+                    </text>
+                  </>
                 )}
               </g>
             );
@@ -258,7 +292,8 @@ export function Network() {
       <p className="small muted">
         {plural(relations.length, "relation")} from the run file, between {plural(layout.left.length, "acting user")} and{" "}
         {plural(layout.rightY.size, "target")}. Relations come from the free data and do not change with the replay step.
-        Select a line for its sources, a user for the case file.
+        {!labelAll && " Point at a user, vendor or customer (or move the keyboard focus there) to read its relations."} Select a
+        line for its sources, a user for the case file.
       </p>
       <details className="more" style={{ marginTop: 8 }}>
         <summary>Table of all relations</summary>

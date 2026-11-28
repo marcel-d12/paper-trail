@@ -5,6 +5,15 @@ import type { Run } from "../types";
 
 export const DEFAULT_RUN_URL = "./run.json";
 
+/**
+ * `?run=practice.json` loads another run file that sits next to the page. Only a plain file name
+ * is accepted, so the page can never be pointed at another host or folder.
+ */
+export function runUrlFromQuery(search: string): string {
+  const name = new URLSearchParams(search).get("run");
+  return name !== null && /^[A-Za-z0-9][A-Za-z0-9._-]*\.json$/.test(name) ? `./${name}` : DEFAULT_RUN_URL;
+}
+
 export type ParseResult = { ok: true; run: Run } | { ok: false; errors: string[] };
 
 const ARRAY_KEYS = [
@@ -64,15 +73,15 @@ export function parseRunText(text: string): ParseResult {
   return checkRun(value);
 }
 
-export async function fetchDefaultRun(): Promise<ParseResult> {
+export async function fetchRun(url: string): Promise<ParseResult> {
   try {
-    const response = await fetch(DEFAULT_RUN_URL, { cache: "no-store" });
-    if (!response.ok) return { ok: false, errors: [`${DEFAULT_RUN_URL} could not be loaded (HTTP ${response.status}).`] };
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) return { ok: false, errors: [`${url} could not be loaded (HTTP ${response.status}).`] };
     return parseRunText(await response.text());
   } catch (error) {
     return {
       ok: false,
-      errors: [`${DEFAULT_RUN_URL} could not be loaded: ${error instanceof Error ? error.message : String(error)}`],
+      errors: [`${url} could not be loaded: ${error instanceof Error ? error.message : String(error)}`],
     };
   }
 }

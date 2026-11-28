@@ -9,7 +9,7 @@ import { computeCurve, type CurvePoint } from "../lib/replay";
 
 const W = 640;
 const H = 280;
-const M = { left: 46, right: 150, top: 18, bottom: 42 };
+const M = { left: 46, right: 150, top: 40, bottom: 42 };
 const PLOT_W = W - M.left - M.right;
 const PLOT_H = H - M.top - M.bottom;
 
@@ -97,14 +97,14 @@ export function Curve() {
           <text className="strong" x={M.left + PLOT_W / 2} y={H - 6} textAnchor="middle">
             Transaction IDs requested
           </text>
-          <text className="strong" x={M.left - 34} y={M.top - 6}>
+          <text className="strong" x={8} y={14}>
             Persons
           </text>
 
           {/* Position of the replay. */}
-          <line className="threshold" x1={sx(now.requests)} x2={sx(now.requests)} y1={M.top} y2={M.top + PLOT_H} />
-          <text className="halo" x={sx(now.requests) + 5} y={M.top + 10}>
-            replay step {view.state.step}
+          <line className="threshold" x1={sx(now.requests)} x2={sx(now.requests)} y1={M.top - 6} y2={M.top + PLOT_H} />
+          <text x={sx(now.requests)} y={M.top - 11} textAnchor={sx(now.requests) > M.left + PLOT_W / 2 ? "end" : "start"}>
+            replay at step {view.state.step}: {now.requests} requested
           </text>
 
           <path d={stairs((p) => p.found)} fill="none" stroke="var(--series-1)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />

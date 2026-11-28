@@ -16,7 +16,7 @@ import { RequestLedger } from "./components/RequestLedger";
 import { SourcePanel } from "./components/SourcePanel";
 import { loadSessionDecisions, saveSessionDecisions, type SessionDecisions, type SessionVerdict } from "./lib/decisions";
 import { fmtTs, nowStamp, plural } from "./lib/format";
-import { fetchDefaultRun, parseRunText } from "./lib/load";
+import { fetchRun, parseRunText, runUrlFromQuery } from "./lib/load";
 import { buildView, personsWithLinks, requestBudget } from "./lib/view";
 import type { RelationTargetType, Run, Source } from "./types";
 
@@ -49,6 +49,9 @@ function writeStored(key: string, value: string): void {
 }
 
 function initialTheme(): Theme {
+  // `?theme=dark` or `?theme=light` wins, e.g. to match the projector before a demo.
+  const fromQuery = new URLSearchParams(window.location.search).get("theme");
+  if (fromQuery === "light" || fromQuery === "dark") return fromQuery;
   const stored = readStored("paper-trail:theme");
   if (stored === "light" || stored === "dark") return stored;
   const prefersDark = typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -141,14 +144,15 @@ export function App({ initialRun }: { initialRun?: Run }) {
     setSession(loadSessionDecisions(next));
   }, []);
 
-  // Default run: the file served next to the page.
+  // Default run: the file served next to the page (run.json, or the file named by ?run=).
   useEffect(() => {
     if (initialRun) return;
     let cancelled = false;
-    void fetchDefaultRun().then((result) => {
+    const url = runUrlFromQuery(window.location.search);
+    void fetchRun(url).then((result) => {
       if (cancelled) return;
       setLoading(false);
-      if (result.ok) adoptRun(result.run, "run.json");
+      if (result.ok) adoptRun(result.run, url.replace(/^\.\//, ""));
       else setLoadErrors(result.errors);
     });
     return () => {
@@ -296,7 +300,7 @@ export function App({ initialRun }: { initialRun?: Run }) {
         <h1>Paper Trail</h1>
         <p>AI supports. Auditors decide.</p>
         {loading ? (
-          <p>Loading run.json …</p>
+          <p>Loading the run file …</p>
         ) : (
           <>
             {loadErrors && (

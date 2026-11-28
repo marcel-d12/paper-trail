@@ -3,11 +3,11 @@
 
 import { useApp } from "../app-context";
 import { evidenceDecision, linkDecision } from "../lib/decisions";
-import { STATUS_LABEL, fmtAmount, fmtPct, plural, proofLabel } from "../lib/format";
+import { STATUS_LABEL, fmtAmount, fmtNum, fmtPct, plural, proofLabel } from "../lib/format";
 import type { ReplayLink } from "../lib/replay";
 import { compareLinks, evidenceOfCase, requestBudget, statusCounts } from "../lib/view";
 import type { LinkStatus } from "../types";
-import { Card, PersonLink, ProofPips, SourceCite, StatusBadge, StatusGlyph, Suspicion } from "./bits";
+import { Card, PersonLink, ProofPips, RefChip, SourceCite, StatusBadge, StatusGlyph, Suspicion } from "./bits";
 import { Curve } from "./Curve";
 import { Network } from "./Network";
 import { Scatter } from "./Scatter";
@@ -105,14 +105,81 @@ export function LinkTable({ links }: { links: ReplayLink[] }) {
 
 const TILE_STATUSES: LinkStatus[] = ["ready_to_accuse", "accused", "candidate", "cleared"];
 
+/** The engine's first proposal, in short; the full list is on its own tab. */
+function NextRequestTeaser() {
+  const { view, goToTab, goToStep } = useApp();
+  const first = view.state.next_requests[0];
+  const total = view.run.next_requests.length;
+  if (!first) {
+    return (
+      <p className="small muted">
+        {total === 0 ? (
+          "The run file proposes no further request: the engine has stopped."
+        ) : (
+          <>
+            {plural(total, "proposal")} recorded for the end of the run, not visible at step {view.state.step}.{" "}
+            <button type="button" className="linkish" onClick={() => goToStep(view.state.total)}>
+              Go to the last step
+            </button>
+          </>
+        )}
+      </p>
+    );
+  }
+  const r = first.request;
+  return (
+    <div>
+      <dl className="facts">
+        <dt>Request</dt>
+        <dd>
+          <RefChip id={r.transaction_id} />
+        </dd>
+        <dt>Why</dt>
+        <dd>
+          <strong>{r.reason}</strong>
+        </dd>
+        <dt>Expected</dt>
+        <dd>{r.expected}</dd>
+        <dt>Gain, cost</dt>
+        <dd className="num">
+          expected gain {fmtNum(r.expected_gain)} for cost {fmtNum(r.cost)}
+        </dd>
+        <dt>Would move</dt>
+        <dd>
+          {r.moves_person_ids.length === 0
+            ? "no person named"
+            : r.moves_person_ids.map((id, i) => (
+                <span key={id}>
+                  {i > 0 && ", "}
+                  <PersonLink personId={id} />
+                </span>
+              ))}
+        </dd>
+      </dl>
+      <p className="small muted" style={{ marginTop: 8 }}>
+        A proposal only: the auditor approves each request before it is sent.{" "}
+        <button type="button" className="linkish" onClick={() => goToTab("next")}>
+          {total > 1 ? `All ${total} proposals` : "Next request and why"}
+        </button>
+      </p>
+    </div>
+  );
+}
+
 export function Overview() {
-  const { view, goToTab } = useApp();
+  const { view, session, goToTab, openPerson } = useApp();
   const { run } = view;
   const counts = statusCounts(view);
   const budget = requestBudget(view);
   const links = [...view.links].sort(compareLinks);
   const personsLinked = new Set(view.links.map((l) => l.person_id)).size;
   const m = run.materiality;
+  // What waits for the auditor: proposals to accuse without a conclusion, evidence without a decision.
+  const awaiting = view.links.filter((l) => l.status === "ready_to_accuse" && linkDecision(session, l) === null);
+  const linkedCases = new Set(view.links.map((l) => l.case_id));
+  const openEvidence = run.evidence.filter(
+    (e) => linkedCases.has(e.case_id) && view.state.visible.has(e.evidence_id) && evidenceDecision(session, view.state, e.evidence_id) === null,
+  ).length;
 
   return (
     <div>
@@ -147,6 +214,23 @@ export function Overview() {
                 </span>
               </span>
             ))}
+          </div>
+        </div>
+        <div className="tile" style={{ borderColor: "var(--ink)" }}>
+          <div className="label">Waiting for the auditor's decision</div>
+          <div className="value">
+            {awaiting.length} <span className="of">ready to accuse, undecided</span>
+          </div>
+          <div className="sub">
+            {plural(openEvidence, "evidence item")} without a decision
+            {awaiting[0] && (
+              <>
+                {" · "}
+                <button type="button" className="linkish" onClick={() => openPerson(awaiting[0]!.person_id, awaiting[0]!.case_id)}>
+                  open the first
+                </button>
+              </>
+            )}
           </div>
         </div>
         <div className="tile">
@@ -192,23 +276,29 @@ export function Overview() {
         <Card title="Suspicion against proof level" hint="one mark per person and case; select a mark for the case file">
           <Scatter />
         </Card>
-        <Card title="Persons and cases" hint="the same links as a table, strongest first">
-          {links.length === 0 ? (
-            <p className="small muted">No person is linked to a case at this step of the replay.</p>
-          ) : (
-            <LinkTable links={links} />
-          )}
-        </Card>
+        <div className="stack" style={{ minWidth: 0 }}>
+          <Card title="Persons found against requests" hint="from the event log">
+            <Curve />
+          </Card>
+          <Card title="Next request and why" hint="the engine's first proposal">
+            <NextRequestTeaser />
+          </Card>
+        </div>
       </div>
 
-      <div className="grid two" style={{ marginTop: 12 }}>
-        <Card title="Person network" hint="who approves whose postings, who creates, posts or pays which vendor or customer">
+      <Card title="Persons and cases" hint="the same links as a table, strongest first; select a row for the case file">
+        {links.length === 0 ? (
+          <p className="small muted">No person is linked to a case at this step of the replay.</p>
+        ) : (
+          <LinkTable links={links} />
+        )}
+      </Card>
+
+      <Card title="Person network" hint="who approves whose postings, who creates, posts or pays which vendor or customer">
+        <div style={{ maxWidth: 980 }}>
           <Network />
-        </Card>
-        <Card title="Persons found against requests" hint="from the event log">
-          <Curve />
-        </Card>
-      </div>
+        </div>
+      </Card>
     </div>
   );
 }

@@ -15,7 +15,7 @@ function Moves({ request }: { request: NextRequest }) {
   const { view } = useApp();
   if (request.moves_person_ids.length === 0) return <span className="small muted">no person named</span>;
   return (
-    <div style={{ display: "grid", gap: 4 }}>
+    <div style={{ display: "grid", gap: 4, minWidth: 330 }}>
       {request.moves_person_ids.map((personId) => {
         const top = linksOfPerson(view, personId)[0];
         return (
