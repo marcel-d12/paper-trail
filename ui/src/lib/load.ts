@@ -1,0 +1,91 @@
+// Loading a run file. The UI has no backend: the default run is a static file next to the page,
+// any other run comes from the file picker or a drop. Nothing else is ever fetched.
+
+import type { Run } from "../types";
+
+export const DEFAULT_RUN_URL = "./run.json";
+
+export type ParseResult = { ok: true; run: Run } | { ok: false; errors: string[] };
+
+const ARRAY_KEYS = [
+  "persons",
+  "users",
+  "cases",
+  "signals",
+  "evidence",
+  "person_case_links",
+  "request_ledger",
+  "next_requests",
+  "events",
+  "relations",
+] as const;
+
+/**
+ * A shallow check of the top-level shape (the engine validates against the JSON Schema; this only
+ * keeps an obviously wrong file from reaching the views).
+ */
+export function checkRun(value: unknown): ParseResult {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return { ok: false, errors: ["The file is not a JSON object."] };
+  }
+  const obj = value as Record<string, unknown>;
+  const errors: string[] = [];
+  if (obj.contract_version !== "0") {
+    errors.push(`contract_version is ${JSON.stringify(obj.contract_version)}; this UI reads contract version "0".`);
+  }
+  for (const key of ARRAY_KEYS) {
+    if (!Array.isArray(obj[key])) errors.push(`"${key}" is missing or not a list.`);
+  }
+  const dataset = obj.dataset as Record<string, unknown> | undefined;
+  if (!dataset || typeof dataset !== "object" || typeof dataset.name !== "string") {
+    errors.push('"dataset" is missing or has no name.');
+  }
+  const thresholds = obj.thresholds as Record<string, unknown> | undefined;
+  if (
+    !thresholds ||
+    typeof thresholds !== "object" ||
+    typeof thresholds.accuse_min_probability !== "number" ||
+    typeof thresholds.accuse_min_proof_level !== "number"
+  ) {
+    errors.push('"thresholds" is missing or incomplete.');
+  }
+  if (typeof obj.request_cap !== "number") errors.push('"request_cap" is missing or not a number.');
+  if (obj.materiality === undefined) errors.push('"materiality" is missing (it may be null, but must be present).');
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, run: obj as unknown as Run };
+}
+
+export function parseRunText(text: string): ParseResult {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    return { ok: false, errors: [`The file is not valid JSON: ${error instanceof Error ? error.message : String(error)}`] };
+  }
+  return checkRun(value);
+}
+
+export async function fetchDefaultRun(): Promise<ParseResult> {
+  try {
+    const response = await fetch(DEFAULT_RUN_URL, { cache: "no-store" });
+    if (!response.ok) return { ok: false, errors: [`${DEFAULT_RUN_URL} could not be loaded (HTTP ${response.status}).`] };
+    return parseRunText(await response.text());
+  } catch (error) {
+    return {
+      ok: false,
+      errors: [`${DEFAULT_RUN_URL} could not be loaded: ${error instanceof Error ? error.message : String(error)}`],
+    };
+  }
+}
+
+/** Offers `text` as a file download. Runs entirely in the browser. */
+export function downloadText(filename: string, text: string, mime: string): void {
+  const blob = new Blob([text], { type: `${mime};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

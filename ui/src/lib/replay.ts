@@ -34,12 +34,12 @@ export interface ReplayRatio {
   ratio: number | null;
   signal_id: string | null;
   evidence_id: string | null;
-  /** Probability before and after, as the event states them. */
-  from: number;
-  to: number;
-  seq: number;
+  /** Probability before and after, as the event states them. Null for a link no event names. */
+  from: number | null;
+  to: number | null;
+  seq: number | null;
   /** 1-based step at which this ratio was applied. */
-  step: number;
+  step: number | null;
 }
 
 export interface ReplayLink {
@@ -60,6 +60,11 @@ export interface ReplayLink {
   /** 1-based step of the event that created the link, and of the last event that named it. */
   first_step: number;
   last_step: number;
+  /**
+   * False for a link that is listed in person_case_links although no event names it. Such a link
+   * is not part of the replay; `linksOutsideLog` adds it at the last step, marked.
+   */
+  in_event_log: boolean;
 }
 
 export interface VisibleLedgerEntry {
@@ -108,6 +113,9 @@ export interface Prepared {
   nextRequestSteps: (number | null)[];
   /** Per link key and evidence ID: the step from which the item counts towards the proof level. */
   proofSteps: Map<string, Map<string, number>>;
+  /** Evidence IDs and link keys for which the log holds an `auditor_decision` event. */
+  decidedEvidence: Set<string>;
+  decidedLinks: Set<string>;
   warnings: string[];
 }
 
@@ -212,6 +220,26 @@ export function prepare(run: Run): Prepared {
     for (const ref of event.refs) if (!perLink.has(ref)) perLink.set(ref, i + 1);
   });
 
+  // A decision recorded in the run file without an `auditor_decision` event has no step: like an
+  // unreferenced item it is shown at every step, and reported.
+  const evidenceIds = new Set(run.evidence.map((e) => e.evidence_id));
+  const decidedEvidence = new Set<string>();
+  const decidedLinks = new Set<string>();
+  for (const event of events) {
+    if (event.type !== "auditor_decision") continue;
+    const evidenceRefs = event.refs.filter((ref) => evidenceIds.has(ref));
+    if (evidenceRefs.length > 0) for (const ref of evidenceRefs) decidedEvidence.add(ref);
+    else if (event.person_id !== null && event.case_id !== null) decidedLinks.add(linkKey(event.person_id, event.case_id));
+  }
+  const undatedDecisions =
+    run.evidence.filter((e) => e.auditor_decision !== null && !decidedEvidence.has(e.evidence_id)).length +
+    run.person_case_links.filter((l) => l.auditor_decision !== null && !decidedLinks.has(linkKey(l.person_id, l.case_id))).length;
+  if (undatedDecisions > 0) {
+    warnings.push(
+      `${undatedDecisions} recorded auditor decision(s) have no auditor_decision event and are shown at every step.`,
+    );
+  }
+
   const prepared: Prepared = {
     run,
     events,
@@ -221,13 +249,15 @@ export function prepare(run: Run): Prepared {
     ledgerSteps,
     nextRequestSteps,
     proofSteps,
+    decidedEvidence,
+    decidedLinks,
     warnings,
   };
   preparedCache.set(run, prepared);
   return prepared;
 }
 
-interface MutableLink extends Omit<ReplayLink, "status" | "proof_evidence_ids"> {
+interface MutableLink extends Omit<ReplayLink, "status" | "proof_evidence_ids" | "in_event_log"> {
   explicit_status: "cleared" | "accused" | null;
 }
 
@@ -436,9 +466,17 @@ export function replay(run: Run, step: number): ReplayState {
     const { explicit_status, ...rest } = link;
     links.push({
       ...rest,
+      auditor_decision:
+        link.auditor_decision ?? (final && !prepared.decidedLinks.has(key) ? final.auditor_decision : null),
       proof_evidence_ids: proofEvidence,
       status: deriveStatus(explicit_status, link.posterior_probability, link.proof_level, run.thresholds),
+      in_event_log: true,
     });
+  }
+  for (const evidence of run.evidence) {
+    if (evidence.auditor_decision !== null && !prepared.decidedEvidence.has(evidence.evidence_id)) {
+      decisions.set(evidence.evidence_id, evidence.auditor_decision);
+    }
   }
 
   const ledger: VisibleLedgerEntry[] = [];
@@ -539,17 +577,49 @@ export function compareWithFinal(run: Run, state: ReplayState): string[] {
 }
 
 /**
+ * Links that person_case_links lists although no event names them. They cannot be replayed, so the
+ * UI shows them at the last step only, taken from the run file as they stand and marked as such
+ * (`compareWithFinal` reports each of them as well).
+ */
+export function linksOutsideLog(run: Run, state: ReplayState): ReplayLink[] {
+  if (state.step !== state.total) return [];
+  const replayed = new Set(state.links.map((l) => linkKey(l.person_id, l.case_id)));
+  return run.person_case_links
+    .filter((final) => !replayed.has(linkKey(final.person_id, final.case_id)))
+    .map((final) => ({
+      person_id: final.person_id,
+      case_id: final.case_id,
+      user_id: final.user_id,
+      prior_odds: final.suspicion.prior_odds,
+      prior_probability: final.suspicion.prior_odds / (1 + final.suspicion.prior_odds),
+      ratios: final.suspicion.likelihood_ratios.map((r) => ({ ...r, from: null, to: null, seq: null, step: null })),
+      posterior_probability: final.suspicion.posterior_probability,
+      proof_level: final.proof_level,
+      proof_evidence_ids: final.proof_evidence_ids,
+      status: final.status,
+      cleared_reason: final.cleared_reason,
+      auditor_decision: final.auditor_decision,
+      first_step: state.total,
+      last_step: state.total,
+      in_event_log: false,
+    }));
+}
+
+/**
  * Transaction IDs that count against the cap, exactly as the sample client counts them: an ID
  * counts from its `sent` line until a `voided` line; voided and sent again counts once.
  */
 export function countedIds(entries: readonly RequestLedgerEntry[], caseName?: string): string[] {
-  const counted = new Set<string>();
+  // Keyed by case and ID: the same transaction ID in two cases is two counted requests.
+  const counted = new Map<string, string>();
   for (const entry of entries) {
     if (caseName !== undefined && entry.case !== caseName) continue;
-    if (entry.event === "sent") counted.add(entry.transaction_id);
-    else if (entry.event === "voided") counted.delete(entry.transaction_id);
+    if (entry.event !== "sent" && entry.event !== "voided") continue;
+    const key = JSON.stringify([entry.case, entry.transaction_id]);
+    if (entry.event === "sent") counted.set(key, entry.transaction_id);
+    else counted.delete(key);
   }
-  return [...counted];
+  return [...counted.values()];
 }
 
 export interface CurvePoint {
