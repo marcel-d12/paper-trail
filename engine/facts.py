@@ -1196,7 +1196,9 @@ def claim_receipt_checks(documents: list[tuple[str, Document]], transaction_id: 
         receipts.append({"id": document_id, "document": document, "number": number.value if number else None, "total": total,
                          "amount": amount_of(total.value), "date": parse_any_date(when.value) if when else None,
                          "printed": printed - {""}})
-    if not receipts:
+    # a receipt that could not be read (a photo without a confirmed read) is not the same as no receipt
+    unread = [document.filename for _, document in documents if document.status != READ and "receipt" in norm_text(document.filename)]
+    if not receipts and not unread:
         return out
     claimed_once: dict[str, tuple[Decimal, Field]] = {}
     for document_id, document in documents:
@@ -1229,8 +1231,12 @@ def claim_receipt_checks(documents: list[tuple[str, Document]], transaction_id: 
                 base = {"claim": claim.value if claim else None, "line": line, "merchant": r[merchant_col].value,
                         "expense_date": when.isoformat() if when else None, "claimed": str(claimed)}
                 if len(found) != 1:
-                    if not found:
-                        note = r[note_col].value if note_col and note_col in r and r[note_col].value.strip() not in ("-", "") else None
+                    note = r[note_col].value if note_col and note_col in r and r[note_col].value.strip() not in ("-", "") else None
+                    if not found and unread and not note:
+                        out.append(_fact(ctx, transaction_id, document_id, document, r[claimed_col], "weakness", "claim_line_receipt_unread",
+                                         f"{told}; a receipt among the documents could not be read ({', '.join(unread)}), so this line is "
+                                         "not compared.", RECEIPT, claimant, **base, unread=unread))
+                    elif not found:
                         out.append(_fact(ctx, transaction_id, document_id, document, r[claimed_col], "weakness", "claim_line_without_receipt",
                                          f"{told}; no receipt for it is among the documents"
                                          f"{' (note on the line: ' + note + ')' if note else ''}.", RECEIPT, claimant, **base, note=note))

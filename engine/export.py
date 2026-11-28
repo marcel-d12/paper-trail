@@ -53,6 +53,21 @@ def ratio_name(rule: str) -> str:
     return re.sub(r"^\d+_", "", rule)
 
 
+# A case is about a subject. A ledger memo names a supplier, a payee, a customer, an employee or a site; it does not
+# name a 'process', so such a case holds only the answers to its own flagged entries.
+SUBJECTS_A_MEMO_NAMES = ("supplier", "payee", "customer", "employee", "site")
+
+
+def names_subject(subject: str, text: str) -> bool:
+    """Does this text (the ledger memo and document number of an entry) name the subject as a whole word?"""
+    return len(subject) >= 4 and re.search(r"(?<![A-Za-z0-9])" + re.escape(subject) + r"(?![A-Za-z0-9])", text, re.I) is not None
+
+
+def entry_text(answer: dict) -> str:
+    entry = answer.get("entry") or {}
+    return f"{entry.get('memo') or ''} | {entry.get('document_number') or ''}"
+
+
 def probability(odds: float) -> float:
     return round(odds / (1 + odds), 6)
 
@@ -93,7 +108,7 @@ def calculation(signals: list[dict], signal_ids: dict[int, str], config: dict, c
 
 
 def _draft(link: dict, person: dict, info: dict, case: dict, by_id: dict[str, dict], case_documents: dict[str, dict],
-           lead: str, tail: str = "") -> dict | None:
+           lead: str, tail: str = "", budget: int = 3000) -> dict | None:
     """One accusation in the API's fields, assembled by code: the lead sentence, the proof steps, then quoted evidence."""
     held = set(case_documents.get(link["case_id"], {}).get("entries", []))
     flagged: dict[str, float] = {}
@@ -123,7 +138,7 @@ def _draft(link: dict, person: dict, info: dict, case: dict, by_id: dict[str, di
             continue
         where = f"{e['source']['id']}, {e['source']['locator']['unit']} {e['source']['locator']['value']}"
         sentence = f" {e['statement']} [{where}: \"{e['source']['quote'][:140]}\"]"
-        if len(text) + len(sentence) > 3000:
+        if len(text) + len(sentence) > budget:
             break
         told.add(e["statement"])
         text += sentence
@@ -138,14 +153,43 @@ def accusation_drafts(links: list[dict], persons: dict[str, dict], cases: list[d
     """For every link that is ready: the accusation as the API wants it, assembled by code from the facts. Nothing sends it."""
     by_id = {e["evidence_id"]: e for e in evidence}
     titles = {c["case_id"]: c for c in cases}
-    drafts = []
+    ready: dict[str, list[dict]] = defaultdict(list)
     for link in links:
-        if link["status"] != "ready_to_accuse":
-            continue
-        draft = _draft(link, persons[link["person_id"]], case_info[link["case_id"]], titles[link["case_id"]], by_id, case_documents, "")
-        if draft:
-            drafts.append(draft)
+        if link["status"] == "ready_to_accuse":
+            ready[link["person_id"]].append(link)
+    drafts = []
+    for person_id, mine in ready.items():
+        budget = 3000 if len(mine) == 1 else 3800 // len(mine) - 40      # the API takes 4000 characters in all
+        parts = [d for d in (_draft(link, persons[person_id], case_info[link["case_id"]], titles[link["case_id"]], by_id,
+                                    case_documents, "", budget=budget) for link in mine) if d]
+        if parts:
+            drafts.append(parts[0] if len(parts) == 1 else merge_drafts(parts))
     return drafts
+
+
+def merge_drafts(parts: list[dict]) -> dict:
+    """One accusation per person. The API takes one per employee, and every proven case against that person belongs in it.
+
+    Entries and documents are taken in turn from each case, in the case's own order (entries whose documents we hold
+    come first), so that the limits of 100 entries and 20 documents cut none of the cases off.
+    """
+    parts = sorted(parts, key=lambda d: (-d["proof_level"], -d["probability"], d["case_id"]))
+
+    def in_turn(key: str, limit: int) -> list[str]:
+        out: list[str] = []
+        for position in range(max(len(part[key]) for part in parts)):
+            for part in parts:
+                if position < len(part[key]) and part[key][position] not in out:
+                    out.append(part[key][position])
+        return out[:limit]
+
+    reasoning = f"{len(parts)} cases point at the same person. " + " ".join(
+        f"[Case {number}] {part['reasoning']}" for number, part in enumerate(parts, start=1))
+    return {**parts[0], "transaction_ids": in_turn("transaction_ids", 100), "document_ids": in_turn("document_ids", 20),
+            "reasoning": reasoning[:4000], "proof_level": max(part["proof_level"] for part in parts),
+            "probability": max(part["probability"] for part in parts), "case_ids": [part["case_id"] for part in parts],
+            "parts": [{"case_id": part["case_id"], "proof_level": part["proof_level"], "probability": part["probability"],
+                       "entries": len(part["transaction_ids"]), "documents": len(part["document_ids"])} for part in parts]}
 
 
 def probe_drafts(links: list[dict], persons: dict[str, dict], cases: list[dict], case_info: dict[str, dict],
@@ -211,6 +255,18 @@ def build_run(
         by_subject[s["subject"]].append(s)
     notes["cases_total"] = len(by_subject)
 
+    # An answer belongs to the subject its entry belongs to: the supplier, payee, customer, employee or site that the
+    # ledger memo of the requested entry names, or the subject one of whose flagged entries it is. Not only to the
+    # one entry a rule happened to cite: rules change what they cite, the subject of a paid answer does not.
+    answers = list(answers or [])
+    answer_by_id = {a["transaction_id"]: a for a in answers}
+    asked_about = {tid: entry_text(a) for tid, a in answer_by_id.items()}
+
+    def answers_of(subject: str, sigs: list[dict]) -> list[str]:
+        flagged = {x["entry_number"] for x in sigs}
+        by_name = sigs[0].get("subject_type") in SUBJECTS_A_MEMO_NAMES
+        return [tid for tid, text in asked_about.items() if tid in flagged or (by_name and names_subject(subject, text))]
+
     def lr(rule: str) -> float:
         return float(config["likelihood_ratios"].get(rule, config["default_likelihood_ratio"]))
 
@@ -220,7 +276,7 @@ def build_run(
         open_sigs = [s for s in sigs if not s["exonerated"]]
         basis = open_sigs or sigs
         _, case_p = calculation(basis, {}, config, cleared=not open_sigs)
-        drafts.append({"subject": subject, "signals": sigs, "open": open_sigs, "p": case_p,
+        drafts.append({"subject": subject, "signals": sigs, "open": open_sigs, "p": case_p, "answered": answers_of(subject, sigs),
                        "flagged": round(sum({s["entry_number"]: s["entry_amount"] for s in open_sigs}.values()), 2)})
     # Damage weight (Marcel's decision): suspicion first, financial damage as a damped second factor.
     # Only entries flagged by a cash-out or profit rule count as damage; a pure control breach has no measured loss.
@@ -242,8 +298,9 @@ def build_run(
         d["weight"] = damage_weight(d["damage"])
     open_drafts = sorted((d for d in drafts if d["open"]), key=lambda d: (-d["p"] * d["weight"], -d["flagged"], d["subject"]))
     cleared_drafts = sorted((d for d in drafts if not d["open"]), key=lambda d: (-len(d["signals"]), d["subject"]))
-    notes["cleared_cases_left_out"] = max(0, len(cleared_drafts) - limits["max_cleared_cases"])
-    cleared_drafts = cleared_drafts[: limits["max_cleared_cases"]]
+    # a cleared case that holds an answer is always shown: the answer was paid for and must stay visible
+    cleared_drafts = cleared_drafts[: limits["max_cleared_cases"]] + [d for d in cleared_drafts[limits["max_cleared_cases"]:] if d["answered"]]
+    notes["cleared_cases_left_out"] = sum(1 for d in drafts if not d["open"]) - len(cleared_drafts)
 
     persons: dict[str, dict] = {}
     users: dict[str, dict] = {}
@@ -297,6 +354,7 @@ def build_run(
         return odds
 
     beliefs: dict[str, priority.Belief] = {}
+    cleared_by: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))   # family -> row of the table -> cleared cases
     staff_token: dict[str, str] = {}
     for user_id, row in staff.items():
         for token in (user_id, row.get("person_id"), row.get("employee_no")):
@@ -451,9 +509,35 @@ def build_run(
     thresholds = config["thresholds"]
     document_ratios = config.get("document_likelihood_ratios", {})
     case_answers: dict[str, list[dict]] = defaultdict(list)
-    for answer in answers or []:
-        for case_id in cases_of_entry.get(answer["transaction_id"], []):
-            case_answers[case_id].append(answer)
+    attached: dict[str, list[str]] = defaultdict(list)
+    for case_id, info in case_info.items():
+        for tid in info["draft"]["answered"]:
+            case_answers[case_id].append(answer_by_id[tid])
+            attached[tid].append(case_id)
+    # The personnel file of whoever entered a payee's account is the document that can tie that payee to an employee.
+    # It arrives with one of that person's own payroll or expense entries, so the answer that holds it belongs to the
+    # payee's case as well.
+    files_of: dict[str, list[dict]] = defaultdict(list)
+    for answer in answers:
+        for user in dict.fromkeys(f["person_id"] for f in answer["facts"] if f["code"] == "personnel_file_read" and f["person_id"]):
+            files_of[user].append(answer)
+    for case_id in list(case_answers):
+        setters = dict.fromkeys(f["person_id"] for a in case_answers[case_id] for f in a["facts"]
+                                if f["code"] == "payee_account_entered_by" and f["person_id"])
+        for user in setters:
+            for answer in files_of.get(user, []):
+                if all(answer is not held for held in case_answers[case_id]):
+                    case_answers[case_id].append(answer)
+                    attached[answer["transaction_id"]].append(case_id)
+    # A duplicate check overridden on an invoice that was never corrected: per person, across all answers. One person
+    # who does it for two suppliers has done it twice, although every supplier is a case of its own.
+    unresolved_overrides: dict[str, list[tuple[str, dict]]] = defaultdict(list)
+    for answer in answers:
+        if any(f["code"] == "later_adjustment_recorded" for f in answer["facts"]):
+            continue                                       # that duplicate was caught and corrected
+        for f in answer["facts"]:
+            if f["code"] == "duplicate_check_overridden" and f["person_id"]:
+                unresolved_overrides[f["person_id"]].append((answer["transaction_id"], f))
     evidence_seen: dict[tuple, str] = {}
 
     def add_evidence(case_id: str, kind: str, statement: str, user_id: str | None, source: dict,
@@ -492,6 +576,10 @@ def build_run(
         info = case_info[case_id]
         facts = [f for answer in held for f in answer["facts"]]
         entries_held = [answer["transaction_id"] for answer in held]
+        for user in dict.fromkeys(f["person_id"] for f in facts if f["code"] == "duplicate_check_overridden" and f["person_id"]):
+            facts += [{**f, "detail": {**f["detail"], "from_other_case": True},
+                       "statement": f["statement"] + f" (in the documents behind {tid}, an entry of another case)"}
+                      for tid, f in unresolved_overrides.get(user, []) if tid not in entries_held]
         announce(set(entries_held), case_id)
         by_user = {l["user_id"]: l for l in info["links"]}
         named = [u for u in dict.fromkeys(f["person_id"] for f in facts if f["person_id"]) if u not in by_user]
@@ -526,6 +614,11 @@ def build_run(
             # a new person needs more than a routine role; the employee the case is about is always looked at
             if user_id in by_user or user_id == info["subject_user"] or (result["level"] >= 2 and pointed_at):
                 assessments[user_id] = result
+        # A case nobody on the staff list stands in is still judged: the rows of the table that rest on the documents alone.
+        case_view = None
+        if not assessments:
+            case_view = proof.assess("", facts, rules=info["rules"], free_checks=free_checks(""), person_name="nobody on the staff list",
+                                     subject_user=info["subject_user"])
         hints = [r["explanation"]["follow_up"] for r in assessments.values() if r["explanation"]["outcome"] == proof.UNDECIDED]
         info["follow_up"] = next((kind for kind in ("paired_entry", "personnel_file", "any") if kind in hints), "none")
         info["personnel_entries"] = [fe for answer in held for fe in answer.get("follow_up_entries", [])]
@@ -533,7 +626,9 @@ def build_run(
         info["referenced"] = {f["detail"]["entry"] for f in facts if f["type"] == "entry_ref" and f["detail"].get("entry")}
 
         # every fact that carries a conclusion becomes an evidence item, and the reading is one event
-        used = sorted({i for r in assessments.values() for st in r["steps"] for i in st["fact_indexes"]}
+        views = list(assessments.values()) + ([case_view] if case_view else [])
+        used = sorted({i for r in views for st in r["steps"] for i in st["fact_indexes"]}
+                      | {i for r in views for row in r["explanation"]["rows"] for i in row["fact_indexes"]}
                       | {r2["fact_index"] for r in assessments.values() for r2 in r["ratios"] if r2["fact_index"] is not None}
                       | {i for i, f in enumerate(facts) if f["type"] in ("control", "weakness", "link", "register")})
         ids_of_fact = {i: fact_evidence(case_id, facts[i]) for i in used}
@@ -614,9 +709,10 @@ def build_run(
         exonerated = [u for u, res in assessments.items() if res["explanation"]["outcome"] == proof.HOLDS]
         still_pointed_at = [u for u, names in names_of.items() if u not in exonerated
                             and names & {proof.RATIO_BREACH, proof.RATIO_IDENTITY}]
+        explained = case_view is not None and case_view["explanation"]["outcome"] == proof.HOLDS
         if reached:
             outcome = priority.CONFIRMED
-        elif exonerated and not still_pointed_at:
+        elif (exonerated and not still_pointed_at) or explained:
             outcome = priority.CLEARED
         else:
             outcome = priority.INCONCLUSIVE
@@ -633,7 +729,8 @@ def build_run(
         elif outcome == priority.CLEARED:
             resolved_at[case_id] = last_request
             # the case is explained: everyone still open on it is cleared, with the document's own words
-            because = next((r["why"] for u in exonerated for r in assessments[u]["explanation"]["rows"] if r["outcome"] == proof.HOLDS),
+            because = next((r["why"] for res in [assessments[u] for u in exonerated] + ([case_view] if explained else [])
+                            for r in res["explanation"]["rows"] if r["outcome"] == proof.HOLDS),
                            "a document shows the innocent explanation")
             reason = f"A document shows the innocent explanation for this case: {because}"[:500]
             for link in live_now:
@@ -643,9 +740,14 @@ def build_run(
 
         if info["is_open"]:
             belief = beliefs[info["family"]]
-            holding_rows = [r for u in exonerated for r in assessments[u]["explanation"]["rows"] if r["outcome"] == proof.HOLDS]
+            holding_rows = [r for res in [assessments[u] for u in exonerated] + ([case_view] if explained else [])
+                            for r in res["explanation"]["rows"] if r["outcome"] == proof.HOLDS]
+            # does this clearing say something about the other cases of the family? (see proof.clearing_scope)
             specific = outcome == priority.CLEARED and all(
-                proof.EXPLANATION_BY_KEY[r["key"]].get("clearing_scope", "case") == "case" for r in holding_rows)
+                proof.clearing_scope(r["key"], info["family"]) == "case" for r in holding_rows)
+            if outcome == priority.CLEARED:
+                for key in dict.fromkeys(r["key"] for r in holding_rows):
+                    cleared_by[info["family"]][key] += 1
             ratio = priority.observe(belief, outcome, specific=specific)
             if ratio is not None:
                 named = {"name": priority.evidence_ratio_name(belief), "ratio": round(ratio, 6), "signal_id": None, "evidence_id": None}
@@ -813,7 +915,8 @@ def build_run(
         if info["is_open"] and info["outcome"] not in (priority.CONFIRMED, priority.CLEARED):
             family_cases[info["family"]] += 1
     notes["families"] = [{**b.as_dict(), "family": priority.family_label(f), "prior_mean": round(priority.prior_belief(f, config).mean, 6),
-                          "open_cases": family_cases.get(f, 0), "optimism_bonus": priority.optimism_bonus(b, config)}
+                          "open_cases": family_cases.get(f, 0), "optimism_bonus": priority.optimism_bonus(b, config),
+                          "cleared_by": {proof.EXPLANATION_BY_KEY[k]["innocent"]: n for k, n in cleared_by.get(f, {}).items()}}
                          for f, b in sorted(beliefs.items(), key=lambda kv: (-kv[1].answered, -kv[1].mean, kv[0]))]
     notes["accusations"] = accusations
     notes["curve"] = {"points": priority.curve_points(counted, proven_at, resolved_at, accused_at),
@@ -826,6 +929,16 @@ def build_run(
                                          "truth is known: evaluation/benchmark.py writes them for the synthetic companies. None is "
                                          "drawn for this dataset.")}
     notes["cases"] = case_states
+    notes["answer_cases"] = {tid: attached.get(tid, []) for tid in answer_by_id}
+    notes["answers_without_case"] = []
+    for tid, answer in answer_by_id.items():
+        if attached.get(tid):
+            continue
+        alone = proof.assess("", answer["facts"], person_name="nobody")["explanation"]
+        notes["answers_without_case"].append({
+            "transaction_id": tid, "entry": (answer.get("entry") or {}).get("memo"),
+            "why": "no rule flagged the subject of this entry, so no case holds the answer",
+            "documents_say": alone["outcome"], "rows": [{"key": r["key"], "outcome": r["outcome"], "why": r["why"]} for r in alone["rows"]]})
     notes["innocent_explanations"] = proof.explanation_table()   # the one table level 3 is decided from, for the UI
     notes["accusation_drafts"] = accusation_drafts(links, persons, cases, case_info, evidence, case_documents)
     # probes exist on the practice case only: its API answers right or wrong at once, the final never does
@@ -1007,7 +1120,7 @@ def cached_lookup(dataset_dir: Path, wanted: set[str]) -> dict[str, dict]:
     stored: dict[str, Any] = {"ledger": None, "found": {}, "missing": []}
     if path.exists():
         stored = json.loads(path.read_text(encoding="utf-8"))
-    stamp = f"{ledger.name}:{ledger.stat().st_size}" if ledger else None
+    stamp = f"{ledger.name}:{ledger.stat().st_size}:with-lines" if ledger else None   # entries carry their lines since 28 Nov
     if stored.get("ledger") != stamp:
         stored = {"ledger": stamp, "found": {}, "missing": []}
     todo = wanted - set(stored["found"]) - set(stored["missing"])
@@ -1051,8 +1164,10 @@ def read_answers(cache_dir: Path, dataset_dir: Path, staff: dict[str, dict], sam
     answers = []
     for tid, payload, documents in stored:
         facts = answer_facts([(d["document_id"], doc) for d, doc in documents], tid, context, extra=ties.get(tid))
+        entry = context.entries.get(tid) or {}
         answers.append({
             "transaction_id": tid, "status": payload.get("status", "stored"), "unavailable": payload.get("unavailable") or [],
+            "entry": {k: entry.get(k) for k in ("memo", "document_number", "source", "posting_date")} if entry else None,
             "documents": [{"document_id": d["document_id"], "filename": d.get("filename"), "content_type": d.get("content_type"),
                            "read_status": doc.status, "title": doc.title, "fields": len(doc.fields)} for d, doc in documents],
             "facts": [f.as_dict() for f in facts],
@@ -1097,6 +1212,7 @@ def export(dataset_dir: Path, ledger_path: Path | None = None, cache_dir: Path |
     if problems:
         raise ValueError("run file does not meet the contract:\n  " + "\n  ".join(problems))
     drafts, case_states = notes.pop("accusation_drafts"), notes.pop("cases")
+    answer_cases = notes.pop("answer_cases", {})
     probes = notes.pop("probe_drafts", [])
     write = lambda name, data: write_json(out_dir / name, data)
     write("run.json", run)
@@ -1104,7 +1220,8 @@ def export(dataset_dir: Path, ledger_path: Path | None = None, cache_dir: Path |
     shown = ("control", "weakness", "link", "register", "person_in_role", "person_named", "message", "unconfirmed")
     write("documents.json", {
         "generated_at": run["dataset"]["generated_at"],
-        "answers": [{**a, "facts_total": len(a["facts"]), "facts": [f for f in a["facts"] if f["type"] in shown]} for a in answers],
+        "answers": [{**a, "case_ids": answer_cases.get(a["transaction_id"], []), "facts_total": len(a["facts"]),
+                     "facts": [f for f in a["facts"] if f["type"] in shown]} for a in answers],
         "cases": case_states})
     write("accusation_drafts.json", {
         "generated_at": run["dataset"]["generated_at"],
@@ -1142,6 +1259,9 @@ if __name__ == "__main__":
     for draft in result["drafts"]:
         print(f"draft (not sent): {draft['name']} / {draft['employee_id']}  entries {len(draft['transaction_ids'])}  "
               f"documents {len(draft['document_ids'])}  reasoning {len(draft['reasoning'])} characters")
+    for orphan in notes.get("answers_without_case", []):
+        print(f"answer without a case: {orphan['transaction_id']} ({orphan['entry']}): the documents by themselves say "
+              f"{orphan['documents_say'] or 'nothing the table decides'}")
     for a in notes.get("accusations", []):
         verdict = a.get("practice_api", {}).get("correct")
         print(f"accused: {a['name']}  {a['case_id']}  sent {a['sent_at']}  practice API: "
