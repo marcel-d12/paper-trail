@@ -1,6 +1,7 @@
 // Overview: who stands where (suspicion against proof level), the person network, and the
 // persons-found curve. Everything shown is the replayed state at the current step.
 
+import { useState } from "react";
 import { useApp } from "../app-context";
 import { evidenceDecision, linkDecision } from "../lib/decisions";
 import { STATUS_LABEL, fmtAmount, fmtNum, fmtPct, plural, proofLabel } from "../lib/format";
@@ -45,10 +46,30 @@ export function AuditorSummary({ link }: { link: ReplayLink }) {
   );
 }
 
-export function LinkTable({ links }: { links: ReplayLink[] }) {
+/** Rows shown in the overview table at first, and added by each "show more". */
+const LINK_ROWS = 40;
+const MORE_LINK_ROWS = 200;
+
+export function LinkTable({ links: allLinks }: { links: ReplayLink[] }) {
   const { view, openPerson, selectedPersonId } = useApp();
+  const [limit, setLimit] = useState(LINK_ROWS);
+  const links = allLinks.slice(0, limit);
   return (
     <div className="table-wrap">
+      {allLinks.length > LINK_ROWS && (
+        <p className="small muted" style={{ marginBottom: 6 }}>
+          The {links.length} strongest of {allLinks.length} links are listed.{" "}
+          {links.length < allLinks.length ? (
+            <button type="button" className="linkish" onClick={() => setLimit(limit + MORE_LINK_ROWS)}>
+              Show {Math.min(MORE_LINK_ROWS, allLinks.length - links.length)} more
+            </button>
+          ) : (
+            <button type="button" className="linkish" onClick={() => setLimit(LINK_ROWS)}>
+              Show fewer
+            </button>
+          )}
+        </p>
+      )}
       <table className="data">
         <thead>
           <tr>

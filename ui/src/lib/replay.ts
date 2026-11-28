@@ -637,55 +637,143 @@ export function countedIds(entries: readonly RequestLedgerEntry[], caseName?: st
 }
 
 export interface CurvePoint {
-  /** 1-based step of the event behind this point (0 for the origin). */
-  step: number;
-  /** Transaction IDs requested so far (`request_made` events). */
+  /** Transaction IDs requested and counted so far. */
   requests: number;
   /** Persons with at least one case meeting both thresholds (ready to accuse or accused). */
   found: number;
   /** Persons with at least one case in status accused. */
   accused: number;
+  /** 1-based step of the `request_made` event that brought the count to `requests` (0 for the origin). */
+  step: number;
 }
 
 export interface Curve {
+  /** One point per number of requests, from 0 to the number of counted requests. */
   points: CurvePoint[];
+  /** Step of the k-th counted request, in order. */
+  requestSteps: number[];
   /** `request_made` events whose refs matched no `sent` line of the request ledger (counted as one ID). */
   unmatchedRequests: number;
+  /** `request_made` events for an ID the ledger voided and never sent again (not counted). */
+  voidedRequests: number;
 }
 
 /**
- * "Persons found vs requests", from the event log alone: x advances with every transaction ID of
- * a `request_made` event, y is read off the replayed link states after each event.
+ * "Persons found vs requests", from the event log.
+ *
+ * x is the number of counted document requests: every transaction ID of a `request_made` event that
+ * the request ledger counts (a voided ID does not count, an ID voided and sent again counts once).
+ *
+ * A person is "found" while one of their links meets both thresholds. The person counts from the
+ * request whose document the finding relies on: the latest requested document among the evidence
+ * behind the link (the evidence of its likelihood ratios and of its proof-level steps). An engine
+ * that logs all requests first and reads the documents afterwards therefore still yields a curve
+ * per request. A finding that rests on free data alone counts from the number of requests made when
+ * it was established. Accusations count from the number of requests made when they were recorded.
  */
 export function computeCurve(run: Run): Curve {
   const prepared = prepare(run);
   const sentIds = new Set<string>();
   for (const entry of run.request_ledger) if (entry.event === "sent") sentIds.add(entry.transaction_id);
+  const counted = new Set(countedIds(run.request_ledger));
+  const transactionOfEvidence = new Map(run.evidence.map((e) => [e.evidence_id, e.source.transaction_id] as const));
 
-  const points: CurvePoint[] = [{ step: 0, requests: 0, found: 0, accused: 0 }];
-  let requests = 0;
+  /** Order of each counted transaction ID among the requests (1-based). */
+  const order = new Map<string, number>();
+  const requestSteps: number[] = [];
   let unmatchedRequests = 0;
+  let voidedRequests = 0;
+
+  const foundDelta: number[] = [0];
+  const accusedDelta: number[] = [0];
+  const bump = (deltas: number[], at: number, by: number) => {
+    while (deltas.length <= at) deltas.push(0);
+    deltas[at]! += by;
+  };
+  const proofRefs = new Map<string, Set<string>>();
+  const foundLinks = new Map<string, Set<string>>();
+  const foundSince = new Map<string, number>();
+  const accusedLinks = new Map<string, Set<string>>();
+
   fold(prepared, prepared.events.length, (event, stepNumber, links) => {
     if (event.type === "request_made") {
       const ids = new Set(event.refs.filter((ref) => sentIds.has(ref)));
       if (ids.size === 0) {
         unmatchedRequests += 1;
-        requests += 1;
-      } else {
-        requests += ids.size;
+        requestSteps.push(stepNumber);
+      }
+      for (const id of ids) {
+        if (!counted.has(id)) voidedRequests += 1;
+        else if (!order.has(id)) {
+          requestSteps.push(stepNumber);
+          order.set(id, requestSteps.length);
+        }
       }
     }
-    const found = new Set<string>();
-    const accused = new Set<string>();
-    for (const link of links.values()) {
-      const status = deriveStatus(link.explicit_status, link.posterior_probability, link.proof_level, run.thresholds);
-      if (status === "ready_to_accuse" || status === "accused") found.add(link.person_id);
-      if (status === "accused") accused.add(link.person_id);
+    if (event.person_id === null || event.case_id === null) return;
+    const key = linkKey(event.person_id, event.case_id);
+    const link = links.get(key);
+    if (!link) return;
+    const requests = requestSteps.length;
+    if (event.type === "proof_level_changed") {
+      let refs = proofRefs.get(key);
+      if (!refs) proofRefs.set(key, (refs = new Set()));
+      for (const ref of event.refs) if (transactionOfEvidence.has(ref)) refs.add(ref);
     }
-    const last = points[points.length - 1]!;
-    if (last.requests !== requests || last.found !== found.size || last.accused !== accused.size) {
-      points.push({ step: stepNumber, requests, found: found.size, accused: accused.size });
+
+    const status = deriveStatus(link.explicit_status, link.posterior_probability, link.proof_level, run.thresholds);
+    const person = link.person_id;
+
+    const isFound = status === "ready_to_accuse" || status === "accused";
+    let mine = foundLinks.get(person);
+    if (isFound && !mine?.has(key)) {
+      // The latest requested document among the evidence behind this link.
+      let latest: number | null = null;
+      const behind = [...link.ratios.map((r) => r.evidence_id), ...(proofRefs.get(key) ?? [])];
+      for (const evidenceId of behind) {
+        const transaction = evidenceId === null ? undefined : transactionOfEvidence.get(evidenceId);
+        const k = transaction === null || transaction === undefined ? undefined : order.get(transaction);
+        if (k !== undefined && (latest === null || k > latest)) latest = k;
+      }
+      const at = latest ?? requests;
+      if (!mine) foundLinks.set(person, (mine = new Set()));
+      const since = foundSince.get(person);
+      if (mine.size === 0) {
+        bump(foundDelta, at, 1);
+        foundSince.set(person, at);
+      } else if (since !== undefined && at < since) {
+        bump(foundDelta, since, -1);
+        bump(foundDelta, at, 1);
+        foundSince.set(person, at);
+      }
+      mine.add(key);
+    } else if (!isFound && mine?.has(key)) {
+      mine.delete(key);
+      if (mine.size === 0) {
+        bump(foundDelta, requests, -1);
+        foundSince.delete(person);
+      }
+    }
+
+    const isAccused = status === "accused";
+    let accusedOf = accusedLinks.get(person);
+    if (isAccused && !accusedOf?.has(key)) {
+      if (!accusedOf) accusedLinks.set(person, (accusedOf = new Set()));
+      if (accusedOf.size === 0) bump(accusedDelta, requests, 1);
+      accusedOf.add(key);
+    } else if (!isAccused && accusedOf?.has(key)) {
+      accusedOf.delete(key);
+      if (accusedOf.size === 0) bump(accusedDelta, requests, -1);
     }
   });
-  return { points, unmatchedRequests };
+
+  const points: CurvePoint[] = [];
+  let found = 0;
+  let accused = 0;
+  for (let x = 0; x <= requestSteps.length; x++) {
+    found += foundDelta[x] ?? 0;
+    accused += accusedDelta[x] ?? 0;
+    points.push({ requests: x, found, accused, step: x === 0 ? 0 : requestSteps[x - 1]! });
+  }
+  return { points, requestSteps, unmatchedRequests, voidedRequests };
 }

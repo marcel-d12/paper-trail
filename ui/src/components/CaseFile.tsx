@@ -39,7 +39,7 @@ import {
 import { AmountFormula, SuspicionCalculation } from "./Calculations";
 import { AuditorSummary } from "./Overview";
 
-/** How many persons without a finding are listed before the search field has to be used. */
+/** How many persons are listed in each group before the search field has to be used. */
 const MAX_LISTED = 200;
 
 /** Accept / reject by the auditor. Kept in local state; engine figures are never changed by it. */
@@ -594,7 +594,12 @@ export function CaseFile({ focusCaseId }: { focusCaseId: string | null }) {
               {needle === "" ? "None yet." : "No match."}
             </p>
           )}
-          {rows.map((row) => {
+          {rows.length > MAX_LISTED && (
+            <p className="small muted" style={{ padding: "0 10px 4px" }}>
+              The {MAX_LISTED} strongest are listed; use the search field for the others.
+            </p>
+          )}
+          {rows.slice(0, MAX_LISTED).map((row) => {
             const top = row.links[0]!;
             return (
               <button

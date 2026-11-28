@@ -38,6 +38,10 @@ export interface RunIndex {
   signals: Map<string, Signal>;
   evidence: Map<string, Evidence>;
   usersByPerson: Map<string, User[]>;
+  signalsByCase: Map<string, Signal[]>;
+  evidenceByCase: Map<string, Evidence[]>;
+  /** Cases that a link, signal or evidence item of the run file refers to. */
+  referencedCases: Set<string>;
   /** Citations by `sourceKey`. */
   citations: Map<string, Citation[]>;
   /** Citations by transaction ID. */
@@ -78,6 +82,26 @@ export function buildIndex(run: Run): RunIndex {
     else usersByPerson.set(user.person_id, [user]);
   }
 
+  const signalsByCase = new Map<string, Signal[]>();
+  for (const s of run.signals) {
+    const list = signalsByCase.get(s.case_id);
+    if (list) list.push(s);
+    else signalsByCase.set(s.case_id, [s]);
+  }
+  const evidenceByCase = new Map<string, Evidence[]>();
+  for (const e of run.evidence) {
+    const list = evidenceByCase.get(e.case_id);
+    if (list) list.push(e);
+    else evidenceByCase.set(e.case_id, [e]);
+  }
+  const referencedCases = new Set<string>([...signalsByCase.keys(), ...evidenceByCase.keys(), ...run.person_case_links.map((l) => l.case_id)]);
+  const linkCountByCase = new Map<string, { count: number; person_id: string }>();
+  for (const l of run.person_case_links) {
+    const entry = linkCountByCase.get(l.case_id);
+    if (entry) entry.count += 1;
+    else linkCountByCase.set(l.case_id, { count: 1, person_id: l.person_id });
+  }
+
   const citations = new Map<string, Citation[]>();
   const citationsByTransaction = new Map<string, Citation[]>();
   const transactionIds = new Set<string>();
@@ -98,8 +122,8 @@ export function buildIndex(run: Run): RunIndex {
     userId === null || userId === undefined ? null : (users.get(userId)?.person_id ?? null);
   // A case-level item belongs to a person if exactly one link ties that case to a person.
   const soleLinkedPerson = (caseId: string): string | null => {
-    const linked = run.person_case_links.filter((l) => l.case_id === caseId);
-    return linked.length === 1 ? linked[0]!.person_id : null;
+    const linked = linkCountByCase.get(caseId);
+    return linked && linked.count === 1 ? linked.person_id : null;
   };
 
   if (run.materiality) {
@@ -198,6 +222,18 @@ export function buildIndex(run: Run): RunIndex {
   const problems: string[] = [];
   const miss = (what: string, id: string, where: string) => problems.push(`${where}: ${what} "${id}" is not in the run file.`);
   for (const u of run.users) if (u.person_id !== null && !persons.has(u.person_id)) miss("person", u.person_id, `user ${u.user_id}`);
+  // Events name a link by person and case only. Two links of one person in one case (two user
+  // IDs of the same person) cannot be told apart in the replay.
+  const seenLinks = new Map<string, string>();
+  for (const l of run.person_case_links) {
+    const key = JSON.stringify([l.person_id, l.case_id]);
+    const other = seenLinks.get(key);
+    if (other !== undefined) {
+      problems.push(
+        `person_case_links lists ${l.person_id} / ${l.case_id} more than once (user IDs ${other} and ${l.user_id}); the event log names a link by person and case only, so the replay cannot tell them apart.`,
+      );
+    } else seenLinks.set(key, l.user_id);
+  }
   for (const l of run.person_case_links) {
     const where = `link ${l.person_id} / ${l.case_id}`;
     if (!persons.has(l.person_id)) miss("person", l.person_id, where);
@@ -252,6 +288,9 @@ export function buildIndex(run: Run): RunIndex {
     signals,
     evidence,
     usersByPerson,
+    signalsByCase,
+    evidenceByCase,
+    referencedCases,
     citations,
     citationsByTransaction,
     transactionIds,

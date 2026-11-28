@@ -9,6 +9,8 @@ import { downloadText } from "../lib/load";
 import { buildReport, reportFilename, toHtml, toMarkdown } from "../lib/report";
 import { Card } from "./bits";
 
+const MAX_PREVIEW = 200_000;
+
 export function ReportView() {
   const { view, session, goToStep } = useApp();
   const [format, setFormat] = useState<"markdown" | "html">("markdown");
@@ -21,6 +23,8 @@ export function ReportView() {
     [blocks, format, run.dataset.name],
   );
   const sessionCount = Object.keys(session).length;
+  // A long report is cut in the Markdown preview only; the downloads are always complete.
+  const shownPreview = format === "markdown" && preview.length > MAX_PREVIEW ? preview.slice(0, MAX_PREVIEW) : preview;
 
   const download = (kind: "html" | "md") => {
     const stamped = buildReport(view, session, nowStamp());
@@ -94,9 +98,17 @@ export function ReportView() {
         }
       >
         {format === "markdown" ? (
-          <pre className="preview" tabIndex={0} aria-label="Report preview (Markdown)">
-            {preview}
-          </pre>
+          <>
+            <pre className="preview" tabIndex={0} aria-label="Report preview (Markdown)">
+              {shownPreview}
+            </pre>
+            {shownPreview.length < preview.length && (
+              <p className="small muted" style={{ marginTop: 6 }}>
+                The preview shows the first {MAX_PREVIEW.toLocaleString("en-GB")} of {preview.length.toLocaleString("en-GB")} characters;
+                the downloaded report is complete.
+              </p>
+            )}
+          </>
         ) : (
           // The report is static, escaped HTML; the sandbox keeps it from running anything regardless.
           <iframe className="preview-frame" sandbox="" srcDoc={preview} title="Report preview (HTML)" />

@@ -5,7 +5,7 @@ import { evidenceDecision, evidenceDecisionKey, exportDecisions, linkDecision, l
 import { fmtAmount, fmtNum, fmtPct, fmtTs, nowStamp, sourceKey } from "./format";
 import { checkRun, parseRunText, runUrlFromQuery } from "./load";
 import { buildIndex, resolveRef } from "./model";
-import { compareWithFinal, replay } from "./replay";
+import { compareWithFinal, computeCurve, replay } from "./replay";
 import { mdCode, mdEscape, mdQuoteLines, reportFilename } from "./report";
 import { buildView, personsWithLinks, requestBudget } from "./view";
 
@@ -139,6 +139,13 @@ describe("run index", () => {
     expect(index.referenceProblems).toEqual([]);
   });
 
+  it("says so when one person has two links in one case, which the event log cannot tell apart", () => {
+    const run = loadFixture();
+    run.users.push({ user_id: "U_ALPHA2", person_id: "P-ALPHA", mapping_source: null, keyboard_proof_needed: null });
+    run.person_case_links.push({ ...run.person_case_links[0]!, user_id: "U_ALPHA2" });
+    expect(buildIndex(run).referenceProblems.join(" ")).toContain("lists P-ALPHA / C-1 more than once (user IDs U_ALPHA and U_ALPHA2)");
+  });
+
   it("resolves refs and reports those that do not resolve", () => {
     const index = buildIndex(loadEdgeRun());
     expect(resolveRef(index, "S-1").kind).toBe("signal");
@@ -149,6 +156,29 @@ describe("run index", () => {
       'next request TX-C9: person "P-UNKNOWN" is not in the run file.',
       'relations: user "U_GHOST" is not in the run file.',
     ]);
+  });
+});
+
+describe("requests", () => {
+  it("counts them in the curve as the ledger counts them", () => {
+    const run = loadFixture();
+    // The engine logs one request_made event per "sent" line: also for a voided ID and for its retry.
+    run.request_ledger.push(
+      { ts: "t", case: "fixture", event: "sent", transaction_id: "TX-2", reason: "r", expected: null },
+      { ts: "t", case: "fixture", event: "voided", transaction_id: "TX-2", reason: "never left", leaderboard_count: 1, counted_cases: ["fixture"] },
+      { ts: "t", case: "fixture", event: "sent", transaction_id: "TX-2", reason: "retry", expected: null },
+      { ts: "t", case: "fixture", event: "sent", transaction_id: "TX-3", reason: "r", expected: null },
+      { ts: "t", case: "fixture", event: "voided", transaction_id: "TX-3", reason: "never left", leaderboard_count: 2, counted_cases: ["fixture"] },
+    );
+    for (const tx of ["TX-2", "TX-2", "TX-3"]) {
+      run.events.push({ seq: run.events.length, ts: "t", type: "request_made", person_id: null, case_id: null, refs: [tx], summary: "", data: {} });
+    }
+    const curve = computeCurve(run);
+    expect(curve.points.at(-1)).toMatchObject({ requests: 2 });
+    expect(curve.voidedRequests).toBe(1);
+    expect(curve.unmatchedRequests).toBe(0);
+    expect(requestBudget(buildView(run, run.events.length)).counted).toEqual(["TX-1001", "TX-2"]);
+    expect(compareWithFinal(run, replay(run, run.events.length))).toEqual([]);
   });
 });
 

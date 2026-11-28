@@ -160,8 +160,70 @@ describe("replay on the edge run", () => {
 
   it("counts persons, not links, in the curve", () => {
     const { points } = computeCurve(run);
-    expect(points[points.length - 1]).toMatchObject({ requests: 3, found: 2, accused: 1 });
-    for (let i = 1; i < points.length; i++) expect(points[i]!.requests).toBeGreaterThanOrEqual(points[i - 1]!.requests);
+    // Alpha rests on the document of the first request; Beta on a free document, read after the third.
+    expect(points.map((p) => [p.requests, p.found, p.accused])).toEqual([
+      [0, 0, 0],
+      [1, 1, 0],
+      [2, 1, 0],
+      [3, 2, 1],
+    ]);
+  });
+});
+
+describe("the curve when the log lists all requests before any document is read", () => {
+  it("ties a person to the request whose document the finding relies on", () => {
+    const run = loadFixture();
+    // A second person proven by a second request; the engine logs both requests, then reads Beta's
+    // document (request 2) before Alpha's (request 1).
+    run.request_ledger.push({ ts: "t", case: "fixture", event: "sent", transaction_id: "TX-2001", reason: "r", expected: null });
+    run.evidence.push({
+      ...run.evidence[0]!,
+      evidence_id: "E-9",
+      case_id: "C-2",
+      points_to_user_id: "U_BETA",
+      auditor_decision: null,
+      source: { ...run.evidence[0]!.source, id: "DOC-TX-2001-1", transaction_id: "TX-2001" },
+    });
+    run.evidence[0]!.auditor_decision = null;
+    const beta = run.person_case_links[1]!;
+    beta.suspicion = { prior_odds: 0.05, likelihood_ratios: [{ name: "x", ratio: 400, signal_id: null, evidence_id: "E-9" }], posterior_probability: 0.952381 };
+    beta.proof_level = 3;
+    beta.proof_evidence_ids = ["E-9"];
+    beta.status = "ready_to_accuse";
+    beta.cleared_reason = null;
+    const alpha = run.events.filter((e) => e.person_id === "P-ALPHA" && e.type !== "request_made" && e.type !== "auditor_decision");
+    const betaEvent = (type: "probability_changed" | "proof_level_changed", data: Record<string, unknown>) => ({
+      seq: 0,
+      ts: "t",
+      type,
+      person_id: "P-BETA",
+      case_id: "C-2",
+      refs: ["E-9"],
+      summary: "",
+      data,
+    });
+    run.events = [
+      ...alpha.filter((e) => e.seq < 7),
+      { seq: 0, ts: "t", type: "request_made" as const, person_id: null, case_id: null, refs: ["TX-1001"], summary: "", data: {} },
+      { seq: 0, ts: "t", type: "request_made" as const, person_id: null, case_id: null, refs: ["TX-2001"], summary: "", data: {} },
+      betaEvent("probability_changed", { likelihood_ratio: "x", from: 0.047619, to: 0.952381 }),
+      betaEvent("proof_level_changed", { from: 0, to: 3 }),
+      ...alpha.filter((e) => e.seq > 7),
+    ].map((e, i) => ({ ...e, seq: i }));
+    expect(compareWithFinal(run, replay(run, run.events.length))).toEqual([]);
+    const curve = computeCurve(run);
+    expect(curve.points.map((p) => [p.requests, p.found])).toEqual([
+      [0, 0],
+      [1, 1],
+      [2, 2],
+    ]);
+    expect(curve.requestSteps).toEqual([3, 4]);
+  });
+
+  it("takes a cleared person out again", () => {
+    const run = loadFixture();
+    run.events.push({ seq: 12, ts: "t", type: "person_cleared", person_id: "P-ALPHA", case_id: "C-1", refs: [], summary: "", data: { reason: "x" } });
+    expect(computeCurve(run).points.map((p) => p.found)).toEqual([0, 0]);
   });
 });
 
