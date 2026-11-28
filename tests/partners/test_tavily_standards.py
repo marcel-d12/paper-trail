@@ -1,0 +1,240 @@
+import json
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from partners import _common as common
+from partners import tavily_standards as tavily
+from partners._common import ApprovalRequired, NetworkError
+from partners.tavily_standards import NotAStandard, StandardsSearch
+from tests.partners.fakes import FakeHttp, files_under, reply
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+OVERRIDE = "ISA 240 (management override of controls)"
+KNOWN = {OVERRIDE, "ISA 240", "ISA 315 (segregation of duties)"}
+SECRET = "tvly-not-a-real-key"
+ANSWER = {
+    "query": "ISA 240 management override of controls",
+    "results": [
+        {"title": "Some  blog\non fraud", "url": "https://audit-blog.example/isa-240", "content": "Not the standard setter.", "score": 0.99},
+        {"title": "ISA 240 (Revised)", "url": "https://www.iaasb.org/publications/isa-240-revised", "score": 0.9,
+         "content": "Management is in a unique position\nto perpetrate fraud. [...] A second chunk that is not used."},
+        {"title": "Insecure copy", "url": "http://www.ifac.org/isa-240.pdf", "content": "Plain http is not used.", "score": 0.8},
+        {"title": "Handbook", "url": "https://www.ifac.org/handbook.pdf", "content": "word " * 100, "score": 0.7},
+        {"title": "Look-alike", "url": "https://notiaasb.org/isa-240", "content": "Wrong host.", "score": 0.6},
+        {"title": "Third", "url": "https://iaasb.org/third", "content": "Beyond the two kept sources.", "score": 0.5},
+    ],
+    "response_time": 0.4,
+}
+
+
+def search(tmp_path, *answers, known=KNOWN):
+    http = FakeHttp(*answers)
+    return StandardsSearch(http=http, cache_dir=tmp_path / "tavily", known=known), http
+
+
+def test_rule_files_name_their_standards():
+    known = tavily.known_references()
+    assert {OVERRIDE, "ISA 315 (segregation of duties)", "ISA 240", "ISA 501 (inventory)"} <= known
+    assert all(ref.startswith("ISA ") for ref in known)
+
+
+def test_query_holds_only_the_name_of_the_standard():
+    request = tavily.search_request(OVERRIDE, KNOWN)
+    assert request["url"] == "https://api.tavily.com/search" and request["method"] == "POST"
+    assert request["body"] == {"query": "ISA 240 management override of controls", "search_depth": "basic",
+                               "max_results": 5, "include_domains": ["iaasb.org", "ifac.org"]}
+    assert request["headers"]["Authorization"] == "Bearer <TAVILY_API_KEY>"
+    assert tavily.search_request("IFRS 15", set())["body"] == {
+        "query": "IFRS 15", "search_depth": "basic", "max_results": 5, "include_domains": ["ifrs.org"]}
+    assert tavily.search_request("IDW PS 210", set())["body"]["include_domains"] == ["idw.de"]
+
+
+@pytest.mark.parametrize("text", [
+    "Acme GmbH invoice 4711",                      # company data
+    "ISA 240 (acme gmbh)",                         # right shape, but in no rule file
+    "ISA 240 (Jane Doe approved it)",              # capitals: a name
+    "ISA 240 (entry 4711)",                        # digits
+    "ISA 240 management override of controls",     # free text after the number
+    "ISA 240 (override) site:evil.example",
+    "XYZ 12",                                      # unknown family
+    "ISA",
+    "",
+])
+def test_anything_else_is_refused(text):
+    with pytest.raises(NotAStandard):
+        tavily.search_request(text, KNOWN)
+
+
+def test_find_keeps_two_official_sources_and_caches(tmp_path, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", SECRET)
+    finder, http = search(tmp_path, reply(200, ANSWER))
+    first = finder.find(OVERRIDE, approved_by_marcel=True)
+    assert first["status"] == "ok" and first["cached"] is False
+    assert [s["url"] for s in first["sources"]] == ["https://www.iaasb.org/publications/isa-240-revised", "https://www.ifac.org/handbook.pdf"]
+    assert first["sources"][0] == {"title": "ISA 240 (Revised)", "url": "https://www.iaasb.org/publications/isa-240-revised",
+                                   "snippet": "Management is in a unique position to perpetrate fraud.", "host": "www.iaasb.org"}
+    long = first["sources"][1]["snippet"]
+    assert len(long) <= 300 and long.endswith("word") and ("word " * 100).startswith(long)
+
+    call = http.calls[0]
+    assert call["headers"]["Authorization"] == f"Bearer {SECRET}" and call["url"] == tavily.URL and call["timeout"] == 20.0
+    assert http.sent_json()["query"] == "ISA 240 management override of controls"
+
+    second = finder.find(OVERRIDE)  # from disk: no approval, no key, no request
+    assert second["cached"] is True and second["sources"] == first["sources"] and len(http.calls) == 1
+    assert SECRET not in files_under(tmp_path) and SECRET not in json.dumps([first, second])
+
+
+def test_cache_survives_a_new_object_without_a_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", SECRET)
+    finder, _ = search(tmp_path, reply(200, ANSWER))
+    finder.find(OVERRIDE, approved_by_marcel=True)
+    monkeypatch.delenv("TAVILY_API_KEY")
+    offline, http = search(tmp_path)
+    assert offline.find(OVERRIDE)["cached"] is True and http.calls == []
+
+
+def test_disabled_without_key_or_when_switched_off(tmp_path, monkeypatch):
+    finder, http = search(tmp_path)
+    assert not tavily.enabled()
+    answer = finder.find(OVERRIDE, approved_by_marcel=True)
+    assert answer["status"] == "not_available" and "TAVILY_API_KEY" in answer["reason"] and http.calls == []
+    monkeypatch.setenv("TAVILY_API_KEY", SECRET)
+    assert tavily.enabled()
+    monkeypatch.setenv("TAVILY_ENABLED", "off")
+    assert not tavily.enabled()
+    assert finder.find(OVERRIDE, approved_by_marcel=True)["status"] == "not_available" and http.calls == []
+
+
+def test_nothing_is_sent_without_approval(tmp_path, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", SECRET)
+    finder, http = search(tmp_path)
+    with pytest.raises(ApprovalRequired, match="ISA 240 management override of controls"):
+        finder.find(OVERRIDE)
+    assert http.calls == [] and not (tmp_path / "tavily").exists()
+
+
+def test_a_refused_reference_is_not_sent(tmp_path, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", SECRET)
+    finder, http = search(tmp_path)
+    answer = finder.find("Payment to Acme GmbH", approved_by_marcel=True)
+    assert answer["status"] == "refused" and http.calls == []
+
+
+@pytest.mark.parametrize("answer, expected", [
+    (reply(401, {"detail": {"error": f"Unauthorized: invalid API key {SECRET}"}}), "HTTP 401: Unauthorized: invalid API key <redacted>"),
+    (reply(429, {"detail": {"error": "Too many requests"}}, Retry_After="7"), "HTTP 429: Too many requests"),
+    (reply(432, {"detail": {"error": "Plan limit exceeded"}}), "HTTP 432: Plan limit exceeded"),
+    (reply(500, b"<html>Internal Server Error</html>"), "HTTP 500: <html>Internal Server Error</html>"),
+    (reply(200, b"not json"), "HTTP 200: not json"),
+    (reply(200, {"results": "nope"}), "HTTP 200"),
+    (NetworkError("TimeoutError: timed out", timed_out=True), "no answer from Tavily: TimeoutError: timed out"),
+])
+def test_errors_degrade_and_are_not_cached(tmp_path, monkeypatch, answer, expected):
+    monkeypatch.setenv("TAVILY_API_KEY", SECRET)
+    finder, http = search(tmp_path, answer)
+    result = finder.find(OVERRIDE, approved_by_marcel=True)
+    assert result["status"] == "not_available" and result["reason"].startswith(expected)
+    assert SECRET not in json.dumps(result)
+    assert not (tmp_path / "tavily").exists()
+    if expected.startswith("HTTP 429"):
+        assert result["retry_after"] == 7.0
+
+
+def test_only_https_pages_on_the_setters_own_hosts_count():
+    results = {"results": [
+        {"title": "Look-alike", "url": "https://notiaasb.org/isa-240", "content": "wrong host"},
+        {"title": "Suffix trick", "url": "https://iaasb.org.evil.example/isa-240", "content": "wrong host"},
+        {"title": "Plain http", "url": "http://iaasb.org/isa-240", "content": "no tls"},
+        "not a result",
+        {"title": "Real", "url": "https://www.iaasb.org/isa-240", "content": "x"},
+    ]}
+    assert [s["title"] for s in tavily.sources_in(results, ["iaasb.org", "ifac.org"])] == ["Real"]
+    assert tavily.sources_in({}, ["iaasb.org"]) == [] and tavily.sources_in({"results": None}, ["iaasb.org"]) == []
+
+
+def test_plan_lists_what_would_be_sent_and_sends_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", SECRET)
+    finder, http = search(tmp_path, reply(200, ANSWER))
+    finder.find(OVERRIDE, approved_by_marcel=True)
+    plan = finder.plan([OVERRIDE, "ISA 240", "ISA 240", "Acme GmbH", "ISA 315 (segregation of duties)"])
+    assert [(p["standard"], p["state"]) for p in plan] == [
+        (OVERRIDE, "cached"), ("ISA 240", "would_send"), ("Acme GmbH", "refused"), ("ISA 315 (segregation of duties)", "would_send")]
+    assert plan[1]["request"]["body"]["query"] == "ISA 240" and len(http.calls) == 1
+
+
+def fixture_run():
+    return json.loads((ROOT / "contract" / "fixture.json").read_text(encoding="utf-8"))
+
+
+def test_fill_writes_only_urls_and_the_result_fits_the_contract(tmp_path, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", SECRET)
+    finder, http = search(tmp_path, reply(200, ANSWER))
+    finder.find("ISA 240", approved_by_marcel=True)
+    run = fixture_run()
+    run["cases"][0]["standard_refs"] += [
+        {"standard": OVERRIDE, "url": None},                                     # falls back to the answer for "ISA 240"
+        {"standard": "ISA 315 (segregation of duties)", "url": None},            # never answered
+        {"standard": "ISA 500", "url": "https://example.org/kept"},              # already set
+        {"standard": "Payment to Acme GmbH", "url": None},                       # not a standard
+    ]
+    before = json.dumps(run, sort_keys=True)
+    filled, report = tavily.fill_standard_refs(run, finder)
+
+    assert json.dumps(run, sort_keys=True) == before  # the input is left alone
+    official = "https://www.iaasb.org/publications/isa-240-revised"
+    assert [r["url"] for r in filled["cases"][0]["standard_refs"]] == [official, official, None, "https://example.org/kept", None]
+    assert report == {"filled": {"ISA 240": official, OVERRIDE: official},
+                      "missing": ["ISA 315 (segregation of duties)", "Payment to Acme GmbH"], "kept": 1}
+    for ref in filled["cases"][0]["standard_refs"]:
+        assert set(ref) == {"standard", "url"}
+    schema = json.loads((ROOT / "contract" / "schema.json").read_text(encoding="utf-8"))
+    assert list(Draft202012Validator(schema).iter_errors(filled)) == []
+    assert len(http.calls) == 1  # filling never sends
+
+
+def test_fill_leaves_the_url_empty_when_the_answer_has_no_official_source(tmp_path, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", SECRET)
+    finder, _ = search(tmp_path, reply(200, {"results": [{"title": "Blog", "url": "https://audit-blog.example/x", "content": "c"}]}))
+    assert finder.find("ISA 240", approved_by_marcel=True)["sources"] == []
+    assert finder.cached("ISA 240") == [] and finder.cached("ISA 330") is None
+    filled, report = tavily.fill_standard_refs(fixture_run(), finder)
+    assert filled["cases"][0]["standard_refs"] == [{"standard": "ISA 240", "url": None}] and report["missing"] == ["ISA 240"]
+
+
+def test_cli_is_a_dry_run_by_default(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("TAVILY_API_KEY", SECRET)
+    run_file = tmp_path / "run.json"
+    run_file.write_text(json.dumps(fixture_run()), encoding="utf-8")
+    assert tavily.main([str(run_file)]) == 0  # the sandbox would fail the test if this opened a connection
+    out = capsys.readouterr().out
+    assert "1 reference(s), 0 cached, 1 to send, 0 refused" in out and '"query": "ISA 240"' in out
+    assert "Bearer <TAVILY_API_KEY>" in out and "Dry run: nothing was sent." in out and SECRET not in out
+    assert tavily.main([]) == 0  # without a run file: the references of the rule files
+    out = capsys.readouterr().out
+    assert "ISA 240 management override of controls" in out and "0 refused" in out and SECRET not in out
+
+
+def test_cli_bare_asks_once_per_standard(capsys):
+    assert tavily.main(["--bare"]) == 0
+    out = capsys.readouterr().out
+    assert out.count("  send     ") == len({tavily.bare(s) for s in tavily.known_references()})
+    assert "management override" not in out and "TAVILY_API_KEY is not set" in out
+
+
+def test_cli_sends_only_with_the_flag_and_fills_from_the_cache(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("TAVILY_API_KEY", SECRET)
+    http = FakeHttp(reply(200, ANSWER))
+    monkeypatch.setattr(common, "urllib_http", http)
+    run_file = tmp_path / "run.json"
+    run_file.write_text(json.dumps(fixture_run()), encoding="utf-8")
+    assert tavily.main([str(run_file), "--approved-by-marcel"]) == 0
+    assert len(http.calls) == 1 and http.calls[0]["headers"]["Authorization"] == f"Bearer {SECRET}"
+    assert tavily.main([str(run_file), "--fill"]) == 0
+    out = capsys.readouterr().out
+    assert "1 reference(s) filled from the cache" in out and SECRET not in out
+    written = json.loads(run_file.read_text(encoding="utf-8"))
+    assert written["cases"][0]["standard_refs"] == [{"standard": "ISA 240", "url": "https://www.iaasb.org/publications/isa-240-revised"}]
+    assert len(http.calls) == 1

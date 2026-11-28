@@ -145,6 +145,14 @@ def body_text(raw: bytes, limit: int = 200) -> str:
     return " ".join(raw[:limit].decode("utf-8", "replace").split())
 
 
+def scrub(text: str, *secrets: str | None) -> str:
+    """A text that is safe to show: a secret that a service echoed back is cut out."""
+    for secret in secrets:
+        if secret:
+            text = text.replace(secret, "<redacted>")
+    return text
+
+
 def retry_after(headers: dict[str, str], now: float | None = None) -> float | None:
     """Seconds named by a ``Retry-After`` header (a number or an HTTP date), or None."""
     value = (headers.get("retry-after") or "").strip()
