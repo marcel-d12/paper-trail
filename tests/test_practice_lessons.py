@@ -665,6 +665,128 @@ def test_every_table_of_a_csv_record_is_read_not_only_the_first():
     assert "rehire_recorded" in codes(facts_of({"entry_change_history-1.csv": text}))
 
 
+# ---- a supplier's bank details changed by a notice: whose account is the new one, and who filed the notice? ---------------
+
+NOTICE_HISTORY = """Record,Change history about a ledger entry
+Journal entry,TX-2026-0000001
+
+Changed at,Changed by,Record,Record type,Field,Old value,New value
+2026-01-22 10:40,Example Person One (U1),V-9,vendors,bank_notice,-,ACCT-000785719
+"""
+NOTICES = """Record,Supplier bank detail change notices
+Supplier ID,{supplier_id}
+Supplier,{supplier}
+
+Effective on,New remittance account,Reason given
+{row}
+"""
+MASTER = """Record,Supplier master data
+Number,V-9
+
+Supplier ID,Name,Remittance account
+V-9,Vendor Nine Ltd,ACCT-000812073
+"""
+PAID_TO = ("Record,Payment run instruction\nJournal entry,TX-2026-0000001\nSupplier,Vendor Nine Ltd (V-9)\n"
+           "Beneficiary account,{account}\n")
+CONFIRMED = ("Record,Bank payment confirmation\nAccount holder,Our Own Company Inc\nDebited account,ACCT-000124220\n"
+             "Beneficiary name,Vendor Nine Ltd\nBeneficiary account,{account}\n")
+HOLDER = "Record,Bank details on file\nAccount,{account}\nAccount holder,{holder}\n"
+CHANGED_BANK = ("Example Person One (U1)", "2026-02-09 15:51", "Example Person Four (U4)", "Bank details Vendor Nine Ltd",
+                "The supplier has changed bank. The notice is on the supplier record; please use it for the reissued invoices.")
+REISSUED = ("Example Person One (U1)", "2026-10-30 17:01", "Example Person Four (U4)", "Reissued invoice Vendor Nine Ltd",
+            "The supplier has reissued an invoice under a new number for the second part of the order. Please process it against the same order.")
+
+
+def diverted(*, holder="Private Person", account="ACCT-000785719", history=True, mail=(), with_holder=True, **extra):
+    texts = {"vendor_change_history-1.csv": NOTICES.format(supplier_id="V-9", supplier="Vendor Nine Ltd",
+                                                           row="2026-01-22,ACCT-000785719,supplier notified new bank details"),
+             "vendor_master-1.csv": MASTER, "payment_instruction-1.csv": PAID_TO.format(account=account),
+             "payment_confirmation-1.csv": CONFIRMED.format(account=account), **extra}
+    if history:
+        texts["entry_change_history-1.csv"] = NOTICE_HISTORY
+    if with_holder:
+        texts["account_holder-1.csv"] = HOLDER.format(account=account, holder=holder)
+    if mail:
+        texts["entry_correspondence-1.html"] = mails(*mail)
+    return facts_of(texts)
+
+
+def test_a_bank_notice_to_an_account_the_supplier_does_not_hold_is_carried_by_whoever_filed_it():
+    facts = diverted()
+    filed = one(facts, "bank_notice_filed_by")
+    assert filed.type == "register" and filed.person_id == "U1" and filed.detail["account"] == "ACCT-000785719"      # an act, no more
+    foreign = one(facts, "new_account_not_held_by_supplier")
+    assert foreign.quote == "Account holder,Private Person" and "not by the supplier" in foreign.statement
+    assert [x["quote"] for x in foreign.support] == ["2026-01-22,ACCT-000785719,supplier notified new bank details", "Supplier,Vendor Nine Ltd"]
+    breach = one(facts, "bank_notice_to_account_of_another")
+    assert breach.type == "control" and breach.person_id == "U1" and "names 'Private Person' as its holder" in breach.statement
+    assert "payment_to_other_account" in codes(facts)
+    result = proof.assess("U1", facts, rules=["duplicate_payment", "invoice_repeats_amount"], person_name="Example Person One")
+    assert row(result, "bank_details_changed")["outcome"] == proof.REFUTED and result["level"] == 3   # act and contradiction: one source
+    assert set(ratio_names(result)) == {proof.RATIO_BREACH, proof.RATIO_REFUTED}
+    # whoever entered or paid the invoices followed the notice: on the lines, nothing refuted for them
+    clerk = proof.assess("U4", facts, rules=["duplicate_payment"], person_name="Example Person Four")
+    assert row(clerk, "bank_details_changed")["outcome"] == proof.UNDECIDED and "filed by Example Person One" in row(clerk, "bank_details_changed")["why"]
+    assert row(clerk, "duplicate_payment")["outcome"] == proof.UNDECIDED and clerk["level"] <= 1 and proof.RATIO_BREACH not in ratio_names(clerk)
+
+
+def test_the_mail_that_points_accounts_payable_to_the_notice_is_the_second_source():
+    assert classify_message(None, [CHANGED_BANK[4]])[0] == "bank_change_pointed_out"
+    assert classify_message(None, [REISSUED[4]])[0] == "reissued_invoice_pushed"
+    assert classify_message(None, ["My bank details have changed. The signed form is attached."])[:3] == ("routine_message", None, "bank details notice")
+    result = proof.assess("U1", diverted(mail=[CHANGED_BANK, REISSUED]), rules=["invoice_repeats_amount"], person_name="Example Person One")
+    assert result["level"] == 4 and "the correspondence" in result["steps"][-1]["statement"]
+    assert "told accounts payable that the supplier had changed bank" in result["steps"][-2]["statement"]
+
+
+def test_a_new_account_the_supplier_itself_holds_is_a_real_bank_change():
+    genuine = diverted(holder="Vendor Nine Limited")                      # legal form and case aside, the supplier itself
+    assert "new_account_held_by_supplier" in codes(genuine) and "bank_notice_to_account_of_another" not in codes(genuine)
+    filer = proof.assess("U1", genuine, rules=["invoice_repeats_amount"], person_name="Example Person One")
+    assert row(filer, "bank_details_changed")["outcome"] == proof.HOLDS and row(filer, "duplicate_payment")["outcome"] == proof.HOLDS
+    assert filer["explanation"]["outcome"] == proof.HOLDS and proof.RATIO_BREACH not in ratio_names(filer)       # filing it was no breach
+    # the bank row answers only its own question: with another row of the case still open it clears nobody
+    with_stock = genuine + facts_of({"stock_count_sheet-1.csv": COUNT})
+    assert proof.assess("U1", with_stock, rules=["inventory_adjustment"], person_name="Example Person One")["explanation"]["outcome"] == proof.UNDECIDED
+
+
+def test_without_the_holder_record_or_the_filer_nothing_is_refuted():
+    no_holder = diverted(with_holder=False)             # what the payment order calls the beneficiary is not the holder
+    assert not [f for f in no_holder if f.code.startswith("new_account") or f.code == "bank_notice_to_account_of_another"]
+    result = proof.assess("U1", no_holder, rules=["duplicate_payment"], person_name="Example Person One")
+    assert row(result, "bank_details_changed")["outcome"] == proof.UNDECIDED and result["level"] == 2 and proof.RATIO_BREACH not in ratio_names(result)
+    nobody = diverted(history=False)                    # the holder is not the supplier, but no document says who filed the notice
+    assert "new_account_not_held_by_supplier" in codes(nobody) and "bank_notice_to_account_of_another" not in codes(nobody)
+    left = proof.assess("U4", nobody, rules=["duplicate_payment"], person_name="Example Person Four")
+    assert row(left, "bank_details_changed")["outcome"] == proof.UNDECIDED and "No document names who filed the notice" in row(left, "bank_details_changed")["why"]
+    # an honest repeat: no notice at all, the money went to the account of the master data: the row does not even appear
+    honest = facts_of({"vendor_change_history-1.csv": NOTICES.format(supplier_id="V-9", supplier="Vendor Nine Ltd", row="None recorded,-,-"),
+                       "vendor_master-1.csv": MASTER, "payment_instruction-1.csv": PAID_TO.format(account="ACCT-000812073"),
+                       "account_holder-1.csv": HOLDER.format(account="ACCT-000812073", holder="Vendor Nine Ltd")})
+    cleared = proof.assess("U4", honest, rules=["invoice_repeats_amount"], person_name="Example Person Four")
+    assert [r["key"] for r in cleared["explanation"]["rows"]] == ["duplicate_payment"] and cleared["explanation"]["outcome"] == proof.HOLDS
+
+
+def test_one_account_on_the_notices_of_two_suppliers_is_found_across_answers_and_counts_suppliers_not_answers():
+    from engine.facts import notice_accounts_across_answers
+    ctx = Context(people(), {}, entry_pattern_from(ONE))
+    notice = lambda supplier_id, supplier: read_bytes(NOTICES.format(
+        supplier_id=supplier_id, supplier=supplier, row="2026-01-22,ACCT-000785719,supplier notified new bank details").encode(), "vendor_change_history.csv")
+    history = read_bytes(NOTICE_HISTORY.encode(), "entry_change_history.csv")
+    same_supplier = [("TX-1", [("a", notice("V-9", "Vendor Nine Ltd")), ("h", history)]), ("TX-2", [("b", notice("V-9", "Vendor Nine Ltd"))])]
+    assert notice_accounts_across_answers(same_supplier, ctx) == {}                       # one supplier in two answers is one notice
+    two = [("TX-1", [("a", notice("V-9", "Vendor Nine Ltd")), ("h", history)]),
+           ("TX-2", [("b", notice("V-7", "Vendor Seven Co")), ("h2", read_bytes(NOTICE_HISTORY.replace("V-9", "V-7").encode(), "entry_change_history.csv"))])]
+    found = notice_accounts_across_answers(two, ctx)
+    assert set(found) == {"TX-1", "TX-2"}
+    fact = found["TX-1"][0]
+    assert fact.code == "same_account_on_notices_of_two_suppliers" and fact.person_id == "U1" and fact.detail["same_filer"] is True
+    assert "Vendor Nine Ltd and on that of Vendor Seven Co" in fact.statement and fact.support[0]["transaction_id"] == "TX-2"
+    # with that fact the filer stands at level 4 without any mail
+    result = proof.assess("U1", diverted() + found["TX-1"], rules=["invoice_repeats_amount"], person_name="Example Person One")
+    assert result["level"] == 4 and "the same account on another supplier's notice" in result["steps"][-1]["statement"]
+
+
 # ---- 9: stock count sheets --------------------------------------------------------------------------------------------
 
 COUNT = """Record,Stock count sheet
@@ -832,3 +954,67 @@ def test_not_established_by_the_practice_api_clears_the_person_counts_for_the_fa
     # on the final nothing is answered at once: the same ledger lines make the link accused, never cleared
     final, _ = build(signals, answers, dataset="final", asked=[{**asked[0], "case": "final"}], extra_ledger=verdict)
     assert next(l for l in final["person_case_links"] if l["person_id"] == "U1" and l["status"] != "candidate")["status"] == "accused"
+
+
+def test_the_filer_of_a_bank_notice_is_linked_in_the_cases_of_both_suppliers_with_one_draft_that_cites_the_repeated_invoices():
+    from engine.facts import notice_accounts_across_answers
+    def supplier(number, name, tid):
+        notices = NOTICES.format(supplier_id=number, supplier=name, row="2026-01-22,ACCT-000785719,supplier notified new bank details")
+        texts = {"vendor_change_history-1.csv": notices,
+                 "vendor_master-1.csv": MASTER.replace("V-9", number).replace("Vendor Nine Ltd", name),
+                 "payment_instruction-1.csv": PAID_TO.format(account="ACCT-000785719").replace("Vendor Nine Ltd (V-9)", f"{name} ({number})"),
+                 "account_holder-1.csv": HOLDER.format(account="ACCT-000785719", holder="Private Person"),
+                 "entry_change_history-1.csv": NOTICE_HISTORY.replace("V-9", number)}
+        return texts, [(f"d-{tid}-{i}", read_bytes(text.encode(), file)) for i, (file, text) in enumerate(texts.items(), start=1)]
+    one_texts, one_documents = supplier("V-9", "Vendor Nine Ltd", "TX-0001")
+    two_texts, two_documents = supplier("V-7", "Vendor Seven Co", "TX-0011")
+    shared = notice_accounts_across_answers([("TX-0001", one_documents), ("TX-0011", two_documents)],
+                                            Context(people(), {}, entry_pattern_from("TX-0001")))
+    answers = []
+    for tid, texts, memo in (("TX-0001", one_texts, "AP pymt - Vendor Nine Ltd inv 1-1"), ("TX-0011", two_texts, "AP pymt - Vendor Seven Co inv 7-1")):
+        held = answer(tid, texts, memo)
+        held["facts"] += [f.as_dict() for f in shared[tid]]
+        answers.append(held)
+    repeat = lambda entry, subject, detail, amount: {**signal("28_invoice_repeats_amount", entry, "U4", subject, amount=amount), "detail": detail}
+    signals = [signal("21_duplicate_payment", "TX-0001", "U4", "Vendor Nine Ltd", amount=50.0),
+               repeat("TX-0002", "Vendor Nine Ltd", "Invoice 2-R of 20.50: the same amount as 2", 20.5),
+               repeat("TX-0003", "Vendor Nine Ltd", "Payment of invoice 2-R of 20.50: the same amount as 2", 20.5),
+               signal("21_duplicate_payment", "TX-0011", "U4", "Vendor Seven Co", amount=70.0),
+               repeat("TX-0012", "Vendor Seven Co", "Invoice 8-R of 30.50: the same amount as 8", 30.5),
+               repeat("TX-0013", "Vendor Seven Co", "Payment of invoice 8-R of 30.50: the same amount as 8", 30.5)]
+    doc = signals_doc()
+    doc["report"]["rules"].append({"rule": "28_invoice_repeats_amount", "criterion": "c", "exoneration": "e", "kind": "cash_out",
+                                   "expect": "the payment of the second invoice", "standard": "ISA 240", "status": "ok"})
+    doc["signals"] = signals
+    config = {**CONFIG, "likelihood_ratios": {**CONFIG["likelihood_ratios"], "28_invoice_repeats_amount": 2}}
+    asked = [{"ts": "t", "case": "practice", "event": "sent", "transaction_id": a["transaction_id"], "reason": "r", "expected": None} for a in answers]
+    build = lambda ledger: build_run(dataset="practice", signals_doc=doc, config=config, staff=people(), relations=[], request_ledger=ledger,
+                                     currency="EUR", generated_at="2026-01-01T10:00:00+0100", synthetic=True, answers=answers)
+    run, notes = build(asked)
+    assert validate(run) == []
+    mine = [l for l in run["person_case_links"] if l["person_id"] == "U1"]            # on no ledger line: found in the documents
+    assert len(mine) == 2 and all(l["proof_level"] == 4 and l["status"] == "ready_to_accuse" for l in mine)
+    on_the_lines = [l for l in run["person_case_links"] if l["person_id"] == "U4"]
+    assert len(on_the_lines) == 2 and all(l["proof_level"] <= 1 and l["status"] == "candidate" for l in on_the_lines)
+    [draft] = notes["accusation_drafts"]
+    assert draft["employee_id"] == "1001" and len(draft["case_ids"]) == 2
+    assert sorted(draft["transaction_ids"]) == ["TX-0002", "TX-0003", "TX-0012", "TX-0013"]       # the repeated invoices and their payments only
+    assert "2 flagged ledger entries" in draft["reasoning"] and len(draft["document_ids"]) >= 4
+    # in a case of repeated invoices the payment is asked for before the invoice
+    fresh, _ = build_run(dataset="practice", signals_doc=doc, config=config, staff=people(), relations=[], request_ledger=[],
+                         currency="EUR", generated_at="2026-01-01T10:00:00+0100", synthetic=True, answers=[])
+    assert {r["transaction_id"] for r in fresh["next_requests"]} == {"TX-0001", "TX-0011"}        # rule 21 is the stronger rule here
+    only_repeats = {**doc, "signals": [s for s in signals if s["rule"].startswith("28")]}
+    fresh, _ = build_run(dataset="practice", signals_doc=only_repeats, config=config, staff=people(), relations=[], request_ledger=[],
+                         currency="EUR", generated_at="2026-01-01T10:00:00+0100", synthetic=True, answers=[])
+    assert {r["transaction_id"] for r in fresh["next_requests"]} == {"TX-0003", "TX-0013"}
+    # one accusation that cites entries of both cases and is confirmed makes both links accused
+    verdict = [{"ts": "2026-01-02T09:00:00+0100", "case": "practice", "event": "accusation_sent", "name": "Example Person One",
+                "employee_id": "1001", "transaction_ids": draft["transaction_ids"], "document_ids": draft["document_ids"], "reasoning": "x" * 60},
+               {"ts": "2026-01-02T09:00:01+0100", "case": "practice", "event": "accusation_answer", "employee_id": "1001",
+                "answer": {"http_status": 200, "correct": True, "entries_cited": 4, "entries_matched": 2, "recorded": True,
+                           "message": "Correct. 2 of 4 cited entries are part of what this person did."}}]
+    run, notes = build(asked + verdict)
+    assert validate(run) == []
+    assert [l["status"] for l in run["person_case_links"] if l["person_id"] == "U1"] == ["accused", "accused"]
+    assert notes["accusation_drafts"] == [] and len(notes["accusations"]) == 2

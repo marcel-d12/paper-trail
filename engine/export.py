@@ -118,6 +118,15 @@ def _draft(link: dict, person: dict, info: dict, case: dict, by_id: dict[str, di
         flagged.setdefault(s["entry_number"], s["entry_amount"])
     # first the entries of this subject whose documents we hold (flagged or not), then the other flagged ones by amount
     answered = [n for n in info["draft"].get("answered", []) if n in held]
+    # A refuted row may name the rule whose signals are the entries of the scheme (for a diverted bank account: the
+    # repeated invoices and their payments, not every entry of the supplier). If the case has such signals, they alone
+    # are cited; the documents that prove it may belong to another entry of the case.
+    result = (info.get("assessments") or {}).get(link["user_id"]) or {}
+    named = {proof.EXPLANATION_BY_KEY[r["key"]].get("entries_of") for r in (result.get("explanation") or {}).get("rows", [])
+             if r["outcome"] == proof.REFUTED} - {None}
+    scheme = {s["entry_number"]: s["entry_amount"] for s in info["open_sigs"] if ratio_name(s["rule"]) in named}
+    if scheme:
+        flagged, answered = scheme, [n for n in answered if n in scheme]
     entry_numbers = list(dict.fromkeys(answered + sorted(flagged, key=lambda n: (n not in held, -flagged[n], n))))[:100]
     proof_evidence = [by_id[e] for e in link["proof_evidence_ids"] if e in by_id]
     document_ids = list(dict.fromkeys(e["source"]["id"] for e in proof_evidence
@@ -865,18 +874,18 @@ def build_run(
             continue
         if labelled and answer.get("recorded") is False and answer.get("entries_matched") is None:
             continue                          # "you have already found this person": no word about the entries cited this time
-        target = max((l for l in links if l["person_id"] == person_id and l["status"] != "cleared"),
-                     key=lambda l: (overlap(l), l["proof_level"]), default=None)
-        if target is None or not overlap(target) or target["status"] == "accused":
-            continue
+        # one accusation may cite the entries of several cases of the person (two suppliers, one scheme): each of them is accused
+        targets = sorted((l for l in links if l["person_id"] == person_id and l["status"] not in ("cleared", "accused") and overlap(l)),
+                         key=lambda l: (-overlap(l), -l["proof_level"]))
         text = (f"Accused on {record['sent_at']} with {record['entries_cited']} ledger entr{'y' if len(cited) == 1 else 'ies'} and "
                 f"{record['documents_cited']} document(s) cited (sent by the auditor).")
         if labelled:
             text += f" Confirmed by the practice API: correct{' (' + str(answer.get('message')) + ')' if answer.get('message') else ''}."
-        target["status"], target["accusation"] = "accused", record
-        add_event("person_accused", person_id, target["case_id"], target["proof_evidence_ids"][:8], text[:600], {})
-        accused_at[person_id] = item["requests"]
-        accusations.append({"person_id": person_id, "name": staff[user_id]["name"], "case_id": target["case_id"], **record})
+        for target in targets:
+            target["status"], target["accusation"] = "accused", record
+            add_event("person_accused", person_id, target["case_id"], target["proof_evidence_ids"][:8], text[:600], {})
+            accused_at[person_id] = min(item["requests"], accused_at.get(person_id, item["requests"]))
+            accusations.append({"person_id": person_id, "name": staff[user_id]["name"], "case_id": target["case_id"], **record})
 
     # ---- the queue: one entry per open case; a proven or cleared case leaves it, a half-proven one comes first ------
     layer_b = priority.settings(config)
@@ -949,7 +958,10 @@ def build_run(
             })
             continue
         # the entry the documents themselves refer to (the other half of a pair) is asked for before any other
-        for s in sorted(info["open_sigs"], key=lambda s: (s["entry_number"] not in info["referenced"], -lr(s["rule"]), -s["entry_amount"])):
+        # the entry the documents refer to comes first; among the signals of one rule the payment of an invoice comes before
+        # the invoice (its answer carries the payment instruction, the bank details on file and the bank notices)
+        for s in sorted(info["open_sigs"], key=lambda s: (s["entry_number"] not in info["referenced"], -lr(s["rule"]),
+                                                          not str(s.get("detail", "")).lower().startswith("payment of"), -s["entry_amount"])):
             if s["entry_number"] in already_sent or s["entry_number"] in queued:
                 continue
             queued.add(s["entry_number"])
@@ -1230,10 +1242,14 @@ def read_answers(cache_dir: Path, dataset_dir: Path, staff: dict[str, dict], sam
     from engine.facts import load_disclosures
     context = Context(staff, cached_lookup(dataset_dir, wanted), pattern, load_disclosures(Path(dataset_dir) / "records", staff))
     from engine.facts import entity_ties, latest_personal_entries
-    ties = entity_ties([(tid, [(d["document_id"], doc.trusted()) for d, doc in documents]) for tid, _, documents in stored], context)
+    trusted = [(tid, [(d["document_id"], doc.trusted()) for d, doc in documents]) for tid, _, documents in stored]
+    ties = entity_ties(trusted, context)
+    from engine.facts import notice_accounts_across_answers
+    shared = notice_accounts_across_answers(trusted, context)      # one account on the bank notices of two suppliers
     answers = []
     for tid, payload, documents in stored:
-        facts = answer_facts([(d["document_id"], doc) for d, doc in documents], tid, context, extra=ties.get(tid))
+        facts = answer_facts([(d["document_id"], doc) for d, doc in documents], tid, context,
+                             extra=(ties.get(tid) or []) + (shared.get(tid) or []))
         entry = context.entries.get(tid) or {}
         answers.append({
             "transaction_id": tid, "status": payload.get("status", "stored"), "unavailable": payload.get("unavailable") or [],

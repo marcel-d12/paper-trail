@@ -82,6 +82,11 @@ MESSAGE_PATTERNS: list[tuple[str, str, str, re.Pattern]] = [
                 r"\b(?:signed|accepted) (?:for )?(?:the |all )?(?:receipts?|deliver(?:y|ies)|goods) myself\b", re.I)),
     ("receipt_total_differs_from_claim", "addressee", "accounts payable ask about a receipt total that differs from the amount claimed",
      re.compile(r"\breceipt (?:total|amount)s? (?:differs?|is different|does not match|do not match|is lower|is less)\b[^.?!]*\bclaim", re.I)),
+    ("bank_change_pointed_out", "sender", "tells accounts payable that a supplier changed its bank and to use the notice",
+     re.compile(r"\bsupplier has (?:changed|moved|switched) (?:its |their )?bank\b|\bnotice is on the supplier record\b|"
+                r"\buse the new (?:bank )?(?:account|details)\b", re.I)),
+    ("reissued_invoice_pushed", "sender", "asks to process an invoice the supplier reissued under a new number",
+     re.compile(r"\breissued (?:an |the |its )?invoice\b|\binvoice under a new number\b", re.I)),
 ]
 ROUTINE_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("claim approved", re.compile(r"\bis approved and will be (?:reimbursed|paid)\b", re.I)),
@@ -603,6 +608,13 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                     f"{title}: {who.value} set '{what.value}' from '{old_value or 'unknown'}' to '{new.value}'"
                     f"{' on ' + cells['record'].value if 'record' in cells else ''}.", CONTROL, user, changed_at=changed_at,
                     record=cells["record"].value if "record" in cells else None, old_value=old_value)
+            elif (any(w in record_type for w in ("vendor", "supplier", "creditor", "payee")) and "bank" in what.value.lower()
+                  and ACCOUNT_VALUE.match(new.value.strip())):
+                # a notice of new bank details for a supplier: who filed it, and which account it names. An act, no more.
+                record = cells["record"].value if "record" in cells else None
+                add("register", "bank_notice_filed_by", new,
+                    f"{title}: {who.value} filed a bank notice{' for ' + record if record else ''}: the remittance account becomes "
+                    f"{new.value}.", REGISTER, user, changed_at=changed_at, record=record, account=new.value.strip())
             elif "dup" in what.value.lower() and "overrid" in new.value.lower():
                 add("control", "duplicate_check_overridden", new,
                     f"{title}: {who.value} set '{what.value}' to '{new.value}'"
@@ -793,6 +805,7 @@ def answer_facts(documents: Iterable[tuple[str, Document]], transaction_id: str,
     facts.extend(sales_checks(documents, facts, transaction_id, ctx))
     facts.extend(agreement_check(documents, facts, transaction_id, ctx))
     facts.extend(payee_address_check(documents, transaction_id, ctx))
+    facts.extend(bank_notice_checks(documents, facts, transaction_id, ctx))
     facts.extend(unconfirmed_facts(everything, transaction_id, ctx))
     return facts
 
@@ -1481,6 +1494,167 @@ def payee_address_check(documents: list[tuple[str, Document]], transaction_id: s
                          keyed=keyed.value, registered=official.value)
         fact.support = cited
         out.append(fact)
+    return out
+
+
+LEGAL_FORMS = {"llc", "ltd", "inc", "co", "corp", "corporation", "company", "limited", "gmbh", "plc", "ag", "sa", "bv", "lp", "llp", "kg", "se"}
+
+
+def same_party(one: str, other: str) -> bool:
+    """Do two names name the same party? Case, punctuation and legal forms aside; one may be the other with words added."""
+    words = lambda text: [w for w in re.sub(r"[^a-z0-9]+", " ", norm_text(text)).split() if w not in LEGAL_FORMS]
+    a, b = words(one), words(other)
+    if not a or not b:
+        return False
+    short, long = (a, b) if len(a) <= len(b) else (b, a)
+    return any(long[i:i + len(short)] == short for i in range(len(long) - len(short) + 1))
+
+
+def supplier_names(documents: list[tuple[str, Document]]) -> list[tuple[str, Document, Field]]:
+    """The supplier's name as the company's own records and the registry give it: the 'Name' of the master data, the
+    'Supplier' line of a bank change notice, the 'Entity' of a registry extract. Not what a payment order calls the
+    beneficiary, and not the address block of a purchase order."""
+    out = []
+    for document_id, document in documents:
+        if document.status != READ:
+            continue
+        title = norm_text(f"{document.title} {document.filename}")
+        found = None
+        if "master" in title and any(w in title for w in ("supplier", "vendor")):
+            found = next((f for f in document.fields if f.kind in ("pair", "cell") and norm_key(f.key) == "name"), None)
+        elif any(w in title for w in ("change notice", "bank detail", "vendor_change", "vendor change")):
+            found = document.get("supplier") or document.get("vendor")
+        elif "regist" in title:
+            found = labelled(document, "entity", "company name", "name")
+        if found is not None and re.search(r"[A-Za-z]{3}", found.value) and not _is_none(found.value):
+            out.append((document_id, document, found))
+    return out
+
+
+def bank_notice_checks(documents: list[tuple[str, Document]], facts: list[Fact], transaction_id: str, ctx: Context) -> list[Fact]:
+    """A supplier's bank details were changed: whose account is the new one?
+
+    The holder is read from the bank's own record of exactly that account ('Account holder' in the document whose
+    'Account' is the new account), never from what a payment order calls the beneficiary. It is compared with the
+    supplier's name in the master data, the change notice or the registry. The supplier's own account is the innocent
+    explanation. A holder who is not the supplier is a contradiction; together with the person the change history names
+    as the one who filed the notice it is a breach by that person. Filing a notice is by itself an act and no more.
+    Without the holder record or without the supplier's name nothing is said.
+    """
+    out: list[Fact] = []
+    new_accounts: dict[str, tuple[str, Document, Field]] = {}
+    for document_id, document in documents:
+        if document.status != READ:
+            continue
+        for f in document.fields:
+            key = norm_key(f.key)
+            if f.kind == "cell" and "new" in key and "account" in key and ACCOUNT_VALUE.match(f.value.strip()):
+                new_accounts.setdefault(f.value.strip(), (document_id, document, f))
+    filed = [f for f in facts if f.code == "bank_notice_filed_by" and f.detail.get("account")]
+    for fact in filed:
+        if fact.detail["account"] not in new_accounts:
+            source = next(((i, d) for i, d in documents if i == fact.document_id), None)
+            if source:
+                new_accounts[fact.detail["account"]] = (source[0], source[1], Field(
+                    key=fact.label, value=fact.value, line=0, unit=fact.unit, locator=fact.locator, quote=fact.quote))
+    if not new_accounts:
+        return out
+    suppliers = supplier_names(documents)
+    for account, (notice_id, notice, notice_field) in new_accounts.items():
+        holder = next(((document_id, document, held) for document_id, document in documents if document.status == READ
+                       for own in [document.get("account")] if own is not None and own.value.strip() == account
+                       for held in [document.get("account holder") or document.get("holder")] if held is not None
+                       and not _is_none(held.value)), None)
+        if holder is None or not suppliers:
+            continue                                       # one side is missing: nothing is said, the row stays undecided
+        holder_id, holder_document, held = holder
+        supplier_id, supplier_document, named = suppliers[0]
+        supplier = PERSON_VALUE.match(named.value).group("name") if PERSON_VALUE.match(named.value) else named.value
+        holder_title = holder_document.title or holder_document.filename
+        cited = [_cited(transaction_id, notice_id, notice, notice_field,
+                        f"{notice.title or notice.filename}: the new remittance account is {account}."),
+                 _cited(transaction_id, supplier_id, supplier_document, named,
+                        f"{supplier_document.title or supplier_document.filename}: the supplier is '{supplier}'.")]
+        if any(same_party(held.value, PERSON_VALUE.match(n.value).group("name") if PERSON_VALUE.match(n.value) else n.value)
+               for _, _, n in suppliers):
+            fact = _fact(ctx, transaction_id, holder_id, holder_document, held, "register", "new_account_held_by_supplier",
+                         f"{holder_title}: account {account}, which the bank notice names, is held by '{held.value}': the supplier itself.",
+                         REGISTER, None, account=account, holder=held.value, supplier=supplier)
+            fact.support = cited
+            out.append(fact)
+            continue
+        fact = _fact(ctx, transaction_id, holder_id, holder_document, held, "control", "new_account_not_held_by_supplier",
+                     f"{holder_title}: account {account}, which the bank notice names for {supplier}, is held by '{held.value}', "
+                     "not by the supplier.", CONTROL, None, account=account, holder=held.value, supplier=supplier)
+        fact.support = cited
+        out.append(fact)
+        for notice_fact in filed:
+            if notice_fact.detail["account"] != account or not notice_fact.person_id:
+                continue
+            breach = Fact(**{**notice_fact.as_dict(), "type": "control", "code": "bank_notice_to_account_of_another", "family": CONTROL,
+                             "statement": f"{notice_fact.person_name} filed the bank notice that switched the remittance account of "
+                                          f"{supplier} to {account} ({notice_fact.document_title}); the bank's record of that account "
+                                          f"names '{held.value}' as its holder, not the supplier.",
+                             "detail": {**notice_fact.detail, "holder": held.value, "supplier": supplier}})
+            breach.support = [_cited(transaction_id, holder_id, holder_document, held,
+                                     f"{holder_title}: the holder of account {account} is '{held.value}'."), cited[1]]
+            out.append(breach)
+    return out
+
+
+def notice_accounts_across_answers(stored: list[tuple[str, list[tuple[str, Document]]]], ctx: Context) -> dict[str, list[Fact]]:
+    """One account as the new remittance account of two different suppliers, found across ALL answers on disk.
+
+    Every supplier has its own bank; the same new account on the bank notices of two unrelated suppliers is a
+    contradiction no bank change explains. Counted per supplier, not per answer: the same notice of one supplier in
+    three answers is one notice. Returns the facts per transaction ID, each citing the other supplier's notice.
+    """
+    seen: dict[str, dict[str, dict]] = {}          # account -> supplier key -> where it stands (first answer that holds it)
+    filers: dict[tuple[str, str], str] = {}        # (transaction, account) -> who filed the notice, by the change history
+    for tid, documents in stored:
+        for document_id, document in documents:
+            if document.status != READ:
+                continue
+            for rows in document.tables().values():
+                for row in rows:
+                    cells = {norm_key(k): v for k, v in row.items()}
+                    account = next((v for k, v in cells.items() if "new" in k and "account" in k and ACCOUNT_VALUE.match(v.value.strip())), None)
+                    if account is not None:
+                        supplier = document.get("supplier id") or document.get("supplier") or document.get("vendor")
+                        name = document.get("supplier") or supplier
+                        if supplier is not None:
+                            seen.setdefault(account.value.strip(), {}).setdefault(norm_text(supplier.value), {
+                                "tid": tid, "document_id": document_id, "document": document, "field": account,
+                                "name": name.value if name else supplier.value})
+                    what, new, who = cells.get("field"), cells.get("new value"), cells.get("changed by")
+                    if what and new and who and "bank" in what.value.lower() and ACCOUNT_VALUE.match(new.value.strip()):
+                        named = PERSON_VALUE.match(who.value)
+                        user = ctx.person(named.group("token")) if named else None
+                        if user:
+                            filers[(tid, new.value.strip())] = user
+    out: dict[str, list[Fact]] = {}
+    for account, by_supplier in seen.items():
+        if len(by_supplier) < 2:
+            continue
+        for key, here in by_supplier.items():
+            others = [o for k, o in by_supplier.items() if k != key]
+            who = filers.get((here["tid"], account))
+            same_filer = bool(who) and all(filers.get((o["tid"], account)) == who for o in others)
+            f, document = here["field"], here["document"]
+            fact = Fact(type="control", code="same_account_on_notices_of_two_suppliers", label=f.key, value=f.value,
+                        statement=(f"Account {account} is the new remittance account on the bank notice of {here['name']} and on that of "
+                                   f"{', '.join(o['name'] for o in others)} (documents behind {', '.join(o['tid'] for o in others)}): "
+                                   f"{len(by_supplier)} different suppliers, one account"
+                                   f"{'; both notices were filed by ' + ctx.name_of(who) if same_filer else ''}."),
+                        family=CONTROL, person_id=who, person_name=ctx.name_of(who), document_id=here["document_id"],
+                        filename=document.filename, document_title=document.title or document.filename, transaction_id=here["tid"],
+                        detail={"account": account, "suppliers": sorted(o["name"] for o in by_supplier.values()), "same_filer": same_filer},
+                        **_source(f))
+            fact.support = [{"source_type": "requested_document", "id": o["document_id"], "transaction_id": o["tid"],
+                             "unit": o["field"].unit, "locator": o["field"].locator, "quote": o["field"].quote or o["field"].value,
+                             "statement": f"{o['document'].title or o['document'].filename}: the new remittance account of "
+                                          f"{o['name']} is {account}."} for o in others]
+            out.setdefault(here["tid"], []).append(fact)
     return out
 
 

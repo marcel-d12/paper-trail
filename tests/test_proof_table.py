@@ -133,7 +133,7 @@ def names(result):
 def test_the_table_has_a_row_for_every_kind_the_engine_decides():
     table = proof.explanation_table()
     assert [r["key"] for r in table] == ["self_approval", "interest", "early_payment", "goods_past_stores", "duplicate_payment",
-                                         "expense_claims", "payee_not_in_master", "sale_without_shipment", "credit_note",
+                                         "bank_details_changed", "expense_claims", "payee_not_in_master", "sale_without_shipment", "credit_note",
                                          "stock_count", "split_orders", "costs_to_fixed_assets", "payroll_gap"]
     assert all(r["clearing_scope"] == "case" for r in table)
     # one measured exception: a supplier paid within days as a rule that turns out to have short terms lowers its siblings
@@ -233,12 +233,14 @@ def test_duplicate_payment_holds_with_an_adjustment_and_is_refuted_only_by_anoth
     assert outcome(clerk, "duplicate_payment") == proof.UNDECIDED and clerk["level"] == 2
     assert "overrode the duplicate check on 1 invoice(s)" in clerk["note"] and "Capped" not in clerk["note"]
     assert clerk["explanation"]["follow_up"] == "any" and names(clerk) == [proof.RATIO_BREACH]
-    # once the payment record shows the supplier's own account there is nothing left to ask for
+    # once the payment record shows the supplier's own account the money reached the supplier itself: a repeated billing or
+    # an error, from which nobody else gained. That holds, override or not (the practice API did not establish such a person).
     paid_right = facts_of({"history.csv": DUPLICATE_HISTORY, "master.csv": VENDOR_MASTER,
                            "payment.csv": PAID_ELSEWHERE.replace("ACCT-000111222", "ACCT-000999000")})
     assert "payment_to_suppliers_own_account" in codes(paid_right) and "payment_to_other_account" not in codes(paid_right)
     settled = proof.assess("U1", paid_right, rules=rules, free_checks={"duplicate_payment": proof.REFUTED})
-    assert outcome(settled, "duplicate_payment") == proof.UNDECIDED and settled["explanation"]["follow_up"] == "none"
+    assert outcome(settled, "duplicate_payment") == proof.HOLDS and "reached the supplier itself" in settled["note"]
+    assert outcome(proof.assess("U1", paid_right, rules=["invoice_repeats_amount"]), "duplicate_payment") == proof.HOLDS
 
 
 # ---- expense claims and the claimant's own account ------------------------------------------------------------------------

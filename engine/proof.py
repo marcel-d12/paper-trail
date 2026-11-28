@@ -44,7 +44,10 @@ BREACH_CODES = {"approval_route_override", "prepared_and_approved_by_same_person
                 "billing_release_overridden", "release_hold_lifted",
                 # two contradictions (not acts): the approval stands in one person's name and was recorded by another;
                 # the payee was keyed under an address that is not the registered address of that company
-                "approval_recorded_in_anothers_name", "payee_address_differs_from_registry"}
+                "approval_recorded_in_anothers_name", "payee_address_differs_from_registry",
+                # a bank notice filed by a named person switched a supplier's payments to an account the supplier does not hold
+                # (filing a notice is an act; the fact exists only together with the contradiction on the account)
+                "bank_notice_to_account_of_another"}
 RELEASE_CODES = {"billing_release_overridden", "release_hold_lifted"}
 SELF_APPROVAL_CODES = {"prepared_and_approved_by_same_person", "approval_recorded_by_preparer", "approval_set_by_preparer"}
 DECLARED, DECLARED_LATE = "interest_disclosed", "interest_disclosed_late"
@@ -59,6 +62,8 @@ PAYROLL_RULES = {"payroll_gap", "pay_after_final_pay", "headcount_control_total"
 EARLY_PAYMENT_RULES = {"fast_payment", "supplier_paid_within_days", "new_supplier_paid_within_days"}
 # single odd amounts just under the threshold (rule 50) and the other near-threshold claims (rule 55) ask the same question
 EXPENSE_RULES = {"expense_claims", "claims_near_threshold"}
+# an invoice entered or paid twice (rule 21) and an invoice that repeats an earlier amount under another number (rule 28)
+REPEAT_RULES = {"duplicate_payment", "invoice_repeats_amount"}
 SHIPMENT_RULES = {"sale_not_shipped_or_unpaid", "year_end_outlier_invoice"}
 PERIOD_END_RULES = {"year_end_outlier_invoice"}
 CREDIT_RULES = {"credit_after_year_end"}
@@ -72,7 +77,8 @@ BREACH_SOURCE = {"duplicate_check_overridden": "the override records", "payee_ac
                  "payroll_record_changed_after_leave": "the change records", "payment_to_other_account": "the payment records",
                  "own_order_accepted_without_stores_log": "the goods receipt and the stores log",
                  "billing_release_overridden": "the release records", "release_hold_lifted": "the release records",
-                 "payee_address_differs_from_registry": "the payee record against the registry"}
+                 "payee_address_differs_from_registry": "the payee record against the registry",
+                 "bank_notice_to_account_of_another": "the bank notice and the holder of the new account"}
 LEVEL_NAMES = ["anomaly only", "control breach documented", "a document names the person",
                "innocent explanation refuted", "two independent sources agree"]
 
@@ -145,14 +151,26 @@ EXPLANATIONS: list[dict[str, str]] = [
      "probe_if_correct": "accepting one's own goods order past the stores, with the mails that go with it, is enough to hold the "
                          "requester responsible even without a tie to the supplier",
      "probe_if_wrong": "the bypass and the mails are acts in the role: it needs a tie between the requester and the supplier"},
-    {"key": "duplicate_payment", "situation": "an invoice was entered or paid twice",
-     "innocent": "the duplicate was a slip and was caught: a refund, credit or correction is recorded",
-     "holds": "the ledger or the voucher records a refund, credit or later adjustment",
+    {"key": "duplicate_payment", "situation": "an invoice was entered or paid twice, or repeats an earlier amount under another number",
+     "innocent": "a slip that was caught (a refund, credit or correction is recorded), or a repeated billing or an error that "
+                 "nobody but the supplier gained from: the money went to the supplier's own account",
+     "holds": "the ledger or the voucher records a refund, credit or later adjustment; or the payment went to the remittance "
+              "account of the supplier's master data (or to a new account the supplier itself holds) and no bank notice names "
+              "another holder",
      "refuted": "a document shows the payment went to an account that is not the supplier's own, keyed by or tied to the person",
      "undecided": "the duplicate check was overridden, once or several times, and no correction is recorded: the person who "
                   "overrode it bypassed a control (level 2), but the money went to the supplier's own account and nothing shows "
                   "who benefits. On the practice case a person with three such overrides was not responsible",
      "follow_up": "any"},
+    {"key": "bank_details_changed", "situation": "a supplier's bank details were changed and payments went to the new account",
+     "innocent": "the supplier really changed its bank: the new account is the supplier's own",
+     "holds": "the bank's own record of the new account names the supplier as its holder",
+     "refuted": "the holder of the new account is not the supplier, and the change history names who filed the bank notice: that "
+                "person carries it. The same account on the notice of a second supplier, or that person's mail pointing accounts "
+                "payable to the notice, is the second source",
+     "undecided": "the holder of the new account or the supplier's name is not on file; or the holder is not the supplier but no "
+                  "document names who filed the notice. Whoever entered or paid the invoices followed the notice and stays on the lines",
+     "follow_up": "any", "entries_of": "invoice_repeats_amount"},
     {"key": "expense_claims", "situation": "an employee's expense claims stand out",
      "innocent": "the claims are what was spent, or the overclaim was repaid",
      "holds": "a repayment or later adjustment is recorded",
@@ -318,11 +336,13 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
 
     def decide(key: str, outcome: str, why: str, used: list[Any] | None = None, source: str | None = None,
                free_rule: str | None = None, sources: dict[str, list[Any]] | None = None, blocks: bool = False,
-               follow_up: str | None = None) -> None:
+               follow_up: str | None = None, scoped: bool = False) -> None:
         """``sources`` names further sources a refutation rests on (for level 4); ``blocks`` marks an undecided row that
         rests on a documented breach by this very person: no other row may clear them while it stands; ``follow_up``
-        replaces the row's own answer to "can a further entry of this case decide it?"."""
-        decided.append({"key": key, "outcome": outcome, "why": why, "used": list(used or []), "source": source,
+        replaces the row's own answer to "can a further entry of this case decide it?"; ``scoped`` marks a holding row
+        that answers only its own question (the new account is the supplier's): it clears nobody while another row of
+        the case is still undecided."""
+        decided.append({"key": key, "outcome": outcome, "why": why, "used": list(used or []), "source": source, "scoped": scoped,
                         "free_rule": free_rule, "follow_up": follow_up or EXPLANATION_BY_KEY[key]["follow_up"],
                         "sources": {name: list(fs) for name, fs in (sources or {}).items() if fs}, "blocks": blocks})
 
@@ -462,19 +482,55 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
                    + ("the stores booked it in, but the stated terms do not explain the payment date" if logged
                       else "what the stores saw of it is not on the documents"))
 
-    if "duplicate_payment" in rules:
+    # ---- a supplier's bank details were changed: whose account is the new one, and who filed the notice?
+    notices = with_code({"bank_notice_filed_by", "bank_details_changed"})
+    foreign, supplier_holds = with_code({"new_account_not_held_by_supplier"}), with_code({"new_account_held_by_supplier"})
+    if notices or foreign or supplier_holds:
+        my_notice = with_code({"bank_notice_to_account_of_another"}, my_breaches)
+        shared = mine_or_nobody(with_code({"same_account_on_notices_of_two_suppliers"}))
+        pointed = with_code({"bank_change_pointed_out"}, mine)
+        pushed = with_code({"reissued_invoice_pushed"}, mine)
+        if foreign and my_notice:
+            decide("bank_details_changed", REFUTED, said(my_notice, 1)
+                   + (" " + said(shared, 1) if shared else "")
+                   + (f" {who} told accounts payable that the supplier had changed bank and to use the notice" if pointed else ""),
+                   my_notice + foreign[:1] + shared[:1] + pointed[:1] + pushed[:1], "the bank notice and the holder of the new account",
+                   sources={"the same account on another supplier's notice": shared, "the correspondence": pointed})
+        elif supplier_holds and not foreign:
+            decide("bank_details_changed", HOLDS, said(supplier_holds, 1), supplier_holds[:1], "the holder of the new account", scoped=True)
+        elif foreign:
+            filers = sorted({str(_opt(f, "person_name")) for f in with_code({"bank_notice_to_account_of_another"}) if _opt(f, "person_name")})
+            decide("bank_details_changed", UNDECIDED, said(foreign, 1) + (f" The notice was filed by {', '.join(filers)}, not by {who}: "
+                   f"whoever entered or paid the invoices followed it" if filers else " No document names who filed the notice"),
+                   foreign[:1], follow_up="none")
+        else:
+            decide("bank_details_changed", UNDECIDED, "a bank notice changed the supplier's remittance account; the bank's record of "
+                   "the new account's holder, or the supplier's name, is not among the documents", notices[:1])
+
+    if rules & REPEAT_RULES:
         adjusted = with_code({"later_adjustment_recorded"})
         elsewhere = with_code({"payment_to_other_account"})
         overrides = with_code({"duplicate_check_overridden"}, my_breaches)
         own_account = with_code({"payment_to_suppliers_own_account"})
         records = sorted({str((_get(f, "detail") or {}).get("record") or _get(f, "document_id")) for f in overrides})
-        if adjusted or free.get("duplicate_payment") == HOLDS:
+        # the money reached the supplier itself: its master-data account, or a new account the supplier holds; and no
+        # payment on file went to an account somebody else holds
+        to_supplier = (own_account or supplier_holds) and not foreign and (not elsewhere or supplier_holds)
+        if adjusted or any(free.get(rule) == HOLDS for rule in REPEAT_RULES):
             decide("duplicate_payment", HOLDS, _get(adjusted[0], "statement") if adjusted else
                    "the ledger records a refund or correction for this invoice", adjusted, "the payment records")
         elif elsewhere and (identity or any(f in my_breaches for f in elsewhere)):
             keyed = [f for f in mine if keyed_the_account(f)]
             decide("duplicate_payment", REFUTED, "a document shows the payment went to an account that is not the supplier's own"
                    + (f", keyed by hand by {who}" if keyed and not identity else ""), elsewhere + keyed, "the payment records")
+        elif to_supplier:
+            decide("duplicate_payment", HOLDS, said((own_account or supplier_holds), 1) + " The money reached the supplier itself: a "
+                   "repeated billing or an error, from which nobody else gained"
+                   + (f" ({who} overrode the duplicate check, which is an act in the role)" if overrides else ""),
+                   (own_account or supplier_holds)[:1] + overrides[:1], "the payment records")
+        elif elsewhere:
+            decide("duplicate_payment", UNDECIDED, said(elsewhere, 1) + f" Nothing shows that {who} keyed that account or is tied to it",
+                   elsewhere[:1], follow_up="none")
         elif overrides:
             # the payment record is all a further entry could add; once it shows the supplier's own account, nothing is left to ask
             decide("duplicate_payment", UNDECIDED,
@@ -624,7 +680,8 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
                    "caused it" if after else EXPLANATION_BY_KEY["payroll_gap"]["undecided"])
 
     refuted = [d for d in decided if d["outcome"] == REFUTED]
-    holding = [d for d in decided if d["outcome"] == HOLDS]
+    still_open = [d for d in decided if d["outcome"] == UNDECIDED]
+    holding = [d for d in decided if d["outcome"] == HOLDS and not (d["scoped"] and still_open)]
     # an undecided row that rests on this person's own documented breach is not cleared away by another row
     blocked = any(d["outcome"] == UNDECIDED and d["blocks"] for d in decided)
     if blocked:
