@@ -1,0 +1,367 @@
+"""Read one stored document into fields, by code.
+
+The documents behind a ledger entry are mostly machine-written HTML and CSV
+with labelled values. Code can read those exactly, so no language model is
+involved here: every field keeps its file, its physical line and the verbatim
+text. What code cannot read (an image, a PDF without a text layer) is returned
+as "unreadable by code, needs a vision read" with no fields at all. Nothing is
+ever guessed.
+
+Pure functions, no network, no database.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+from dataclasses import asdict, dataclass, field
+from html.parser import HTMLParser
+from pathlib import Path
+
+from engine.parse import html_text_lines, parse_record_csv
+
+READ = "read"
+UNREADABLE = "unreadable by code, needs a vision read"
+MISSING = "file missing"
+
+
+@dataclass
+class Field:
+    """One labelled value of a document, with where it stands."""
+
+    key: str                 # the label, verbatim
+    value: str               # the value, verbatim (whitespace collapsed)
+    line: int                # physical line in the file (HTML source line, CSV line, or line within a PDF page)
+    kind: str = "pair"       # pair | cell | heading | text
+    unit: str = "line"       # line | page  (the contract's locator unit)
+    locator: str = ""        # the contract's locator value
+    quote: str = ""          # the text to cite: the raw CSV line, or the value as it stands in the HTML
+    section: str = ""        # the heading the field stands under
+    table: int = 0           # running number of the table inside the document (cells only)
+    row: int = 0             # row inside that table, 1-based (cells only)
+    parts: list[str] = field(default_factory=list)  # the separate text pieces of a multi-line value
+
+
+@dataclass
+class Document:
+    path: str
+    filename: str
+    content_type: str
+    status: str
+    title: str = ""
+    fields: list[Field] = field(default_factory=list)
+    text_lines: list[tuple[int, str]] = field(default_factory=list)
+
+    def pairs(self) -> list[Field]:
+        return [f for f in self.fields if f.kind == "pair"]
+
+    def get(self, key: str) -> Field | None:
+        """First pair whose label equals ``key`` (case and trailing colon ignored)."""
+        want = norm_key(key)
+        return next((f for f in self.fields if f.kind == "pair" and norm_key(f.key) == want), None)
+
+    def tables(self) -> dict[int, list[dict[str, Field]]]:
+        """Cells grouped as table -> rows -> {column label: field}."""
+        out: dict[int, dict[int, dict[str, Field]]] = {}
+        for f in self.fields:
+            if f.kind == "cell":
+                out.setdefault(f.table, {}).setdefault(f.row, {})[f.key] = f
+        return {t: [rows[r] for r in sorted(rows)] for t, rows in out.items()}
+
+    def summary(self) -> dict:
+        return {"filename": self.filename, "content_type": self.content_type, "status": self.status,
+                "title": self.title, "fields": len(self.fields)}
+
+    def as_dict(self) -> dict:
+        return {**self.summary(), "path": self.path, "field_list": [asdict(f) for f in self.fields]}
+
+
+def norm_key(key: str) -> str:
+    return " ".join(key.strip().rstrip(":").lower().split())
+
+
+def squash(text: str) -> str:
+    return " ".join(text.replace("\xa0", " ").split())
+
+
+# ---- HTML ---------------------------------------------------------------------------------
+
+VOID = {"br", "img", "hr", "meta", "link", "input", "col", "area", "base", "source", "wbr", "embed", "track", "param"}
+SKIP = {"script", "style", "head", "svg", "title", "template"}
+HEADINGS = {"h1", "h2", "h3", "h4"}
+LABEL_CLASSES = {"lb", "label", "key"}
+INLINE_SEPARATORS = "·|•:;,–-"
+
+
+class _Node:
+    __slots__ = ("tag", "classes", "children", "line")
+
+    def __init__(self, tag: str, classes: set[str], line: int) -> None:
+        self.tag, self.classes, self.line = tag, classes, line
+        self.children: list["_Node | tuple[int, str]"] = []
+
+    def elements(self) -> list["_Node"]:
+        return [c for c in self.children if isinstance(c, _Node)]
+
+    def pieces(self) -> list[tuple[int, str]]:
+        """Every text piece below this node as (line, text), in document order."""
+        out: list[tuple[int, str]] = []
+        for child in self.children:
+            if isinstance(child, _Node):
+                if child.tag not in SKIP:
+                    out.extend(child.pieces())
+            else:
+                text = squash(child[1])
+                if text:
+                    out.append((child[0], text))
+        return out
+
+    def text(self) -> str:
+        return " ".join(t for _, t in self.pieces())
+
+    def first_line(self) -> int:
+        pieces = self.pieces()
+        return pieces[0][0] if pieces else self.line
+
+
+class _Tree(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.root = _Node("#root", set(), 1)
+        self.stack = [self.root]
+
+    def handle_starttag(self, tag, attrs):
+        classes = set((dict(attrs).get("class") or "").split())
+        node = _Node(tag, classes, self.getpos()[0])
+        self.stack[-1].children.append(node)
+        if tag not in VOID:
+            self.stack.append(node)
+
+    def handle_startendtag(self, tag, attrs):
+        classes = set((dict(attrs).get("class") or "").split())
+        self.stack[-1].children.append(_Node(tag, classes, self.getpos()[0]))
+
+    def handle_endtag(self, tag):
+        for depth in range(len(self.stack) - 1, 0, -1):
+            if self.stack[depth].tag == tag:
+                del self.stack[depth:]
+                return
+
+    def handle_data(self, data):
+        if not data.strip():
+            return
+        line = self.getpos()[0]
+        lead = len(data) - len(data.lstrip())
+        self.stack[-1].children.append((line + data[:lead].count("\n"), data))
+
+
+class _HtmlFields:
+    """Walks the tree and turns labelled values, key-value rows and header tables into fields."""
+
+    def __init__(self) -> None:
+        self.fields: list[Field] = []
+        self.section = ""
+        self.title = ""
+        self.tables = 0
+
+    def add(self, key: str, node: _Node | None, kind: str = "pair", value: str | None = None, line: int | None = None,
+            table: int = 0, row: int = 0) -> None:
+        key = squash(key)
+        if kind == "pair":
+            key = key.rstrip(":").strip()
+        text = squash(value if value is not None else (node.text() if node else ""))
+        if kind in ("pair", "cell") and (not key or not text):
+            return
+        where = line if line is not None else (node.first_line() if node else 0)
+        parts = [t for _, t in node.pieces()] if node is not None and value is None else [text]
+        self.fields.append(Field(key=key, value=text, line=where, kind=kind, unit="line", locator=str(where), quote=text,
+                                 section=self.section, table=table, row=row, parts=parts))
+
+    def walk(self, node: _Node) -> None:
+        children = node.elements()
+        index = 0
+        while index < len(children):
+            child = children[index]
+            index += 1
+            if child.tag in SKIP:
+                continue
+            if child.tag in HEADINGS:
+                text = child.text()
+                if text:
+                    self.section = text
+                    self.title = self.title or text
+                    self.add("heading", child, kind="heading")
+                continue
+            if child.tag == "table":
+                self.table(child)
+                continue
+            if child.classes & LABEL_CLASSES or child.tag == "dt":
+                if index < len(children):
+                    self.add(child.text(), children[index])
+                    index += 1
+                continue
+            if self.inline_pairs(child):
+                continue
+            if child.tag == "p":
+                self.add("text", child, kind="text")
+                continue
+            self.walk(child)
+
+    def inline_pairs(self, node: _Node) -> bool:
+        """``Label <b>value</b> · Label <b>value</b>`` inside one element."""
+        if node.tag in ("table", "tr", "td", "th", "thead", "tbody") or not any(
+                isinstance(c, _Node) and c.tag in ("b", "strong") for c in node.children):
+            return False
+        if any(isinstance(c, _Node) and c.tag not in ("b", "strong", "br", "span") for c in node.children):
+            return False
+        pending, found = "", False
+        for child in node.children:
+            if isinstance(child, _Node):
+                if child.tag in ("b", "strong") and pending:
+                    self.add(pending, child)
+                    found, pending = True, ""
+                elif child.tag == "span":
+                    pending = squash(child.text()).strip(INLINE_SEPARATORS + " ")
+            else:
+                pending = squash(child[1]).strip(INLINE_SEPARATORS + " ")
+        return found
+
+    def table(self, table: _Node) -> None:
+        rows: list[tuple[_Node, bool]] = []  # (row, stands in thead)
+
+        def collect(node: _Node, in_head: bool) -> None:
+            for child in node.elements():
+                if child.tag == "tr":
+                    rows.append((child, in_head))
+                elif child.tag in ("thead", "tbody", "tfoot"):
+                    collect(child, child.tag == "thead")
+
+        collect(table, False)
+        header: list[str] | None = None
+        number = 0
+        row_number = 0
+        for row, in_head in rows:
+            cells = [c for c in row.elements() if c.tag in ("th", "td")]
+            if not cells:
+                continue
+            tags = [c.tag for c in cells]
+            if tags == ["th", "td"]:                       # a key-value row
+                self.add(cells[0].text(), cells[1])
+                continue
+            if header is None and len(cells) >= 2 and (in_head or all(t == "th" for t in tags)):
+                header = [squash(c.text()) for c in cells]
+                self.tables += 1
+                number = self.tables
+                continue
+            if header is not None and len(cells) == len(header):
+                row_number += 1
+                for label, cell in zip(header, cells):
+                    self.add(label or "column", cell, kind="cell", table=number, row=row_number)
+                continue
+            if len(cells) == 2:                            # a label and a value without a header, e.g. a total line
+                self.add(cells[0].text(), cells[1])
+
+
+def read_html(text: str) -> tuple[str, list[Field], list[tuple[int, str]]]:
+    tree = _Tree()
+    tree.feed(text)
+    tree.close()
+    walker = _HtmlFields()
+    walker.walk(tree.root)
+    return walker.title, walker.fields, html_text_lines(text)
+
+
+# ---- CSV ----------------------------------------------------------------------------------
+
+def read_csv(text: str) -> tuple[str, list[Field]]:
+    record = parse_record_csv(text)
+    raw = text.split("\n")
+    line_text = lambda n: raw[n - 1].rstrip("\r") if 0 < n <= len(raw) else ""
+    fields: list[Field] = []
+    title = ""
+    if not record.meta and record.header and len(record.header) <= 2 and all(len(cells) <= 2 for _, cells in record.rows):
+        # a file of label,value lines without a table below it
+        record.meta = [(line, cells[0], cells[1] if len(cells) > 1 else "")
+                       for line, cells in [(record.header_line, record.header)] + record.rows]
+        record.header, record.rows = [], []
+    for line, key, value in record.meta:
+        if not key.strip():
+            continue
+        if norm_key(key) == "record" and not title:
+            title = squash(value)
+        if value.strip():
+            fields.append(Field(key=squash(key), value=squash(value), line=line, kind="pair", unit="line",
+                                locator=str(line), quote=line_text(line), parts=[squash(value)]))
+    header = [squash(h) for h in record.header]
+    for number, (line, cells) in enumerate(record.rows, start=1):
+        for label, cell in zip(header, cells):
+            if cell.strip():
+                fields.append(Field(key=label or "column", value=squash(cell), line=line, kind="cell", unit="line",
+                                    locator=str(line), quote=line_text(line), table=1, row=number, parts=[squash(cell)]))
+    return title, fields
+
+
+# ---- PDF ----------------------------------------------------------------------------------
+
+def read_pdf(raw: bytes) -> list[Field]:
+    from pypdf import PdfReader
+
+    fields: list[Field] = []
+    reader = PdfReader(io.BytesIO(raw))
+    for page_number, page in enumerate(reader.pages, start=1):
+        try:
+            text = page.extract_text() or ""
+        except Exception:
+            text = ""
+        for line_number, line in enumerate((l for l in text.splitlines() if l.strip()), start=1):
+            value = squash(line)
+            fields.append(Field(key="text", value=value, line=line_number, kind="text", unit="page",
+                                locator=f"{page_number} line {line_number}", quote=value, parts=[value]))
+    return fields
+
+
+# ---- one entry point ----------------------------------------------------------------------
+
+def sniff(raw: bytes, filename: str, content_type: str) -> str:
+    kind = (content_type or "").split(";")[0].strip().lower()
+    name = filename.lower()
+    if raw[:4] == b"%PDF" or kind == "application/pdf" or name.endswith(".pdf"):
+        return "pdf"
+    if kind.startswith("image/") or raw[:3] == b"\xff\xd8\xff" or raw[:8] == b"\x89PNG\r\n\x1a\n" or name.endswith(
+            (".jpg", ".jpeg", ".png", ".gif", ".tif", ".tiff", ".webp", ".bmp")):
+        return "image"
+    head = raw[:400].lstrip().lower()
+    if kind == "text/html" or name.endswith((".html", ".htm")) or head.startswith((b"<!doctype html", b"<html")):
+        return "html"
+    if kind in ("text/csv", "text/plain") or name.endswith((".csv", ".txt")):
+        return "csv"
+    return "unknown"
+
+
+def read_bytes(raw: bytes, filename: str, content_type: str = "", path: str = "") -> Document:
+    kind = sniff(raw, filename, content_type)
+    document = Document(path=path, filename=filename, content_type=content_type or kind, status=READ)
+    try:
+        if kind == "html":
+            document.title, document.fields, document.text_lines = read_html(raw.decode("utf-8-sig", errors="replace"))
+        elif kind == "csv":
+            document.title, document.fields = read_csv(raw.decode("utf-8-sig", errors="replace"))
+        elif kind == "pdf":
+            document.fields = read_pdf(raw)
+            if not document.fields:
+                document.status = UNREADABLE
+        else:
+            document.status = UNREADABLE
+    except Exception as error:  # a broken file is reported, never patched up
+        document.fields = []
+        document.status = f"{UNREADABLE} ({type(error).__name__})"
+    return document
+
+
+def read_document(path: Path | str | None, filename: str | None = None, content_type: str = "") -> Document:
+    """Read one stored document. A missing file is a status, not an error."""
+    if not path or not Path(path).is_file():
+        return Document(path=str(path or ""), filename=filename or (Path(path).name if path else ""),
+                        content_type=content_type, status=MISSING)
+    path = Path(path)
+    return read_bytes(path.read_bytes(), filename or path.name, content_type, str(path))
