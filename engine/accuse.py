@@ -14,12 +14,19 @@ once with right or wrong, so a probe can ask it whether one kind of evidence mea
 is NOT proven, labelled as such, with what a "correct" and a "wrong" answer would teach. On any other dataset an
 unproven accusation would simply count against us, so this module refuses probes there.
 
+Calibration questions (``--calibration``) are probes built from a spec by ``engine.probes``: one person and one
+hypothesis each, so that the practice API's count of matching entries is about one thing. They are the only drafts
+that may be sent in one go (``--all``), and the answers are kept in ``calibration_verdicts.json``.
+
 Usage:
     uv run python -m engine.accuse data/practice                      # list the drafts
     uv run python -m engine.accuse data/practice --person 123456      # show one draft
     uv run python -m engine.accuse data/practice --person 123456 --send
     uv run python -m engine.accuse data/practice --probe              # list the calibration probes (practice only)
     uv run python -m engine.accuse data/practice --probe --person 123456
+    uv run python -m engine.accuse data/practice --calibration        # list the calibration questions (practice only)
+    uv run python -m engine.accuse data/practice --calibration --id <question>
+    uv run python -m engine.accuse data/practice --calibration --all --send
 """
 
 from __future__ import annotations
@@ -27,19 +34,24 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 from engine.config import load_config
 from engine.env import env
+from engine.probes import OUTPUT as CALIBRATION_FILE
+from engine.probes import VERDICTS as VERDICTS_FILE
 
 
 PROBE_DATASET = "practice"
 
 
-def load_drafts(dataset_dir: Path, probe: bool = False) -> list[dict]:
-    path = dataset_dir / ("probe_drafts.json" if probe else "accusation_drafts.json")
+def load_drafts(dataset_dir: Path, probe: bool = False, calibration: bool = False) -> list[dict]:
+    name = CALIBRATION_FILE if calibration else "probe_drafts.json" if probe else "accusation_drafts.json"
+    path = dataset_dir / name
     if not path.exists():
-        raise SystemExit(f"No drafts yet: {path} is missing. Run the exporter first.")
+        how = "Run engine.probes with the spec first." if calibration else "Run the exporter first."
+        raise SystemExit(f"No drafts yet: {path} is missing. {how}")
     return json.loads(path.read_text(encoding="utf-8")).get("drafts", [])
 
 
@@ -63,6 +75,74 @@ def describe(draft: dict) -> str:
     ])
 
 
+def make_client(dataset: str):
+    from sampling.client import LiveTransport, SampleClient  # imported late: a dry run needs no token
+
+    caps = load_config().get("request_cap", {})
+    return SampleClient(LiveTransport(dataset, token=env("CORTEA_TOKEN")), case=dataset,
+                        cap=int(caps.get(dataset, caps.get("default", 60))))
+
+
+def verdict_line(draft: dict, answer: dict) -> str:
+    if answer.get("error"):
+        return f"{draft['calibration_id']:28} {draft['name']:22} NOT SENT: {answer['error']}"
+    if answer.get("correct"):
+        result = f"CORRECT  {answer.get('entries_matched')} of {answer.get('entries_cited')} cited entries are part of what this person did"
+    else:
+        result = "wrong    not responsible, or none of the cited entries is part of what they did"
+    return f"{draft['calibration_id']:28} {draft['name']:22} {result}"
+
+
+def calibration(dataset_dir: Path, drafts: list[dict], *, question: str | None, everything: bool, send: bool,
+                client_factory=make_client) -> int:
+    """List, show or send calibration questions. Sending is Marcel's step, for the practice case only."""
+    if question:
+        chosen = [d for d in drafts if d.get("calibration_id") == question]
+        if len(chosen) != 1:
+            print(f"Expected exactly one calibration question with the id {question}, found {len(chosen)}.", file=sys.stderr)
+            return 2
+        print(describe(chosen[0]))
+    else:
+        chosen = drafts if everything else []
+        if not drafts:
+            print("No calibration question is available.")
+        for draft in drafts:
+            control = "  [control: we hold this person cleared]" if draft.get("control") else ""
+            print(f"{draft['calibration_id']:28} {draft['name']:22} {draft['employee_id']:>7}  "
+                  f"{len(draft['transaction_ids']):3} entries, {len(draft['document_ids']):2} documents{control}")
+            print(f"{'':28} {draft.get('situation', '')}")
+    if not send:
+        print("\nDry run: nothing was sent. Add --send to send (Marcel only): --id <question> for one, --all for every question.")
+        return 0
+    if not chosen:
+        print("Nothing chosen: --send needs --id <question> or --all.", file=sys.stderr)
+        return 2
+
+    client = client_factory(dataset_dir.name)
+    verdicts_path = dataset_dir / VERDICTS_FILE
+    verdicts = json.loads(verdicts_path.read_text(encoding="utf-8")) if verdicts_path.exists() else []
+    print("\nAnswers of the practice API:")
+    for draft in chosen:
+        try:
+            answer = client.accuse(
+                name=draft["name"], employee_id=str(draft["employee_id"]), transaction_ids=draft["transaction_ids"],
+                document_ids=draft["document_ids"], reasoning=draft["reasoning"], approved_by_marcel=True,
+                replace=True)   # one person may be asked about several hypotheses
+        except Exception as error:   # one refused question must not stop the others; nothing is retried
+            answer = {"error": f"{type(error).__name__}: {str(error)[:300]}"}
+        print(verdict_line(draft, answer), flush=True)
+        verdicts.append({"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "calibration_id": draft["calibration_id"],
+                         "person_id": draft.get("person_id"), "name": draft["name"], "employee_id": draft["employee_id"],
+                         "transaction_ids": draft["transaction_ids"], "hypothesis": draft.get("situation"),
+                         "control": bool(draft.get("control")), "answer": answer})
+        verdicts_path.write_text(json.dumps(verdicts, indent=1, ensure_ascii=False), encoding="utf-8")
+    last = next((v["answer"] for v in reversed(verdicts) if not v["answer"].get("error")), {})
+    if last:
+        print(f"\nPractice case now: {last.get('found')} of {last.get('culprits')} found, {last.get('wrong')} wrong accusation(s).")
+    print(f"Answers kept in {verdicts_path} and in the request ledger.")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("dataset_dir", type=Path)
@@ -70,13 +150,23 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--send", action="store_true", help="send the accusation (Marcel only)")
     parser.add_argument("--probe", action="store_true",
                         help="calibration probes: drafts for links that are not proven (practice only)")
+    parser.add_argument("--calibration", action="store_true",
+                        help="calibration questions built by engine.probes from a spec (practice only)")
+    parser.add_argument("--id", help="with --calibration: the question to show or send")
+    parser.add_argument("--all", action="store_true", help="with --calibration: every question")
     args = parser.parse_args(argv)
 
-    if args.probe and args.dataset_dir.name != PROBE_DATASET:
+    unproven = args.probe or args.calibration
+    if unproven and args.dataset_dir.name != PROBE_DATASET:
         print(f"Refused: calibration probes exist only for the '{PROBE_DATASET}' case, whose API answers right or wrong at once. "
               f"On '{args.dataset_dir.name}' an unproven accusation would count against us.", file=sys.stderr)
         return 2
-    drafts = load_drafts(args.dataset_dir, probe=args.probe)
+    if (args.id or args.all) and not args.calibration:
+        print("Refused: --id and --all belong to --calibration. A real accusation is sent one person at a time.", file=sys.stderr)
+        return 2
+    drafts = load_drafts(args.dataset_dir, probe=args.probe, calibration=args.calibration)
+    if args.calibration:
+        return calibration(args.dataset_dir, drafts, question=args.id, everything=args.all, send=args.send)
     if not args.person:
         if not drafts:
             print("No calibration probe is available." if args.probe else "No link is ready to accuse.")
@@ -97,13 +187,7 @@ def main(argv: list[str]) -> int:
         print("\nDry run: nothing was sent. Add --send to send it (Marcel only).")
         return 0
 
-    from sampling.client import LiveTransport, SampleClient  # imported late: a dry run needs no token
-
-    dataset = args.dataset_dir.name
-    config = load_config()
-    caps = config.get("request_cap", {})
-    client = SampleClient(LiveTransport(dataset, token=env("CORTEA_TOKEN")), case=dataset,
-                          cap=int(caps.get(dataset, caps.get("default", 60))))
+    client = make_client(args.dataset_dir.name)
     answer = client.accuse(
         name=draft["name"], employee_id=str(draft["employee_id"]),
         transaction_ids=draft["transaction_ids"], document_ids=draft["document_ids"],
