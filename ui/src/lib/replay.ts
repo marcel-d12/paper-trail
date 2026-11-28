@@ -1,0 +1,607 @@
+// Pure replay of the engine's event log (CONTRACT.md, "events is the replay log").
+//
+// The state shown in the UI is always `replay(run, n)`: the first n events applied, in `seq` order.
+// Rules, as the contract states them:
+//   - a person-case link exists from the first event naming its person and case; it starts at the
+//     prior (prior_odds / (1 + prior_odds)), proof level 0, status `candidate`;
+//   - `probability_changed` and `proof_level_changed` set the value to `to` (`from` must equal the
+//     value before);
+//   - `person_cleared` / `person_accused` set the status; `ready_to_accuse` is derived from the two
+//     thresholds;
+//   - any other item is visible from the first event whose `refs` contain its ID.
+//
+// Events carry neither the prior odds, the user ID nor the ratio values, so those are looked up on
+// the final `person_case_links` entry. Nothing here computes a probability: the posterior shown is
+// the `to` of the last `probability_changed` event.
+
+import type {
+  Decision,
+  LinkStatus,
+  NextRequest,
+  PersonCaseLink,
+  RequestLedgerEntry,
+  Run,
+  RunEvent,
+  Verdict,
+} from "../types";
+
+/** Tolerance when comparing probabilities: the engine rounds them to four decimals. */
+export const PROBABILITY_TOLERANCE = 1e-4;
+
+export interface ReplayRatio {
+  name: string;
+  /** Ratio from the final link; null if the final link names no (further) ratio of this name. */
+  ratio: number | null;
+  signal_id: string | null;
+  evidence_id: string | null;
+  /** Probability before and after, as the event states them. */
+  from: number;
+  to: number;
+  seq: number;
+  /** 1-based step at which this ratio was applied. */
+  step: number;
+}
+
+export interface ReplayLink {
+  person_id: string;
+  case_id: string;
+  /** From the final link (events carry no user ID); null if the run file has no such link. */
+  user_id: string | null;
+  prior_odds: number | null;
+  prior_probability: number | null;
+  ratios: ReplayRatio[];
+  /** `to` of the last probability_changed event, else the prior. Null if neither is known. */
+  posterior_probability: number | null;
+  proof_level: number;
+  proof_evidence_ids: string[];
+  status: LinkStatus;
+  cleared_reason: string | null;
+  auditor_decision: Decision | null;
+  /** 1-based step of the event that created the link, and of the last event that named it. */
+  first_step: number;
+  last_step: number;
+}
+
+export interface VisibleLedgerEntry {
+  entry: RequestLedgerEntry;
+  /** Index in `request_ledger`. */
+  index: number;
+  /** False if no event ties this line to a step (it is then shown at the last step only). */
+  linked: boolean;
+}
+
+export interface VisibleNextRequest {
+  request: NextRequest;
+  index: number;
+  linked: boolean;
+}
+
+export interface ReplayState {
+  /** Number of events applied (0 = before the first event). */
+  step: number;
+  total: number;
+  /** The last applied event, or null at step 0. */
+  current: RunEvent | null;
+  links: ReplayLink[];
+  /** IDs (signals, evidence, transactions) referenced by the applied events, plus items no event references. */
+  visible: Set<string>;
+  /** Auditor decisions on evidence items recorded in the event log so far. */
+  evidence_decisions: Map<string, Decision>;
+  ledger: VisibleLedgerEntry[];
+  next_requests: VisibleNextRequest[];
+  /** Places where the log contradicts itself or the run file (never thrown, always shown). */
+  warnings: string[];
+}
+
+/** Everything about a run that does not depend on the step. Built once per run. */
+export interface Prepared {
+  run: Run;
+  events: RunEvent[];
+  finalLinks: Map<string, PersonCaseLink>;
+  /** 1-based step at which an ID first appears in `refs`. */
+  firstStepOfRef: Map<string, number>;
+  /** Signal and evidence IDs that no event references: they have no step and are always shown. */
+  unreferenced: Set<string>;
+  /** Per ledger line: the step from which it is visible, or null if no event ties it to a step. */
+  ledgerSteps: (number | null)[];
+  /** Per next request: the step from which it is visible, or null (shown at the last step only). */
+  nextRequestSteps: (number | null)[];
+  /** Per link key and evidence ID: the step from which the item counts towards the proof level. */
+  proofSteps: Map<string, Map<string, number>>;
+  warnings: string[];
+}
+
+export function linkKey(personId: string, caseId: string): string {
+  return JSON.stringify([personId, caseId]);
+}
+
+const preparedCache = new WeakMap<Run, Prepared>();
+
+export function prepare(run: Run): Prepared {
+  const cached = preparedCache.get(run);
+  if (cached) return cached;
+
+  const warnings: string[] = [];
+  // Sort by seq; equal seq keeps file order (Array.prototype.sort is stable).
+  const events = [...run.events].sort((a, b) => a.seq - b.seq);
+  for (let i = 1; i < events.length; i++) {
+    if (events[i]!.seq === events[i - 1]!.seq) {
+      warnings.push(`Two events share seq ${events[i]!.seq}; they are replayed in file order.`);
+    }
+  }
+
+  const finalLinks = new Map<string, PersonCaseLink>();
+  for (const link of run.person_case_links) finalLinks.set(linkKey(link.person_id, link.case_id), link);
+
+  const firstStepOfRef = new Map<string, number>();
+  const firstRequestMade = new Map<string, number>();
+  const firstNonProposal = new Map<string, number>();
+  const firstAccused = new Map<string, number>();
+  events.forEach((event, i) => {
+    const step = i + 1;
+    for (const ref of event.refs) {
+      if (!firstStepOfRef.has(ref)) firstStepOfRef.set(ref, step);
+      if (event.type === "request_made" && !firstRequestMade.has(ref)) firstRequestMade.set(ref, step);
+      if (event.type !== "request_proposed" && !firstNonProposal.has(ref)) firstNonProposal.set(ref, step);
+    }
+    if (event.type === "person_accused" && event.person_id !== null && !firstAccused.has(event.person_id)) {
+      firstAccused.set(event.person_id, step);
+    }
+  });
+
+  const unreferenced = new Set<string>();
+  for (const s of run.signals) if (!firstStepOfRef.has(s.signal_id)) unreferenced.add(s.signal_id);
+  for (const e of run.evidence) if (!firstStepOfRef.has(e.evidence_id)) unreferenced.add(e.evidence_id);
+  if (unreferenced.size > 0) {
+    warnings.push(
+      `${unreferenced.size} signal or evidence item(s) are not referenced by any event and are shown at every step: ` +
+        [...unreferenced].slice(0, 8).join(", ") +
+        (unreferenced.size > 8 ? ", ..." : "") +
+        ".",
+    );
+  }
+
+  // A document request is tied to the step of its `request_made` event; its outcome to the first
+  // `document_read` event after that. An accusation is tied to the `person_accused` event of the
+  // person with that employee number.
+  const sentStep = (tx: string): number | null => firstRequestMade.get(tx) ?? firstNonProposal.get(tx) ?? null;
+  const readStep = (tx: string): number | null => {
+    const sent = sentStep(tx);
+    if (sent === null) return null;
+    for (let i = sent - 1; i < events.length; i++) {
+      const event = events[i]!;
+      if (event.type === "document_read" && event.refs.includes(tx)) return i + 1;
+    }
+    return sent;
+  };
+  const personByEmployee = new Map<string, string>();
+  for (const p of run.persons) personByEmployee.set(p.employee_number, p.person_id);
+
+  const ledgerSteps = run.request_ledger.map((entry): number | null => {
+    switch (entry.event) {
+      case "sent":
+      case "received":
+      case "voided":
+        return sentStep(entry.transaction_id);
+      case "outcome":
+        return readStep(entry.transaction_id);
+      case "accusation_sent":
+      case "accusation_answer": {
+        const personId = personByEmployee.get(entry.employee_id);
+        return personId === undefined ? null : (firstAccused.get(personId) ?? null);
+      }
+    }
+  });
+  const unlinkedLines = ledgerSteps.filter((s) => s === null).length;
+  if (unlinkedLines > 0) {
+    warnings.push(
+      `${unlinkedLines} request-ledger line(s) are not tied to any event; they are shown at the last step only.`,
+    );
+  }
+
+  const nextRequestSteps = run.next_requests.map((r) => firstStepOfRef.get(r.transaction_id) ?? null);
+
+  // An evidence item counts towards a link's proof level from the first `proof_level_changed` event
+  // of that link that references it; if no such event exists, from the step it becomes visible.
+  const proofSteps = new Map<string, Map<string, number>>();
+  events.forEach((event, i) => {
+    if (event.type !== "proof_level_changed" || event.person_id === null || event.case_id === null) return;
+    const key = linkKey(event.person_id, event.case_id);
+    let perLink = proofSteps.get(key);
+    if (!perLink) proofSteps.set(key, (perLink = new Map()));
+    for (const ref of event.refs) if (!perLink.has(ref)) perLink.set(ref, i + 1);
+  });
+
+  const prepared: Prepared = {
+    run,
+    events,
+    finalLinks,
+    firstStepOfRef,
+    unreferenced,
+    ledgerSteps,
+    nextRequestSteps,
+    proofSteps,
+    warnings,
+  };
+  preparedCache.set(run, prepared);
+  return prepared;
+}
+
+interface MutableLink extends Omit<ReplayLink, "status" | "proof_evidence_ids"> {
+  explicit_status: "cleared" | "accused" | null;
+}
+
+function isVerdict(value: unknown): value is Verdict {
+  return value === "accepted" || value === "rejected";
+}
+
+export function deriveStatus(
+  explicit: "cleared" | "accused" | null,
+  posterior: number | null,
+  proofLevel: number,
+  thresholds: Run["thresholds"],
+): LinkStatus {
+  if (explicit !== null) return explicit;
+  const meetsBoth =
+    posterior !== null &&
+    posterior >= thresholds.accuse_min_probability &&
+    proofLevel >= thresholds.accuse_min_proof_level;
+  return meetsBoth ? "ready_to_accuse" : "candidate";
+}
+
+/**
+ * Applies the first `step` events. `onEvent` is called after each one with the links as they stand,
+ * which lets other derivations (the curve) reuse exactly this logic.
+ */
+function fold(
+  prepared: Prepared,
+  step: number,
+  onEvent?: (event: RunEvent, stepNumber: number, links: Map<string, MutableLink>) => void,
+): { links: Map<string, MutableLink>; decisions: Map<string, Decision>; warnings: string[]; visible: Set<string> } {
+  const { run, events, finalLinks } = prepared;
+  const links = new Map<string, MutableLink>();
+  const decisions = new Map<string, Decision>();
+  const warnings: string[] = [];
+  const visible = new Set<string>(prepared.unreferenced);
+  const evidenceById = new Map(run.evidence.map((e) => [e.evidence_id, e] as const));
+
+  for (let i = 0; i < step; i++) {
+    const event = events[i]!;
+    const stepNumber = i + 1;
+    for (const ref of event.refs) visible.add(ref);
+
+    let link: MutableLink | undefined;
+    if (event.person_id !== null && event.case_id !== null) {
+      const key = linkKey(event.person_id, event.case_id);
+      link = links.get(key);
+      if (!link) {
+        const final = finalLinks.get(key);
+        if (!final) {
+          warnings.push(
+            `Event seq ${event.seq} names ${event.person_id} / ${event.case_id}, which has no entry in person_case_links: prior and user ID are unknown.`,
+          );
+        }
+        const priorOdds = final ? final.suspicion.prior_odds : null;
+        const priorProbability = priorOdds === null ? null : priorOdds / (1 + priorOdds);
+        link = {
+          person_id: event.person_id,
+          case_id: event.case_id,
+          user_id: final ? final.user_id : null,
+          prior_odds: priorOdds,
+          prior_probability: priorProbability,
+          ratios: [],
+          posterior_probability: priorProbability,
+          proof_level: 0,
+          explicit_status: null,
+          cleared_reason: null,
+          auditor_decision: null,
+          first_step: stepNumber,
+          last_step: stepNumber,
+        };
+        links.set(key, link);
+      }
+      link.last_step = stepNumber;
+    }
+
+    switch (event.type) {
+      case "probability_changed": {
+        if (!link) {
+          warnings.push(`Event seq ${event.seq} (probability_changed) names no person and case; ignored.`);
+          break;
+        }
+        const { from, to, likelihood_ratio: name } = event.data as {
+          from?: unknown;
+          to?: unknown;
+          likelihood_ratio?: unknown;
+        };
+        if (typeof from !== "number" || typeof to !== "number" || typeof name !== "string") {
+          warnings.push(`Event seq ${event.seq} (probability_changed) lacks from, to or likelihood_ratio; ignored.`);
+          break;
+        }
+        const before = link.posterior_probability;
+        if (before !== null && Math.abs(before - from) > PROBABILITY_TOLERANCE) {
+          warnings.push(
+            `Event seq ${event.seq}: probability_changed says from ${from}, but the value before was ${before}.`,
+          );
+        }
+        // Ratio values live on the final link only. Match by name, in order, each final ratio once.
+        const final = finalLinks.get(linkKey(link.person_id, link.case_id));
+        const usedOfName = link.ratios.filter((r) => r.name === name && r.ratio !== null).length;
+        const match = final?.suspicion.likelihood_ratios.filter((r) => r.name === name)[usedOfName];
+        if (final && !match) {
+          warnings.push(
+            `Event seq ${event.seq}: likelihood ratio "${name}" is not listed on the link ${link.person_id} / ${link.case_id}; its ratio is unknown.`,
+          );
+        }
+        link.ratios.push({
+          name,
+          ratio: match ? match.ratio : null,
+          signal_id: match ? match.signal_id : null,
+          evidence_id: match ? match.evidence_id : null,
+          from,
+          to,
+          seq: event.seq,
+          step: stepNumber,
+        });
+        link.posterior_probability = to;
+        break;
+      }
+      case "proof_level_changed": {
+        if (!link) {
+          warnings.push(`Event seq ${event.seq} (proof_level_changed) names no person and case; ignored.`);
+          break;
+        }
+        const { from, to } = event.data as { from?: unknown; to?: unknown };
+        if (typeof from !== "number" || typeof to !== "number") {
+          warnings.push(`Event seq ${event.seq} (proof_level_changed) lacks from or to; ignored.`);
+          break;
+        }
+        if (from !== link.proof_level) {
+          warnings.push(
+            `Event seq ${event.seq}: proof_level_changed says from ${from}, but the level before was ${link.proof_level}.`,
+          );
+        }
+        link.proof_level = to;
+        break;
+      }
+      case "person_cleared": {
+        if (!link) {
+          warnings.push(`Event seq ${event.seq} (person_cleared) names no person and case; ignored.`);
+          break;
+        }
+        const reason = (event.data as { reason?: unknown }).reason;
+        link.explicit_status = "cleared";
+        link.cleared_reason = typeof reason === "string" ? reason : null;
+        break;
+      }
+      case "person_accused": {
+        if (!link) {
+          warnings.push(`Event seq ${event.seq} (person_accused) names no person and case; ignored.`);
+          break;
+        }
+        link.explicit_status = "accused";
+        break;
+      }
+      case "auditor_decision": {
+        const verdict = (event.data as { verdict?: unknown }).verdict;
+        if (!isVerdict(verdict)) {
+          warnings.push(`Event seq ${event.seq} (auditor_decision) carries no verdict; ignored.`);
+          break;
+        }
+        // The event carries only the verdict. Who, when and the note come from the run file's own
+        // decision record if it agrees; otherwise only what the event itself says is kept.
+        const fromEvent: Decision = { verdict, by: "auditor", ts: event.ts, note: null };
+        const evidenceRefs = event.refs.filter((ref) => evidenceById.has(ref));
+        if (evidenceRefs.length > 0) {
+          for (const ref of evidenceRefs) {
+            const recorded = evidenceById.get(ref)!.auditor_decision;
+            decisions.set(ref, recorded && recorded.verdict === verdict ? recorded : fromEvent);
+          }
+        } else if (link) {
+          const recorded = finalLinks.get(linkKey(link.person_id, link.case_id))?.auditor_decision;
+          link.auditor_decision = recorded && recorded.verdict === verdict ? recorded : fromEvent;
+        } else {
+          warnings.push(`Event seq ${event.seq} (auditor_decision) names neither an evidence item nor a link; ignored.`);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+    onEvent?.(event, stepNumber, links);
+  }
+  return { links, decisions, warnings, visible };
+}
+
+function clampStep(prepared: Prepared, step: number): number {
+  if (!Number.isFinite(step)) return prepared.events.length;
+  return Math.max(0, Math.min(prepared.events.length, Math.trunc(step)));
+}
+
+/** The state after the first `step` events (0 = nothing applied, `events.length` = final state). */
+export function replay(run: Run, step: number): ReplayState {
+  const prepared = prepare(run);
+  const n = clampStep(prepared, step);
+  const total = prepared.events.length;
+  const { links: mutable, decisions, warnings, visible } = fold(prepared, n);
+
+  const links: ReplayLink[] = [];
+  for (const [key, link] of mutable) {
+    const final = prepared.finalLinks.get(key);
+    const perLink = prepared.proofSteps.get(key);
+    const proofEvidence = (final ? final.proof_evidence_ids : []).filter((id) => {
+      const from = perLink?.get(id) ?? prepared.firstStepOfRef.get(id) ?? 0;
+      return from <= n;
+    });
+    const { explicit_status, ...rest } = link;
+    links.push({
+      ...rest,
+      proof_evidence_ids: proofEvidence,
+      status: deriveStatus(explicit_status, link.posterior_probability, link.proof_level, run.thresholds),
+    });
+  }
+
+  const ledger: VisibleLedgerEntry[] = [];
+  run.request_ledger.forEach((entry, index) => {
+    const from = prepared.ledgerSteps[index] ?? null;
+    if (from === null ? n === total : from <= n) ledger.push({ entry, index, linked: from !== null });
+  });
+
+  const nextRequests: VisibleNextRequest[] = [];
+  run.next_requests.forEach((request, index) => {
+    const from = prepared.nextRequestSteps[index] ?? null;
+    if (from === null ? n === total : from <= n) nextRequests.push({ request, index, linked: from !== null });
+  });
+
+  return {
+    step: n,
+    total,
+    current: n > 0 ? prepared.events[n - 1]! : null,
+    links,
+    visible,
+    evidence_decisions: decisions,
+    ledger,
+    next_requests: nextRequests,
+    warnings: [...prepared.warnings, ...warnings],
+  };
+}
+
+function sameSet(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const set = new Set(a);
+  return b.every((x) => set.has(x));
+}
+
+/**
+ * Differences between a replayed state and the run file's final `person_case_links` and recorded
+ * decisions. Empty for the full replay of a consistent run.
+ */
+export function compareWithFinal(run: Run, state: ReplayState): string[] {
+  const diffs: string[] = [];
+  const replayed = new Map(state.links.map((l) => [linkKey(l.person_id, l.case_id), l] as const));
+
+  for (const final of run.person_case_links) {
+    const key = linkKey(final.person_id, final.case_id);
+    const label = `${final.person_id} / ${final.case_id}`;
+    const link = replayed.get(key);
+    if (!link) {
+      diffs.push(`${label}: listed in person_case_links, but no event names this person and case.`);
+      continue;
+    }
+    const p = link.posterior_probability;
+    if (p === null || Math.abs(p - final.suspicion.posterior_probability) > PROBABILITY_TOLERANCE) {
+      diffs.push(`${label}: suspicion is ${p ?? "unknown"} in the replay, ${final.suspicion.posterior_probability} in person_case_links.`);
+    }
+    if (link.proof_level !== final.proof_level) {
+      diffs.push(`${label}: proof level is ${link.proof_level} in the replay, ${final.proof_level} in person_case_links.`);
+    }
+    if (link.status !== final.status) {
+      diffs.push(`${label}: status is ${link.status} in the replay, ${final.status} in person_case_links.`);
+    }
+    if (link.cleared_reason !== final.cleared_reason) {
+      diffs.push(
+        `${label}: cleared reason is ${JSON.stringify(link.cleared_reason)} in the replay, ${JSON.stringify(final.cleared_reason)} in person_case_links.`,
+      );
+    }
+    if (!sameSet(link.proof_evidence_ids, final.proof_evidence_ids)) {
+      diffs.push(
+        `${label}: proof evidence is [${link.proof_evidence_ids.join(", ")}] in the replay, [${final.proof_evidence_ids.join(", ")}] in person_case_links.`,
+      );
+    }
+    const replayedNames = link.ratios.map((r) => r.name).sort();
+    const finalNames = final.suspicion.likelihood_ratios.map((r) => r.name).sort();
+    if (replayedNames.join("\u0000") !== finalNames.join("\u0000")) {
+      diffs.push(
+        `${label}: the event log applies the likelihood ratios [${replayedNames.join(", ")}], person_case_links lists [${finalNames.join(", ")}].`,
+      );
+    }
+    const replayVerdict = link.auditor_decision?.verdict ?? null;
+    const finalVerdict = final.auditor_decision?.verdict ?? null;
+    if (replayVerdict !== finalVerdict) {
+      diffs.push(`${label}: auditor decision is ${replayVerdict} in the replay, ${finalVerdict} in person_case_links.`);
+    }
+  }
+  for (const link of state.links) {
+    if (!prepare(run).finalLinks.has(linkKey(link.person_id, link.case_id))) {
+      diffs.push(`${link.person_id} / ${link.case_id}: named in the event log, but missing from person_case_links.`);
+    }
+  }
+  for (const evidence of run.evidence) {
+    const replayVerdict = state.evidence_decisions.get(evidence.evidence_id)?.verdict ?? null;
+    const finalVerdict = evidence.auditor_decision?.verdict ?? null;
+    if (replayVerdict !== finalVerdict) {
+      diffs.push(
+        `${evidence.evidence_id}: auditor decision is ${replayVerdict} in the replay, ${finalVerdict} in the evidence record.`,
+      );
+    }
+  }
+  return diffs;
+}
+
+/**
+ * Transaction IDs that count against the cap, exactly as the sample client counts them: an ID
+ * counts from its `sent` line until a `voided` line; voided and sent again counts once.
+ */
+export function countedIds(entries: readonly RequestLedgerEntry[], caseName?: string): string[] {
+  const counted = new Set<string>();
+  for (const entry of entries) {
+    if (caseName !== undefined && entry.case !== caseName) continue;
+    if (entry.event === "sent") counted.add(entry.transaction_id);
+    else if (entry.event === "voided") counted.delete(entry.transaction_id);
+  }
+  return [...counted];
+}
+
+export interface CurvePoint {
+  /** 1-based step of the event behind this point (0 for the origin). */
+  step: number;
+  /** Transaction IDs requested so far (`request_made` events). */
+  requests: number;
+  /** Persons with at least one case meeting both thresholds (ready to accuse or accused). */
+  found: number;
+  /** Persons with at least one case in status accused. */
+  accused: number;
+}
+
+export interface Curve {
+  points: CurvePoint[];
+  /** `request_made` events whose refs matched no `sent` line of the request ledger (counted as one ID). */
+  unmatchedRequests: number;
+}
+
+/**
+ * "Persons found vs requests", from the event log alone: x advances with every transaction ID of
+ * a `request_made` event, y is read off the replayed link states after each event.
+ */
+export function computeCurve(run: Run): Curve {
+  const prepared = prepare(run);
+  const sentIds = new Set<string>();
+  for (const entry of run.request_ledger) if (entry.event === "sent") sentIds.add(entry.transaction_id);
+
+  const points: CurvePoint[] = [{ step: 0, requests: 0, found: 0, accused: 0 }];
+  let requests = 0;
+  let unmatchedRequests = 0;
+  fold(prepared, prepared.events.length, (event, stepNumber, links) => {
+    if (event.type === "request_made") {
+      const ids = new Set(event.refs.filter((ref) => sentIds.has(ref)));
+      if (ids.size === 0) {
+        unmatchedRequests += 1;
+        requests += 1;
+      } else {
+        requests += ids.size;
+      }
+    }
+    const found = new Set<string>();
+    const accused = new Set<string>();
+    for (const link of links.values()) {
+      const status = deriveStatus(link.explicit_status, link.posterior_probability, link.proof_level, run.thresholds);
+      if (status === "ready_to_accuse" || status === "accused") found.add(link.person_id);
+      if (status === "accused") accused.add(link.person_id);
+    }
+    const last = points[points.length - 1]!;
+    if (last.requests !== requests || last.found !== found.size || last.accused !== accused.size) {
+      points.push({ step: stepNumber, requests, found: found.size, accused: accused.size });
+    }
+  });
+  return { points, unmatchedRequests };
+}

@@ -1,0 +1,1656 @@
+{
+ "contract_version": "0",
+ "dataset": {
+  "name": "edge-synthetic",
+  "synthetic": true,
+  "generated_at": "2026-02-02T09:50:00+0100"
+ },
+ "materiality": null,
+ "thresholds": {
+  "accuse_min_probability": 0.8,
+  "accuse_min_proof_level": 2
+ },
+ "persons": [
+  {
+   "person_id": "P-ALPHA",
+   "name": "Example Person Alpha",
+   "employee_number": "EMP-0001",
+   "role": "AP clerk",
+   "department": "Finance",
+   "source": {
+    "source_type": "free_file",
+    "id": "master/staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "2"
+    },
+    "quote": "EMP-0001;Example Person Alpha;AP clerk;U_ALPHA"
+   }
+  },
+  {
+   "person_id": "P-BETA",
+   "name": "Example Person Beta",
+   "employee_number": "EMP-0002",
+   "role": "Head of sales",
+   "department": "Sales",
+   "source": {
+    "source_type": "free_file",
+    "id": "master/staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "3"
+    },
+    "quote": "EMP-0002;Example Person Beta;Head of sales;U_BETA"
+   }
+  },
+  {
+   "person_id": "P-GAMMA",
+   "name": "Example Person Gamma",
+   "employee_number": "EMP-0003",
+   "role": null,
+   "department": null,
+   "source": {
+    "source_type": "free_file",
+    "id": "master/staff.xlsx",
+    "transaction_id": null,
+    "locator": {
+     "unit": "cell",
+     "value": "Staff!A4"
+    },
+    "quote": "EMP-0003"
+   }
+  },
+  {
+   "person_id": "P-DELTA",
+   "name": "Example Person Delta",
+   "employee_number": "EMP-0004",
+   "role": "CFO",
+   "department": "Management",
+   "source": {
+    "source_type": "free_file",
+    "id": "master/staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "5"
+    },
+    "quote": "EMP-0004;Example Person Delta;CFO;U_DELTA"
+   }
+  },
+  {
+   "person_id": "P-EPS",
+   "name": "Example Person Epsilon",
+   "employee_number": "EMP-0005",
+   "role": "Warehouse clerk",
+   "department": "Logistics",
+   "source": {
+    "source_type": "free_file",
+    "id": "master/staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "6"
+    },
+    "quote": "EMP-0005;Example Person Epsilon;Warehouse clerk;U_EPS"
+   }
+  }
+ ],
+ "users": [
+  {
+   "user_id": "U_ALPHA",
+   "person_id": "P-ALPHA",
+   "mapping_source": {
+    "source_type": "free_file",
+    "id": "master/staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "2"
+    },
+    "quote": "EMP-0001;Example Person Alpha;AP clerk;U_ALPHA"
+   },
+   "keyboard_proof_needed": "Login log or signed approval form for the posting time."
+  },
+  {
+   "user_id": "U_ALPHA2",
+   "person_id": "P-ALPHA",
+   "mapping_source": {
+    "source_type": "free_file",
+    "id": "docs/user_list.txt",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "14"
+    },
+    "quote": "U_ALPHA2 = deputy login of EMP-0001"
+   },
+   "keyboard_proof_needed": null
+  },
+  {
+   "user_id": "U_BETA",
+   "person_id": "P-BETA",
+   "mapping_source": {
+    "source_type": "free_file",
+    "id": "master/staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "3"
+    },
+    "quote": "EMP-0002;Example Person Beta;Head of sales;U_BETA"
+   },
+   "keyboard_proof_needed": null
+  },
+  {
+   "user_id": "U_GAMMA",
+   "person_id": "P-GAMMA",
+   "mapping_source": {
+    "source_type": "free_file",
+    "id": "master/staff.xlsx",
+    "transaction_id": null,
+    "locator": {
+     "unit": "cell",
+     "value": "Staff!A4"
+    },
+    "quote": "EMP-0003"
+   },
+   "keyboard_proof_needed": "Shift plan for the posting day."
+  },
+  {
+   "user_id": "U_DELTA",
+   "person_id": "P-DELTA",
+   "mapping_source": {
+    "source_type": "free_file",
+    "id": "master/staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "5"
+    },
+    "quote": "EMP-0004;Example Person Delta;CFO;U_DELTA"
+   },
+   "keyboard_proof_needed": null
+  },
+  {
+   "user_id": "U_EPS",
+   "person_id": "P-EPS",
+   "mapping_source": {
+    "source_type": "free_file",
+    "id": "master/staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "6"
+    },
+    "quote": "EMP-0005;Example Person Epsilon;Warehouse clerk;U_EPS"
+   },
+   "keyboard_proof_needed": null
+  },
+  {
+   "user_id": "U_BATCH",
+   "person_id": null,
+   "mapping_source": null,
+   "keyboard_proof_needed": null
+  }
+ ],
+ "cases": [
+  {
+   "case_id": "C-1",
+   "title": "Payments to a vendor created and paid by the same user",
+   "kind": "cash_out",
+   "queue": "fraud_candidate",
+   "summary": "One user created the vendor, posted the invoice and released the payment.",
+   "amount": {
+    "currency": "EUR",
+    "net": 10000.0,
+    "vat": 1900.0,
+    "gross": 11900.0,
+    "expression": "sum(terms)",
+    "terms": [
+     {
+      "label": "Invoice TX-A1 expense line",
+      "amount": 12000.0,
+      "sign": 1,
+      "source": {
+       "source_type": "ledger",
+       "id": "journal",
+       "transaction_id": "TX-A1",
+       "locator": {
+        "unit": "row",
+        "value": "TX-A1/1"
+       },
+       "quote": "TX-A1;1;6300;12000,00;U_ALPHA"
+      }
+     },
+     {
+      "label": "Credit TX-A2 for the same vendor",
+      "amount": 2000.0,
+      "sign": -1,
+      "source": {
+       "source_type": "ledger",
+       "id": "journal",
+       "transaction_id": "TX-A2",
+       "locator": {
+        "unit": "row",
+        "value": "TX-A2/1"
+       },
+       "quote": "TX-A2;1;6300;-2000,00;U_ALPHA"
+      }
+     }
+    ]
+   },
+   "materiality_ratio": null,
+   "standard_refs": [
+    {
+     "standard": "ISA 240",
+     "url": "https://example.org/standards/isa-240"
+    },
+    {
+     "standard": "ISA 530",
+     "url": null
+    }
+   ]
+  },
+  {
+   "case_id": "C-2",
+   "title": "Large credit note after year-end",
+   "kind": "profit_overstated",
+   "queue": "fraud_candidate",
+   "summary": "Credit note in the following period with a service date before year-end.",
+   "amount": null,
+   "materiality_ratio": null,
+   "standard_refs": []
+  },
+  {
+   "case_id": "C-3",
+   "title": "Posting to the wrong period",
+   "kind": "control_breach",
+   "queue": "error_no_benefit",
+   "summary": "A small accrual was posted one period late; nobody benefits.",
+   "amount": {
+    "currency": "EUR",
+    "net": 300.0,
+    "vat": 0.0,
+    "gross": 300.0,
+    "expression": "sum(terms)",
+    "terms": [
+     {
+      "label": "Accrual TX-C1 line 2",
+      "amount": 300.0,
+      "sign": 1,
+      "source": {
+       "source_type": "ledger",
+       "id": "journal",
+       "transaction_id": "TX-C1",
+       "locator": {
+        "unit": "row",
+        "value": "TX-C1/2"
+       },
+       "quote": "TX-C1;2;1200;300,00;U_GAMMA"
+      }
+     }
+    ]
+   },
+   "materiality_ratio": null,
+   "standard_refs": [
+    {
+     "standard": "ISA 240",
+     "url": null
+    }
+   ]
+  },
+  {
+   "case_id": "C-4",
+   "title": "Stock written off without a scrapping note",
+   "kind": "cash_out",
+   "queue": "cleared",
+   "summary": "Write-off of stock; the scrapping is documented.",
+   "amount": null,
+   "materiality_ratio": null,
+   "standard_refs": []
+  },
+  {
+   "case_id": "C-5",
+   "title": "Posting under a deputy login",
+   "kind": "control_breach",
+   "queue": "fraud_candidate",
+   "summary": "Postings under a second login of the same person.",
+   "amount": null,
+   "materiality_ratio": null,
+   "standard_refs": []
+  }
+ ],
+ "signals": [
+  {
+   "signal_id": "S-1",
+   "case_id": "C-1",
+   "rule": "one_person_chain",
+   "statement": "Vendor created, invoice posted and payment released by U_ALPHA.",
+   "user_ids": [
+    "U_ALPHA"
+   ],
+   "sources": [
+    {
+     "source_type": "ledger",
+     "id": "journal",
+     "transaction_id": "TX-A1",
+     "locator": {
+      "unit": "row",
+      "value": "TX-A1/1"
+     },
+     "quote": "TX-A1;1;6300;12000,00;U_ALPHA"
+    },
+    {
+     "source_type": "ledger",
+     "id": "journal",
+     "transaction_id": "TX-A2",
+     "locator": {
+      "unit": "row",
+      "value": "TX-A2/1"
+     },
+     "quote": "TX-A2;1;6300;-2000,00;U_ALPHA"
+    }
+   ],
+   "exoneration_test": {
+    "name": "second_approver",
+    "result": "innocent_explanation_refuted",
+    "reason": "The requested approval form names no second approver.",
+    "sources": [
+     {
+      "source_type": "requested_document",
+      "id": "DOC-TX-A1-1",
+      "transaction_id": "TX-A1",
+      "locator": {
+       "unit": "page",
+       "value": "1"
+      },
+      "quote": "<b>Approved</b> | by: U_ALPHA & \"nobody\" else `sic`"
+     }
+    ]
+   }
+  },
+  {
+   "signal_id": "S-2",
+   "case_id": "C-2",
+   "rule": "credit_note_after_year_end",
+   "statement": "Credit note posted by U_BETA in the following period.",
+   "user_ids": [
+    "U_BETA"
+   ],
+   "sources": [],
+   "exoneration_test": {
+    "name": "documented_goods_return",
+    "result": "pending",
+    "reason": "No goods return found in the free documents; the delivery note is requested.",
+    "sources": []
+   }
+  },
+  {
+   "signal_id": "S-3",
+   "case_id": "C-3",
+   "rule": "posting_after_lock_date",
+   "statement": "Accrual posted by U_GAMMA after the lock date.",
+   "user_ids": [
+    "U_GAMMA"
+   ],
+   "sources": [
+    {
+     "source_type": "ledger",
+     "id": "journal",
+     "transaction_id": "TX-C1",
+     "locator": {
+      "unit": "row",
+      "value": "TX-C1/2"
+     },
+     "quote": "TX-C1;2;1200;300,00;U_GAMMA"
+    }
+   ],
+   "exoneration_test": {
+    "name": "accrual_matched_to_items",
+    "result": "not_testable",
+    "reason": "The accrual list is missing from the dataset.",
+    "sources": []
+   }
+  },
+  {
+   "signal_id": "S-4",
+   "case_id": "C-4",
+   "rule": "write_off_without_note",
+   "statement": "Stock written off by U_EPS without a linked scrapping note.",
+   "user_ids": [
+    "U_EPS"
+   ],
+   "sources": [
+    {
+     "source_type": "ledger",
+     "id": "journal",
+     "transaction_id": "TX-D1",
+     "locator": {
+      "unit": "row",
+      "value": "TX-D1/1"
+     },
+     "quote": "TX-D1;1;3400;900,00;U_EPS"
+    }
+   ],
+   "exoneration_test": {
+    "name": "documented_scrapping",
+    "result": "innocent_explanation_holds",
+    "reason": "The scrapping protocol is in the free documents.",
+    "sources": [
+     {
+      "source_type": "free_file",
+      "id": "docs/scrapping.txt",
+      "transaction_id": null,
+      "locator": {
+       "unit": "line",
+       "value": "4"
+      },
+      "quote": "Scrapped: 30 units, protocol signed by two persons"
+     }
+    ]
+   }
+  },
+  {
+   "signal_id": "S-5",
+   "case_id": "C-5",
+   "rule": "deputy_login",
+   "statement": "U_ALPHA2 posted while U_ALPHA was logged in.",
+   "user_ids": [
+    "U_ALPHA2",
+    "U_ALPHA"
+   ],
+   "sources": [
+    {
+     "source_type": "ledger",
+     "id": "journal",
+     "transaction_id": "TX-E1",
+     "locator": {
+      "unit": "row",
+      "value": "TX-E1/1"
+     },
+     "quote": "TX-E1;1;6800;450,00;U_ALPHA2"
+    }
+   ],
+   "exoneration_test": {
+    "name": "deputy_arrangement",
+    "result": "pending",
+    "reason": "Deputy rules not checked yet.",
+    "sources": []
+   }
+  },
+  {
+   "signal_id": "S-6",
+   "case_id": "C-1",
+   "rule": "vendor_bank_change",
+   "statement": "Bank details of the vendor changed by U_ALPHA two days before the payment.",
+   "user_ids": [
+    "U_ALPHA"
+   ],
+   "sources": [
+    {
+     "source_type": "free_file",
+     "id": "master/vendor_changes.csv",
+     "transaction_id": null,
+     "locator": {
+      "unit": "line",
+      "value": "9"
+     },
+     "quote": "V-9001;IBAN;changed;U_ALPHA"
+    }
+   ],
+   "exoneration_test": {
+    "name": "change_request_on_file",
+    "result": "pending",
+    "reason": "Not tested yet.",
+    "sources": []
+   }
+  }
+ ],
+ "evidence": [
+  {
+   "evidence_id": "E-1",
+   "case_id": "C-1",
+   "kind": "requested_document",
+   "statement": "The approval form names U_ALPHA as the only approver.",
+   "points_to_user_id": "U_ALPHA",
+   "source": {
+    "source_type": "requested_document",
+    "id": "DOC-TX-A1-1",
+    "transaction_id": "TX-A1",
+    "locator": {
+     "unit": "page",
+     "value": "1"
+    },
+    "quote": "<b>Approved</b> | by: U_ALPHA & \"nobody\" else `sic`"
+   },
+   "verification": {
+    "method": "matches_ledger",
+    "usable": true
+   },
+   "auditor_decision": {
+    "verdict": "accepted",
+    "by": "auditor",
+    "ts": "2026-02-02T09:21:00+0100",
+    "note": null
+   }
+  },
+  {
+   "evidence_id": "E-2",
+   "case_id": "C-1",
+   "kind": "requested_document",
+   "statement": "The credit note carries the initials of U_BETA.",
+   "points_to_user_id": "U_BETA",
+   "source": {
+    "source_type": "requested_document",
+    "id": "DOC-TX-A2-1",
+    "transaction_id": "TX-A2",
+    "locator": {
+     "unit": "page",
+     "value": "2"
+    },
+    "quote": "Released: U_BETA"
+   },
+   "verification": {
+    "method": "second_independent_read",
+    "usable": true
+   },
+   "auditor_decision": {
+    "verdict": "rejected",
+    "by": "auditor",
+    "ts": "2026-02-02T09:27:00+0100",
+    "note": "Stamp illegible | see <scan> `p.2`"
+   }
+  },
+  {
+   "evidence_id": "E-3",
+   "case_id": "C-2",
+   "kind": "requested_document",
+   "statement": "The delivery note could not be read.",
+   "points_to_user_id": null,
+   "source": {
+    "source_type": "requested_document",
+    "id": "DOC-TX-B1-1",
+    "transaction_id": "TX-B1",
+    "locator": {
+     "unit": "page",
+     "value": "1"
+    },
+    "quote": ""
+   },
+   "verification": {
+    "method": "unreadable",
+    "usable": false
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-4",
+   "case_id": "C-3",
+   "kind": "reconciliation",
+   "statement": "The accrual total in the closing workbook differs from the ledger by 300.00.",
+   "points_to_user_id": "U_GAMMA",
+   "source": {
+    "source_type": "free_file",
+    "id": "docs/closing.xlsx",
+    "transaction_id": null,
+    "locator": {
+     "unit": "cell",
+     "value": "Accruals!B7"
+    },
+    "quote": "300,00"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-5",
+   "case_id": "C-4",
+   "kind": "absence_check",
+   "statement": "No second write-off for the same stock item exists in the ledger.",
+   "points_to_user_id": null,
+   "source": {
+    "source_type": "ledger",
+    "id": "journal",
+    "transaction_id": "TX-D1",
+    "locator": {
+     "unit": "row",
+     "value": "TX-D1/1"
+    },
+    "quote": "TX-D1;1;3400;900,00;U_EPS"
+   },
+   "verification": {
+    "method": "unverified",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-6",
+   "case_id": "C-1",
+   "kind": "ledger_line",
+   "statement": "The payment for TX-A1 was released by U_ALPHA.",
+   "points_to_user_id": "U_ALPHA",
+   "source": {
+    "source_type": "ledger",
+    "id": "journal",
+    "transaction_id": "TX-A1",
+    "locator": {
+     "unit": "row",
+     "value": "TX-A1/1"
+    },
+    "quote": "TX-A1;1;6300;12000,00;U_ALPHA"
+   },
+   "verification": {
+    "method": "matches_ledger",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-7",
+   "case_id": "C-2",
+   "kind": "free_document",
+   "statement": "The customer confirms that no goods were returned.",
+   "points_to_user_id": "U_BETA",
+   "source": {
+    "source_type": "free_file",
+    "id": "docs/confirmations.txt",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "22"
+    },
+    "quote": "K-7001: no returns in the period; credit note requested by U_BETA"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  }
+ ],
+ "person_case_links": [
+  {
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "user_id": "U_ALPHA",
+   "suspicion": {
+    "prior_odds": 0.1,
+    "likelihood_ratios": [
+     {
+      "name": "one_person_chain",
+      "ratio": 8.0,
+      "signal_id": "S-1",
+      "evidence_id": null
+     },
+     {
+      "name": "document_names_user",
+      "ratio": 6.0,
+      "signal_id": "S-1",
+      "evidence_id": "E-1"
+     },
+     {
+      "name": "second_source_agrees",
+      "ratio": 5.0,
+      "signal_id": null,
+      "evidence_id": "E-6"
+     }
+    ],
+    "posterior_probability": 0.96
+   },
+   "proof_level": 4,
+   "proof_evidence_ids": [
+    "E-1",
+    "E-6"
+   ],
+   "status": "accused",
+   "cleared_reason": null,
+   "auditor_decision": {
+    "verdict": "accepted",
+    "by": "auditor",
+    "ts": "2026-02-02T09:40:00+0100",
+    "note": "Agreed after review of both documents."
+   }
+  },
+  {
+   "person_id": "P-ALPHA",
+   "case_id": "C-5",
+   "user_id": "U_ALPHA2",
+   "suspicion": {
+    "prior_odds": 0.05,
+    "likelihood_ratios": [
+     {
+      "name": "deputy_login",
+      "ratio": 3.0,
+      "signal_id": "S-5",
+      "evidence_id": null
+     }
+    ],
+    "posterior_probability": 0.1304
+   },
+   "proof_level": 1,
+   "proof_evidence_ids": [],
+   "status": "candidate",
+   "cleared_reason": null,
+   "auditor_decision": null
+  },
+  {
+   "person_id": "P-BETA",
+   "case_id": "C-2",
+   "user_id": "U_BETA",
+   "suspicion": {
+    "prior_odds": 0.2,
+    "likelihood_ratios": [
+     {
+      "name": "credit_note_after_year_end",
+      "ratio": 6.0,
+      "signal_id": "S-2",
+      "evidence_id": null
+     },
+     {
+      "name": "customer_confirms_no_return",
+      "ratio": 5.0,
+      "signal_id": "S-2",
+      "evidence_id": "E-7"
+     }
+    ],
+    "posterior_probability": 0.8571
+   },
+   "proof_level": 2,
+   "proof_evidence_ids": [
+    "E-7"
+   ],
+   "status": "ready_to_accuse",
+   "cleared_reason": null,
+   "auditor_decision": null
+  },
+  {
+   "person_id": "P-BETA",
+   "case_id": "C-1",
+   "user_id": "U_BETA",
+   "suspicion": {
+    "prior_odds": 0.05,
+    "likelihood_ratios": [
+     {
+      "name": "named_on_document",
+      "ratio": 2.0,
+      "signal_id": null,
+      "evidence_id": "E-2"
+     }
+    ],
+    "posterior_probability": 0.0909
+   },
+   "proof_level": 2,
+   "proof_evidence_ids": [
+    "E-2"
+   ],
+   "status": "candidate",
+   "cleared_reason": null,
+   "auditor_decision": null
+  },
+  {
+   "person_id": "P-GAMMA",
+   "case_id": "C-3",
+   "user_id": "U_GAMMA",
+   "suspicion": {
+    "prior_odds": 0.05,
+    "likelihood_ratios": [
+     {
+      "name": "posting_after_lock_date",
+      "ratio": 0.5,
+      "signal_id": "S-3",
+      "evidence_id": null
+     }
+    ],
+    "posterior_probability": 0.0244
+   },
+   "proof_level": 1,
+   "proof_evidence_ids": [
+    "E-4"
+   ],
+   "status": "candidate",
+   "cleared_reason": null,
+   "auditor_decision": null
+  },
+  {
+   "person_id": "P-EPS",
+   "case_id": "C-4",
+   "user_id": "U_EPS",
+   "suspicion": {
+    "prior_odds": 0.05,
+    "likelihood_ratios": [
+     {
+      "name": "write_off_without_note",
+      "ratio": 4.0,
+      "signal_id": "S-4",
+      "evidence_id": null
+     },
+     {
+      "name": "documented_scrapping",
+      "ratio": 0.1,
+      "signal_id": "S-4",
+      "evidence_id": "E-5"
+     }
+    ],
+    "posterior_probability": 0.0196
+   },
+   "proof_level": 0,
+   "proof_evidence_ids": [],
+   "status": "cleared",
+   "cleared_reason": "Scrapping documented and signed by two persons.",
+   "auditor_decision": null
+  }
+ ],
+ "request_ledger": [
+  {
+   "ts": "2026-02-02T09:12:00+0100",
+   "case": "edge",
+   "event": "sent",
+   "transaction_id": "TX-A1",
+   "reason": "Strongest suspect: one-person chain",
+   "expected": null
+  },
+  {
+   "ts": "2026-02-02T09:12:00+0100",
+   "case": "edge",
+   "event": "received",
+   "transaction_id": "TX-A1",
+   "empty": false
+  },
+  {
+   "ts": "2026-02-02T09:14:00+0100",
+   "case": "edge",
+   "event": "outcome",
+   "transaction_id": "TX-A1",
+   "outcome": "Approval form names only U_ALPHA"
+  },
+  {
+   "ts": "2026-02-02T09:22:00+0100",
+   "case": "edge",
+   "event": "sent",
+   "transaction_id": "TX-A2",
+   "reason": "Second source for C-1",
+   "expected": "Credit note released by a second person"
+  },
+  {
+   "ts": "2026-02-02T09:22:00+0100",
+   "case": "edge",
+   "event": "voided",
+   "transaction_id": "TX-A2",
+   "reason": "Network failure before the request left",
+   "leaderboard_count": 1,
+   "counted_cases": [
+    "edge"
+   ]
+  },
+  {
+   "ts": "2026-02-02T09:23:00+0100",
+   "case": "edge",
+   "event": "sent",
+   "transaction_id": "TX-A2",
+   "reason": "Second source for C-1 (retry)",
+   "expected": "Credit note released by a second person"
+  },
+  {
+   "ts": "2026-02-02T09:23:00+0100",
+   "case": "edge",
+   "event": "received",
+   "transaction_id": "TX-A2",
+   "empty": false
+  },
+  {
+   "ts": "2026-02-02T09:25:00+0100",
+   "case": "edge",
+   "event": "outcome",
+   "transaction_id": "TX-A2",
+   "outcome": "Initials of U_BETA on the credit note"
+  },
+  {
+   "ts": "2026-02-02T09:30:00+0100",
+   "case": "edge",
+   "event": "sent",
+   "transaction_id": "TX-B1",
+   "reason": "Delivery note for the credit note",
+   "expected": "No goods return"
+  },
+  {
+   "ts": "2026-02-02T09:30:00+0100",
+   "case": "edge",
+   "event": "received",
+   "transaction_id": "TX-B1",
+   "empty": true
+  },
+  {
+   "ts": "2026-02-02T09:36:00+0100",
+   "case": "practice",
+   "event": "sent",
+   "transaction_id": "TX-Z9",
+   "reason": "Calibration request",
+   "expected": null
+  },
+  {
+   "ts": "2026-02-02T09:36:00+0100",
+   "case": "practice",
+   "event": "voided",
+   "transaction_id": "TX-Z9",
+   "reason": "Never left the machine",
+   "leaderboard_count": 3,
+   "counted_cases": [
+    "edge",
+    "practice"
+   ]
+  },
+  {
+   "ts": "2026-02-02T09:41:00+0100",
+   "case": "edge",
+   "event": "accusation_sent",
+   "name": "Example Person Alpha",
+   "employee_id": "EMP-0001",
+   "transaction_ids": [
+    "TX-A1",
+    "TX-A2"
+   ],
+   "document_ids": [
+    "DOC-TX-A1-1",
+    "DOC-TX-A2-1"
+   ],
+   "reasoning": "Created the vendor, posted and paid the invoice; approval form names no second approver."
+  },
+  {
+   "ts": "2026-02-02T09:41:00+0100",
+   "case": "edge",
+   "event": "accusation_answer",
+   "answer": {
+    "status": "recorded",
+    "final": true
+   },
+   "employee_id": "EMP-0001"
+  }
+ ],
+ "request_cap": 10,
+ "next_requests": [
+  {
+   "transaction_id": "TX-B2",
+   "reason": "Next-period postings of customer K-7001 decide the year-end case",
+   "expected": "Re-invoicing of the credited amount",
+   "expected_gain": 0.6,
+   "cost": 1.0,
+   "moves_person_ids": [
+    "P-BETA",
+    "P-GAMMA"
+   ]
+  },
+  {
+   "transaction_id": "TX-C9",
+   "reason": "Control total per user for the closing period",
+   "expected": "Counts per user differ from the ledger",
+   "expected_gain": 0.25,
+   "cost": 1.0,
+   "moves_person_ids": [
+    "P-GAMMA",
+    "P-ALPHA",
+    "P-UNKNOWN"
+   ]
+  },
+  {
+   "transaction_id": "TX-FREE",
+   "reason": "Already cached; costs nothing",
+   "expected": "Nothing new",
+   "expected_gain": 0.0,
+   "cost": 0.0,
+   "moves_person_ids": []
+  }
+ ],
+ "events": [
+  {
+   "seq": 10,
+   "ts": "2026-02-02T09:01:00+0100",
+   "type": "signal_found",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "S-1"
+   ],
+   "summary": "One-person chain found for U_ALPHA.",
+   "data": {}
+  },
+  {
+   "seq": 20,
+   "ts": "2026-02-02T09:01:00+0100",
+   "type": "probability_changed",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "S-1"
+   ],
+   "summary": "Suspicion 9.1 % to 44.4 %.",
+   "data": {
+    "likelihood_ratio": "one_person_chain",
+    "from": 0.0909,
+    "to": 0.4444
+   }
+  },
+  {
+   "seq": 30,
+   "ts": "2026-02-02T09:02:00+0100",
+   "type": "signal_found",
+   "person_id": "P-BETA",
+   "case_id": "C-2",
+   "refs": [
+    "S-2"
+   ],
+   "summary": "Credit note after year-end by U_BETA.",
+   "data": {}
+  },
+  {
+   "seq": 50,
+   "ts": "2026-02-02T09:03:00+0100",
+   "type": "signal_found",
+   "person_id": "P-GAMMA",
+   "case_id": "C-3",
+   "refs": [
+    "S-3"
+   ],
+   "summary": "Posting after the lock date by U_GAMMA.",
+   "data": {}
+  },
+  {
+   "seq": 40,
+   "ts": "2026-02-02T09:02:00+0100",
+   "type": "probability_changed",
+   "person_id": "P-BETA",
+   "case_id": "C-2",
+   "refs": [
+    "S-2"
+   ],
+   "summary": "Suspicion 16.7 % to 54.5 %.",
+   "data": {
+    "likelihood_ratio": "credit_note_after_year_end",
+    "from": 0.1667,
+    "to": 0.5455
+   }
+  },
+  {
+   "seq": 60,
+   "ts": "2026-02-02T09:03:00+0100",
+   "type": "probability_changed",
+   "person_id": "P-GAMMA",
+   "case_id": "C-3",
+   "refs": [
+    "S-3"
+   ],
+   "summary": "Suspicion 4.8 % to 2.4 %.",
+   "data": {
+    "likelihood_ratio": "posting_after_lock_date",
+    "from": 0.0476,
+    "to": 0.0244
+   }
+  },
+  {
+   "seq": 70,
+   "ts": "2026-02-02T09:04:00+0100",
+   "type": "signal_found",
+   "person_id": "P-EPS",
+   "case_id": "C-4",
+   "refs": [
+    "S-4"
+   ],
+   "summary": "Write-off without scrapping note by U_EPS.",
+   "data": {}
+  },
+  {
+   "seq": 80,
+   "ts": "2026-02-02T09:04:00+0100",
+   "type": "probability_changed",
+   "person_id": "P-EPS",
+   "case_id": "C-4",
+   "refs": [
+    "S-4"
+   ],
+   "summary": "Suspicion 4.8 % to 16.7 %.",
+   "data": {
+    "likelihood_ratio": "write_off_without_note",
+    "from": 0.0476,
+    "to": 0.1667
+   }
+  },
+  {
+   "seq": 90,
+   "ts": "2026-02-02T09:05:00+0100",
+   "type": "exoneration_tested",
+   "person_id": "P-EPS",
+   "case_id": "C-4",
+   "refs": [
+    "S-4",
+    "E-5"
+   ],
+   "summary": "Scrapping protocol found.",
+   "data": {}
+  },
+  {
+   "seq": 100,
+   "ts": "2026-02-02T09:05:00+0100",
+   "type": "probability_changed",
+   "person_id": "P-EPS",
+   "case_id": "C-4",
+   "refs": [
+    "S-4",
+    "E-5"
+   ],
+   "summary": "Suspicion 16.7 % to 2.0 %.",
+   "data": {
+    "likelihood_ratio": "documented_scrapping",
+    "from": 0.1667,
+    "to": 0.0196
+   }
+  },
+  {
+   "seq": 110,
+   "ts": "2026-02-02T09:06:00+0100",
+   "type": "person_cleared",
+   "person_id": "P-EPS",
+   "case_id": "C-4",
+   "refs": [
+    "E-5"
+   ],
+   "summary": "Cleared: scrapping documented.",
+   "data": {
+    "reason": "Scrapping documented and signed by two persons."
+   }
+  },
+  {
+   "seq": 120,
+   "ts": "2026-02-02T09:07:00+0100",
+   "type": "signal_found",
+   "person_id": "P-ALPHA",
+   "case_id": "C-5",
+   "refs": [
+    "S-5"
+   ],
+   "summary": "Deputy login used by U_ALPHA2.",
+   "data": {}
+  },
+  {
+   "seq": 130,
+   "ts": "2026-02-02T09:07:00+0100",
+   "type": "probability_changed",
+   "person_id": "P-ALPHA",
+   "case_id": "C-5",
+   "refs": [
+    "S-5"
+   ],
+   "summary": "Suspicion 4.8 % to 13.0 %.",
+   "data": {
+    "likelihood_ratio": "deputy_login",
+    "from": 0.0476,
+    "to": 0.1304
+   }
+  },
+  {
+   "seq": 140,
+   "ts": "2026-02-02T09:08:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "P-ALPHA",
+   "case_id": "C-5",
+   "refs": [],
+   "summary": "Proof level 0 to 1.",
+   "data": {
+    "from": 0,
+    "to": 1
+   }
+  },
+  {
+   "seq": 150,
+   "ts": "2026-02-02T09:10:00+0100",
+   "type": "request_proposed",
+   "person_id": null,
+   "case_id": null,
+   "refs": [
+    "TX-A1"
+   ],
+   "summary": "Proposed TX-A1: approval form for the strongest suspect.",
+   "data": {}
+  },
+  {
+   "seq": 160,
+   "ts": "2026-02-02T09:12:00+0100",
+   "type": "request_made",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "TX-A1"
+   ],
+   "summary": "Requested TX-A1.",
+   "data": {
+    "cost": 1
+   }
+  },
+  {
+   "seq": 170,
+   "ts": "2026-02-02T09:14:00+0100",
+   "type": "document_read",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "TX-A1",
+    "E-1"
+   ],
+   "summary": "Approval form names only U_ALPHA.",
+   "data": {}
+  },
+  {
+   "seq": 180,
+   "ts": "2026-02-02T09:14:00+0100",
+   "type": "probability_changed",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "S-1",
+    "E-1"
+   ],
+   "summary": "Suspicion 44.4 % to 82.8 %.",
+   "data": {
+    "likelihood_ratio": "document_names_user",
+    "from": 0.4444,
+    "to": 0.8276
+   }
+  },
+  {
+   "seq": 190,
+   "ts": "2026-02-02T09:15:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "E-1"
+   ],
+   "summary": "Proof level 0 to 3.",
+   "data": {
+    "from": 0,
+    "to": 3
+   }
+  },
+  {
+   "seq": 200,
+   "ts": "2026-02-02T09:21:00+0100",
+   "type": "auditor_decision",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "E-1"
+   ],
+   "summary": "Auditor accepted E-1.",
+   "data": {
+    "verdict": "accepted"
+   }
+  },
+  {
+   "seq": 210,
+   "ts": "2026-02-02T09:23:00+0100",
+   "type": "request_made",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "TX-A2"
+   ],
+   "summary": "Requested TX-A2.",
+   "data": {
+    "cost": 1
+   }
+  },
+  {
+   "seq": 220,
+   "ts": "2026-02-02T09:25:00+0100",
+   "type": "document_read",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "TX-A2",
+    "E-2",
+    "E-6"
+   ],
+   "summary": "Credit note carries the initials of U_BETA.",
+   "data": {}
+  },
+  {
+   "seq": 230,
+   "ts": "2026-02-02T09:25:00+0100",
+   "type": "signal_found",
+   "person_id": "P-BETA",
+   "case_id": "C-1",
+   "refs": [
+    "E-2"
+   ],
+   "summary": "U_BETA named on the credit note.",
+   "data": {}
+  },
+  {
+   "seq": 240,
+   "ts": "2026-02-02T09:25:00+0100",
+   "type": "probability_changed",
+   "person_id": "P-BETA",
+   "case_id": "C-1",
+   "refs": [
+    "E-2"
+   ],
+   "summary": "Suspicion 4.8 % to 9.1 %.",
+   "data": {
+    "likelihood_ratio": "named_on_document",
+    "from": 0.0476,
+    "to": 0.0909
+   }
+  },
+  {
+   "seq": 250,
+   "ts": "2026-02-02T09:26:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "P-BETA",
+   "case_id": "C-1",
+   "refs": [
+    "E-2"
+   ],
+   "summary": "Proof level 0 to 2.",
+   "data": {
+    "from": 0,
+    "to": 2
+   }
+  },
+  {
+   "seq": 260,
+   "ts": "2026-02-02T09:27:00+0100",
+   "type": "auditor_decision",
+   "person_id": "P-BETA",
+   "case_id": "C-1",
+   "refs": [
+    "E-2"
+   ],
+   "summary": "Auditor rejected E-2.",
+   "data": {
+    "verdict": "rejected"
+   }
+  },
+  {
+   "seq": 270,
+   "ts": "2026-02-02T09:28:00+0100",
+   "type": "probability_changed",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "E-6"
+   ],
+   "summary": "Suspicion 82.8 % to 96.0 %.",
+   "data": {
+    "likelihood_ratio": "second_source_agrees",
+    "from": 0.8276,
+    "to": 0.96
+   }
+  },
+  {
+   "seq": 280,
+   "ts": "2026-02-02T09:28:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "E-6"
+   ],
+   "summary": "Proof level 3 to 4.",
+   "data": {
+    "from": 3,
+    "to": 4
+   }
+  },
+  {
+   "seq": 290,
+   "ts": "2026-02-02T09:30:00+0100",
+   "type": "request_made",
+   "person_id": "P-BETA",
+   "case_id": "C-2",
+   "refs": [
+    "TX-B1"
+   ],
+   "summary": "Requested TX-B1.",
+   "data": {
+    "cost": 1
+   }
+  },
+  {
+   "seq": 300,
+   "ts": "2026-02-02T09:32:00+0100",
+   "type": "document_read",
+   "person_id": "P-BETA",
+   "case_id": "C-2",
+   "refs": [
+    "TX-B1",
+    "E-3"
+   ],
+   "summary": "Delivery note unreadable.",
+   "data": {}
+  },
+  {
+   "seq": 310,
+   "ts": "2026-02-02T09:33:00+0100",
+   "type": "exoneration_tested",
+   "person_id": "P-BETA",
+   "case_id": "C-2",
+   "refs": [
+    "S-2",
+    "E-7"
+   ],
+   "summary": "Customer confirms: no goods returned.",
+   "data": {}
+  },
+  {
+   "seq": 320,
+   "ts": "2026-02-02T09:33:00+0100",
+   "type": "probability_changed",
+   "person_id": "P-BETA",
+   "case_id": "C-2",
+   "refs": [
+    "S-2",
+    "E-7"
+   ],
+   "summary": "Suspicion 54.5 % to 85.7 %.",
+   "data": {
+    "likelihood_ratio": "customer_confirms_no_return",
+    "from": 0.5455,
+    "to": 0.8571
+   }
+  },
+  {
+   "seq": 330,
+   "ts": "2026-02-02T09:34:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "P-BETA",
+   "case_id": "C-2",
+   "refs": [
+    "E-7"
+   ],
+   "summary": "Proof level 0 to 2.",
+   "data": {
+    "from": 0,
+    "to": 2
+   }
+  },
+  {
+   "seq": 340,
+   "ts": "2026-02-02T09:35:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "P-GAMMA",
+   "case_id": "C-3",
+   "refs": [
+    "E-4"
+   ],
+   "summary": "Proof level 0 to 1.",
+   "data": {
+    "from": 0,
+    "to": 1
+   }
+  },
+  {
+   "seq": 350,
+   "ts": "2026-02-02T09:40:00+0100",
+   "type": "auditor_decision",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [],
+   "summary": "Auditor accepted the finding against Example Person Alpha.",
+   "data": {
+    "verdict": "accepted"
+   }
+  },
+  {
+   "seq": 360,
+   "ts": "2026-02-02T09:41:00+0100",
+   "type": "person_accused",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [],
+   "summary": "Accusation released by the auditor.",
+   "data": {}
+  },
+  {
+   "seq": 370,
+   "ts": "2026-02-02T09:45:00+0100",
+   "type": "request_proposed",
+   "person_id": null,
+   "case_id": null,
+   "refs": [
+    "TX-B2"
+   ],
+   "summary": "Proposed TX-B2: next-period postings of the customer.",
+   "data": {}
+  }
+ ],
+ "relations": [
+  {
+   "from_user_id": "U_ALPHA",
+   "to_type": "vendor",
+   "to_id": "V-9001",
+   "kind": "creates",
+   "count": 1,
+   "source": null
+  },
+  {
+   "from_user_id": "U_ALPHA",
+   "to_type": "vendor",
+   "to_id": "V-9001",
+   "kind": "posts",
+   "count": 3,
+   "source": {
+    "source_type": "ledger",
+    "id": "journal",
+    "transaction_id": "TX-A1",
+    "locator": {
+     "unit": "row",
+     "value": "TX-A1/1"
+    },
+    "quote": "TX-A1;1;6300;12000,00;U_ALPHA"
+   }
+  },
+  {
+   "from_user_id": "U_ALPHA",
+   "to_type": "vendor",
+   "to_id": "V-9001",
+   "kind": "pays",
+   "count": 2,
+   "source": null
+  },
+  {
+   "from_user_id": "U_ALPHA",
+   "to_type": "user",
+   "to_id": "U_ALPHA",
+   "kind": "approves_postings_of",
+   "count": 4,
+   "source": {
+    "source_type": "ledger",
+    "id": "journal",
+    "transaction_id": "TX-A1",
+    "locator": {
+     "unit": "row",
+     "value": "TX-A1/1"
+    },
+    "quote": "TX-A1;1;6300;12000,00;U_ALPHA"
+   }
+  },
+  {
+   "from_user_id": "U_BETA",
+   "to_type": "user",
+   "to_id": "U_ALPHA",
+   "kind": "approves_postings_of",
+   "count": 1,
+   "source": null
+  },
+  {
+   "from_user_id": "U_ALPHA",
+   "to_type": "user",
+   "to_id": "U_BETA",
+   "kind": "changes_master_data_of",
+   "count": 2,
+   "source": null
+  },
+  {
+   "from_user_id": "U_BETA",
+   "to_type": "customer",
+   "to_id": "K-7001",
+   "kind": "posts",
+   "count": 5,
+   "source": {
+    "source_type": "ledger",
+    "id": "journal",
+    "transaction_id": "TX-B1",
+    "locator": {
+     "unit": "row",
+     "value": "TX-B1/1"
+    },
+    "quote": "TX-B1;1;8400;-7500,00;U_BETA"
+   }
+  },
+  {
+   "from_user_id": "U_GAMMA",
+   "to_type": "customer",
+   "to_id": "K-7001",
+   "kind": "posts",
+   "count": 1,
+   "source": null
+  },
+  {
+   "from_user_id": "U_EPS",
+   "to_type": "vendor",
+   "to_id": "V-9002",
+   "kind": "posts",
+   "count": 2,
+   "source": {
+    "source_type": "ledger",
+    "id": "journal",
+    "transaction_id": "TX-D1",
+    "locator": {
+     "unit": "row",
+     "value": "TX-D1/1"
+    },
+    "quote": "TX-D1;1;3400;900,00;U_EPS"
+   }
+  },
+  {
+   "from_user_id": "U_BATCH",
+   "to_type": "vendor",
+   "to_id": "V-9002",
+   "kind": "posts",
+   "count": 120,
+   "source": null
+  },
+  {
+   "from_user_id": "U_GHOST",
+   "to_type": "vendor",
+   "to_id": "V-9002",
+   "kind": "pays",
+   "count": 1,
+   "source": null
+  }
+ ]
+}
