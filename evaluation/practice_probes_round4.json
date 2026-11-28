@@ -1,0 +1,36 @@
+{
+ "dataset": "practice",
+ "note": "Fourth round of calibration questions for the practice API (28 Nov, night). Three controls that decide how much weight a bare control breach gets on Sunday: approvals above the approver's limit (two approvers) and the requester of the supplier with the most duplicated invoices. Built by engine.probes; sent by the watcher Marcel started; practice only.",
+ "probes": [
+  {
+   "id": "payment-run-approver",
+   "person_id": "p-00236",
+   "kind": "approval_over_limit",
+   "control": true,
+   "hypothesis": "Control question: she approved thirty supplier payments above her approval limit; nothing we hold shows a benefit, a tie or a contradiction",
+   "select": [{"rules": ["approval_over_limit"], "subject": "payment run release"}],
+   "if_correct": "approving above one's limit is held against the approver by itself: the rule 'approval over limit' deserves a high weight",
+   "if_wrong": "an approval above the limit is a control breach without a culprit: the rule keeps a low weight and never proves anything"
+  },
+  {
+   "id": "credit-note-approver",
+   "person_id": "p-00089",
+   "kind": "approval_over_limit",
+   "control": true,
+   "hypothesis": "Control question: she approved six credit notes above her approval limit; the credit notes we hold are returns of goods, and no incentive statement shows a payout that rests on them",
+   "select": [{"rules": ["approval_over_limit"], "user_id": "p-00089"}],
+   "if_correct": "credit notes approved above the limit are held against the approver",
+   "if_wrong": "credit notes above the approver's limit are a control breach without a culprit"
+  },
+  {
+   "id": "duplicates-requester",
+   "person_id": "p-00294",
+   "kind": "duplicate_payment",
+   "control": true,
+   "hypothesis": "Control question: he requested the orders of the supplier with five invoices entered and paid twice; the payments went to the supplier's own account and nothing ties him to the supplier",
+   "select": [{"rules": ["duplicate_payment"], "subject": "Holwood Fasteners Inc"}],
+   "if_correct": "the requester stands behind the duplicated invoices of his supplier: duplicates point at the requester, not at accounts payable",
+   "if_wrong": "with the answers for the person who overrode the check and the person who entered them, nobody is responsible for duplicates paid to the supplier's own account: honest duplicates"
+  }
+ ]
+}
