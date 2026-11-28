@@ -361,6 +361,8 @@ def test_lines_that_equal_their_receipts_speak_for_the_claim_and_allowances_stay
     assert bare.detail["note"] == "receipt not retained; declaration on file" and bare.type == "weakness"
     result = proof.assess("U1", facts, rules=["expense_claims"], person_name="Example Person One", subject_user="U1")
     assert row(result, "expense_claims")["outcome"] == proof.UNDECIDED and result["level"] == 2      # never cleared by it
+    # the rule for the other near-threshold claims (whole amounts, several lines) uses the same row
+    assert row(proof.assess("U1", facts, rules=["claims_near_threshold"], subject_user="U1"), "expense_claims")["outcome"] == proof.UNDECIDED
     assert "2 claim line(s) equal their receipts" in result["note"] and proof.RATIO_INNOCENT not in ratio_names(result)
 
 

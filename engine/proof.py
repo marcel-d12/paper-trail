@@ -57,6 +57,8 @@ PRESENT_CODES = {"manager_recorded", "time_record_for_pay_period", "payment_to_e
 PAYROLL_RULES = {"payroll_gap", "pay_after_final_pay", "headcount_control_total", "payroll_without_reporting_line"}
 # "paid early" as an exception (rule 20) and "paid within days as a rule" (rules 25 and 26) ask the same question
 EARLY_PAYMENT_RULES = {"fast_payment", "supplier_paid_within_days", "new_supplier_paid_within_days"}
+# single odd amounts just under the threshold (rule 50) and the other near-threshold claims (rule 55) ask the same question
+EXPENSE_RULES = {"expense_claims", "claims_near_threshold"}
 SHIPMENT_RULES = {"sale_not_shipped_or_unpaid", "year_end_outlier_invoice"}
 PERIOD_END_RULES = {"year_end_outlier_invoice"}
 CREDIT_RULES = {"credit_after_year_end"}
@@ -488,10 +490,10 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
                    "duplicate check is on file yet")
 
     receipts = mine_or_nobody(with_code(RECEIPT_CODES))       # a fact that names the claimant counts for the claimant only
-    if "expense_claims" in rules or any(is_mine(f) for f in receipts):
+    if rules & EXPENSE_RULES or any(is_mine(f) for f in receipts):
         repaid = with_code({"later_adjustment_recorded", "repayment_recorded"})
         claimant = is_subject or any("claimant" in str(_get(f, "label")).lower() for f in mine) or any(is_mine(f) for f in receipts)
-        if repaid or free.get("expense_claims") == HOLDS:
+        if repaid or any(free.get(rule) == HOLDS for rule in EXPENSE_RULES):
             decide("expense_claims", HOLDS, _get(repaid[0], "statement") if repaid else "a repayment of the overclaim is recorded in the ledger",
                    repaid, "the receipts")
         elif receipts and claimant:
