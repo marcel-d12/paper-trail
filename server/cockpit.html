@@ -5,57 +5,71 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Paper Trail cockpit</title>
 <style>
+  /* Same look as the case-file UI under /ui/: navy brand band, warm paper, one accent. The fonts are the
+     UI's bundled files; without a built UI the page falls back to the system fonts. */
+  @font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap;
+    src: url("/ui/fonts/inter-latin.woff2") format("woff2-variations"); }
+  @font-face { font-family: "Space Grotesk"; font-style: normal; font-weight: 300 700; font-display: swap;
+    src: url("/ui/fonts/space-grotesk-latin.woff2") format("woff2-variations"); }
   :root {
-    --bg: #f4f5f7; --panel: #ffffff; --ink: #16202b; --muted: #5d6b7a; --line: #d9dee5;
-    --accent: #1f5fbf; --ok: #1d7a46; --bad: #b3261e; --warn: #9a5b00; --warn-bg: #fff3d6; --live-bg: #fde3e1;
-    --bar: #c9d8f0; --bar-fill: #1f5fbf; --chip: #eef1f5;
+    --bg: #fbf8f1; --panel: #fffdf8; --ink: #14213d; --muted: #47536b; --line: #e6dfce;
+    --accent: #a65200; --ok: #1e7a46; --bad: #b3261e; --warn: #8a5a00; --warn-bg: #ffe9bf; --live-bg: #fbe1dd;
+    --bar: #ebe4d3; --bar-fill: #14213d; --chip: #f5f0e4;
+    --brand: #14213d; --brand-ink: #fbf8f1; --brand-muted: #c0c9da; --brand-accent: #f2a65a; --on-accent: #fffdf8;
+    --display: "Space Grotesk", "Inter", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+    --shadow: 0 1px 2px rgb(20 33 61 / .05), 0 6px 20px rgb(20 33 61 / .05);
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #12161c; --panel: #1b212a; --ink: #e8edf3; --muted: #9aa7b6; --line: #2e3742;
-      --accent: #7fb0ff; --ok: #6fd39a; --bad: #ff8f86; --warn: #ffc55c; --warn-bg: #3a2c0a; --live-bg: #47201d;
-      --bar: #2b3a52; --bar-fill: #7fb0ff; --chip: #262e39;
+      --bg: #0c1326; --panel: #14213d; --ink: #f4efe3; --muted: #c0c9da; --line: #263657;
+      --accent: #f2a65a; --ok: #5fc48d; --bad: #f0776f; --warn: #e0b04a; --warn-bg: #3a2c1a; --live-bg: #47201d;
+      --bar: #243558; --bar-fill: #f2a65a; --chip: #1b2a4a;
+      --brand: #0a1022; --on-accent: #14213d;
+      --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 8px 24px rgb(0 0 0 / .25);
     }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  h1 { font-size: 20px; margin: 0; letter-spacing: .2px; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; padding: 14px 28px; background: var(--brand); color: var(--brand-ink); }
+  h1 { display: flex; align-items: center; gap: 12px; font-family: var(--display); font-size: 23px; font-weight: 700; margin: 0; letter-spacing: -.02em; }
+  .brandmark { flex: none; color: var(--brand-ink); } .brandmark .trail { fill: var(--brand-accent); }
   .sub { color: var(--muted); }
-  .badge { font-weight: 800; font-size: 18px; letter-spacing: 2px; padding: 6px 16px; border-radius: 6px; border: 2px solid; }
-  .badge.mock { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
-  .badge.live { color: var(--bad); background: var(--live-bg); border-color: var(--bad); }
-  .badge.ro { color: var(--accent); background: var(--chip); border-color: var(--accent); }
-  .motto { margin-left: auto; font-weight: 600; color: var(--muted); }
-  .notice { margin: 12px 20px 0; padding: 10px 14px; border-left: 4px solid var(--accent); background: var(--panel); border-radius: 4px; }
+  header .sub { color: var(--brand-muted); } header .sub b { color: var(--brand-ink); }
+  header a.to-ui { margin-left: auto; font-weight: 600; color: var(--brand-accent); text-underline-offset: 3px; }
+  /* The mode badge must be unmistakable on the band: amber MOCK, slate READ-ONLY, red LIVE, each with its word. */
+  .badge { font-family: var(--display); font-weight: 700; font-size: 18px; letter-spacing: 2px; padding: 5px 16px; border-radius: 8px; border: 2px solid; }
+  .badge.mock { color: #6e4700; background: #ffe9bf; border-color: #f2a65a; }
+  .badge.live { color: #fffdf8; background: #b3261e; border-color: #f0776f; }
+  .badge.ro { color: #14213d; background: #c0c9da; border-color: #c0c9da; }
+  .motto { font-weight: 600; color: var(--brand-accent); padding-left: 14px; border-left: 1px solid #33456e; }
+  .notice { margin: 18px 28px 0; padding: 12px 16px; border-left: 4px solid var(--accent); background: var(--panel); border-radius: 8px; box-shadow: var(--shadow); }
   .notice b { white-space: nowrap; }
-  main { padding: 14px 20px 40px; display: grid; gap: 14px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; min-width: 0; }
+  main { padding: 18px 28px 48px; display: grid; gap: 18px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; min-width: 0; box-shadow: var(--shadow); }
   section.wide { grid-column: 1 / -1; }
   section.half { grid-column: span 2; }
   @media (max-width: 1200px) { main { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 720px) { main { grid-template-columns: minmax(0, 1fr); } section.half { grid-column: 1 / -1; } }
-  h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: baseline; gap: 8px; }
-  h2 .n { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--panel); font-size: 12px; flex: none; }
-  h2 small { font-weight: 400; color: var(--muted); }
+  h2 { font-family: var(--display); font-size: 18px; font-weight: 600; margin: 0 0 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; letter-spacing: -.01em; }
+  h2 .n { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: var(--panel); font-size: 14px; flex: none; }
+  h2 small { font-family: "Inter", system-ui, sans-serif; font-size: 13px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
   table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); font-weight: 600; }
+  th, td { text-align: left; padding: 8px 7px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .scroll { overflow-x: auto; }
   .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
   .kv dt { color: var(--muted); } .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
-  .muted { color: var(--muted); } .small { font-size: 12px; }
+  .muted { color: var(--muted); } .small { font-size: 13px; }
   .ok { color: var(--ok); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; } .warn { color: var(--warn); font-weight: 600; }
-  .chip { display: inline-block; padding: 1px 8px; border-radius: 10px; background: var(--chip); font-size: 12px; white-space: nowrap; }
-  button { font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+  .chip { display: inline-block; padding: 1px 9px; border-radius: 999px; background: var(--chip); border: 1px solid var(--line); font-size: 12.5px; white-space: nowrap; }
+  button { font: inherit; font-weight: 600; padding: 6px 13px; border-radius: 6px; border: 1px solid #cfc6b0; background: var(--panel); color: var(--ink); cursor: pointer; }
+  @media (prefers-color-scheme: dark) { button { border-color: #3a4d75; } }
   button:hover:not(:disabled) { border-color: var(--accent); }
   button:disabled { opacity: .5; cursor: not-allowed; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  @media (prefers-color-scheme: dark) { button.primary { color: #0d1218; } }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
   button.switch { min-width: 64px; font-weight: 700; }
-  button.switch.on { background: var(--ok); border-color: var(--ok); color: #fff; }
-  @media (prefers-color-scheme: dark) { button.switch.on { color: #0d1218; } }
+  button.switch.on { background: var(--ok); border-color: var(--ok); color: var(--on-accent); }
   .iface { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .iface:last-child { border-bottom: 0; }
   .iface .name { font-weight: 600; }
@@ -64,34 +78,33 @@
   .bar { position: relative; height: 8px; background: var(--bar); border-radius: 4px; min-width: 90px; margin-top: 3px; }
   .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--bar-fill); border-radius: 4px; }
   .bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--bad); }
-  .calc { font-size: 12px; color: var(--muted); }
+  .calc { font-size: 12.5px; color: var(--muted); }
   .calc span { white-space: nowrap; }
   .levels { display: inline-flex; gap: 2px; vertical-align: middle; margin-right: 6px; }
   .levels i { width: 10px; height: 10px; border: 1px solid var(--muted); border-radius: 2px; display: inline-block; }
   .levels i.f { background: var(--ink); border-color: var(--ink); }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
-  .tile { background: var(--chip); border-radius: 6px; padding: 8px 10px; }
-  .tile b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .tile { background: var(--chip); border-radius: 8px; padding: 10px 12px; }
+  .tile b { display: block; font-family: var(--display); font-size: 26px; line-height: 1.15; font-variant-numeric: tabular-nums; }
   .confirm { background: var(--warn-bg); border: 1px solid var(--warn); border-radius: 6px; padding: 8px 10px; }
-  #flash { margin: 12px 20px 0; padding: 10px 14px; border-radius: 6px; display: none; border: 1px solid var(--line); background: var(--panel); }
+  #flash { margin: 14px 28px 0; padding: 10px 14px; border-radius: 8px; display: none; border: 1px solid var(--line); background: var(--panel); }
   #flash.err { border-color: var(--bad); } #flash.good { border-color: var(--ok); }
-  .chip.proven { background: var(--ok); color: #fff; font-weight: 600; }
-  .chip.requested, .chip.followup { background: var(--warn-bg); color: var(--warn); font-weight: 600; }
-  @media (prefers-color-scheme: dark) { .chip.proven { color: #0d1218; } }
-  q { quotes: "\201C" "\201D"; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
-  .where { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .chip.proven { background: var(--ok); border-color: var(--ok); color: var(--on-accent); font-weight: 600; }
+  .chip.requested, .chip.followup { background: var(--warn-bg); border-color: var(--warn-bg); color: var(--warn); font-weight: 600; }
+  q { quotes: "\201C" "\201D"; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+  .where { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
   details { margin: 4px 0; } summary { cursor: pointer; }
   .steps { margin: 6px 0 0; padding: 0; list-style: none; }
-  .steps > li { margin: 0 0 6px; padding-left: 10px; border-left: 3px solid var(--line); }
+  .steps > li { margin: 0 0 8px; padding-left: 12px; border-left: 3px solid var(--accent); }
   .steps .ev { margin: 2px 0 0 0; }
   .facts { margin: 4px 0 4px 16px; padding: 0; } .facts li { margin: 0 0 4px; }
-  .draft { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 12px; }
+  .draft { white-space: pre-wrap; background: var(--bg); border: 1.5px dashed #cfc6b0; border-radius: 8px; padding: 10px 12px; font-size: 13px; }
   .cases { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-  .case { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; max-width: 460px; }
+  .case { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; max-width: 460px; background: var(--chip); }
   .reason { max-width: 520px; } .clip { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   tr.stopline td { border-top: 2px dashed var(--bad); color: var(--bad); font-size: 12px; font-weight: 600; padding: 4px 6px; }
   tr.below td { opacity: 0.62; }
-  .budget { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
+  .budget { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: var(--chip); }
   .budget input { width: 70px; }
   .curve { margin-top: 10px; } .curve svg { width: 100%; max-width: 460px; height: auto; display: block; }
   .curve text { font-size: 10px; fill: var(--muted); } .curve .axis { stroke: var(--line); stroke-width: 1; }
@@ -103,12 +116,20 @@
 </head>
 <body>
 <header>
-  <h1>Paper Trail</h1>
+  <h1>
+    <svg class="brandmark" width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+      <circle class="trail" cx="3.4" cy="28.4" r="2.1"/><circle class="trail" cx="8" cy="24.3" r="2.1"/><circle class="trail" cx="12.6" cy="20.2" r="2.1"/>
+      <path d="M17.5 4h6.6L29 8.9v13.6a1.5 1.5 0 0 1-1.5 1.5h-10a1.5 1.5 0 0 1-1.5-1.5v-17A1.5 1.5 0 0 1 17.5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M24 4.3V9h4.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M19.6 14h5.6M19.6 18.2h3.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </svg>
+    Paper Trail
+  </h1>
+  <span class="motto">AI supports. Auditors decide.</span>
   <span class="sub">cockpit · dataset <b id="dataset">…</b></span>
   <span id="badge" class="badge mock">…</span>
   <span id="badge-note" class="sub"></span>
-  <a href="/ui/" style="font-weight:600">Open the case files and the replay →</a>
-  <span class="motto">AI supports. Auditors decide.</span>
+  <a class="to-ui" href="/ui/">Open the case files and the replay →</a>
 </header>
 <div class="notice">
   <b>How to read this page.</b>
