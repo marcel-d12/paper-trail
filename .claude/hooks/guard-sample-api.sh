@@ -20,4 +20,9 @@ if printf '%s' "$cmd" | grep -qiF -- "/api/send/"; then
   echo "Blocked: the cockpit's send endpoint is Marcel's approval button. Only his click in the cockpit page may call it." >&2
   exit 2
 fi
+# An accusation names a person and is scored: only Marcel sends one, from his own prompt.
+if printf '%s' "$cmd" | grep -qiE -- "engine[./]accuse" && printf '%s' "$cmd" | grep -qE -- "--send"; then
+  echo "Blocked: only Marcel sends an accusation. He runs this command himself (with the ! prefix); an agent may only show the draft without the send flag." >&2
+  exit 2
+fi
 exit 0
