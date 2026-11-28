@@ -209,7 +209,7 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
 - If the uplink is slow (it was 25 KB/s at Saturday noon and 2.4 MB/s in the afternoon), the load is the
   bottleneck: a local ClickHouse needs only `CLICKHOUSE_HOST`, `CLICKHOUSE_SECURE=0` and `CLICKHOUSE_PORT`.
 
-## What the practice documents taught (29 answers read by hand on Saturday; the final comes from the same organisers)
+## What the practice documents taught (73 answers read by hand on Saturday; the final comes from the same organisers)
 - Every kind of entry returns a fixed set of record types, all machine-written (HTML, CSV, PDF with text), with one
   exception so far: expense receipts can be JPEG photos (clean, slightly skewed, readable).
 - The fields that decide: journal voucher `Approval route` (workflow or override) and `Approval recorded by`;
@@ -245,27 +245,69 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
   (HTTP 429, retry after about a minute): space accusations. Calibration questions are built by `engine.probes`
   from `evaluation/practice_probes.json` and sent only by Marcel
   (`uv run python -m engine.accuse data/practice --calibration --all` with the send flag, practice only).
-- Still unknown on the practice case: four of six people. Not yet probed with documents: somebody on payroll who
-  is not there, a supplier owned by an employee (registry or household tie), sales credited after year-end for one
-  representative with two such customers, duplicates paid into another account, costs booked as assets, sales
-  funded by the company, stock write-ups.
+- **Five of six people are confirmed by the practice API (Sat 23:00); the sixth is not found.** Each has an act
+  and, on the same person, a tie or a contradiction from a document:
+  1. General ledger accountant: wires to a payee outside the supplier list, self-approved by override; the payee's
+     account is her own payroll account (payee setup `First payment` is her payroll entry). 5 of 5 entries.
+  2. General ledger accountant: wires to another such payee; the approval was recorded by himself in the finance
+     manager's name (`approved as <person ID>`, override route), the address as keyed is not the registered one.
+     7 of 8 (a relocation wire to an employee with his surname is not part of it).
+  3. Department manager, on no ledger line: filed bank notices (`vendor_change_history`, `bank_notice`) that switch
+     two unrelated suppliers to one account; the holder is his partner at his home address (his personnel file).
+     The entries are the second invoices of the same odd amounts under another number and their payments (8 of 42).
+  4. Department manager: 19 claims just under the second-approval threshold in odd amounts; the claim forms state
+     more than the receipts. 19 of 19.
+  5. HR business partner: created the record of an employee paid about two and a half times his peers; the pay
+     account is held by the HR partner's partner at his home address. 9 of 9. The employee himself and the manager
+     named on the record are not responsible.
+- **Look-alikes the practice API did not establish (26 answers), each told apart by one document.** Supplier paid
+  within days: 5-day terms on order and master (11 suppliers). Employee tied to a supplier: interest declared
+  before the supplier was taken on, even when the supplier is paid into the employee's own former payroll account;
+  the requester of that supplier is not responsible either. Undeclared shareholder who is on no order document:
+  a tie without an act. Requester who accepted services herself or whose goods were logged by stores: an act
+  without a tie. Duplicate invoices: stage billing at equal amounts paid into the supplier's own account, or voided.
+  Pay after a final pay: rehire, withdrawn resignation, `severance_agreement` or `accrued_leave_payout` under
+  `HR actions`, equal to the net payments to the cent (8 of 8 cases); payroll sets the status back to active the
+  day after the leave date, which is routine. Pay into another person's account: two employees of one household
+  with one account and one home address. Near-threshold claims in round amounts: allowances. Invoice without
+  shipment: advance-billing contract. Credit notes after year-end: returns, no bonus rests on them. Overrides of
+  the duplicate check, billing releases, payees set up and paid by the finance manager, count sheets with a
+  shortage: acts in a role.
+- **What the free records allow (measured Sat night, all clean on practice):** every journal entry cited by a
+  client record (loan statements, rent schedules, insurance, tax filings, opening items: 1,427 entries) exists
+  with its amount; accruals reverse one to one; supplier categories match the accounts their invoices are booked
+  to; order prices equal the item master's standard cost in all 26 order lines on hand. The access rights listing
+  (`access_rights`) is the menu of acts a role can perform (file a bank notice, create an employee record, edit
+  payment bank details, release a billing hold, set journal approval outside the workflow): read it first on the
+  final, it says who can do what.
+- Not found on practice and therefore without a row in the proof table: split orders, drifting prices, costs
+  booked as assets (an equipment invoice returns an `asset_record` with serial and life), stock, sales in the wrong
+  period, customer payments funded by the company.
 
-## State on Saturday evening
-- Practice case (does not count): 29 units used (own cap 60; of Marcel's night budget of 30 units 10 are left),
-  2 of 6 people found, 7 calibration questions answered "not established" (see the section above).
+## State on Saturday night (23:00)
+- Practice case (does not count): 73 units used (own cap 120), 5 of 6 people found, 26 answers "not established"
+  (25 calibration questions, one draft of the engine before the proof table required act and tie together).
+  The engine alone reproduces exactly the five at proof level 4 and drafts nobody else
+  (`uv run python -m engine.pipeline practice --no-download --skip-load`, about 60 s).
 - Claude's usage limit was hit once on Saturday (18:55 to about 20:15) while several agents ran in parallel. During
   the final (Sunday 09:00 to 14:00) run at most one background agent besides the main session.
 - The laptop is online through Marcel's phone hotspot only: when he leaves with the phone, everything stops.
-- Built and on main: sample client with live transport, loader, role mapping, 20 rules (22 files in `rules/` with the two setup files), exporter with cases,
-  proof table (innocent explanation holds, refuted or undecided, per kind of case), Layer B (families learn from
-  every answer, stop line, budget mode), deterministic document reader, cockpit server (mock, read-only, live) that
-  also serves the React UI under `/ui/`, partner modules (Tavily, Vonage, Gemini, Gradium; dry run by default and
-  none called live yet except Gemini reading practice documents, which Marcel approved), the red team's synthetic
-  companies with scorer (`evaluation/`, data in `data/synth-N`), `engine/pipeline.py`, `engine/accuse.py`.
-- Still running or open on Saturday evening: vision reader measured on synthetic photos of practice documents;
-  benchmark on the synthetic companies against the baselines with a gap list (branch `benchmark`); UI design pass
-  with Marcel; e-mail import and drafts; video storyboard; README numbers. Partner test calls for Tavily, Vonage
-  and Gradium wait for Marcel's yes; Vonage also needs `APPROVER_PHONE` in the keys file.
+- Built and on main: sample client with live transport, loader, role mapping, 29 rules (32 files in `rules/` with
+  the three setup files), exporter with cases, proof table (innocent explanation holds, refuted or undecided, per
+  kind of case; ties across answers from personnel files, bank records and registry extracts), Layer B (families
+  learn from every answer, one probe per untested family, stop line, budget mode), deterministic document reader,
+  vision reader with batch command (`engine.vision_batch`), source viewer with the cited passage marked, cockpit
+  server (mock, read-only, live) that also serves the React UI under `/ui/`, partner modules (Tavily, Vonage,
+  Gemini, Gradium; dry run by default and none called live yet except Gemini reading practice documents, which
+  Marcel approved for the practice case only), the red team's synthetic companies with scorer (`evaluation/`,
+  data in `data/synth-N`), `engine/pipeline.py`, `engine/accuse.py`, `engine/probes.py` (practice only).
+- Open: the 2-minute video and its link in the README, the Final section and the benchmark table of the README,
+  e-mail import and drafts (not started), partner test calls for Tavily, Vonage and Gradium (wait for Marcel's
+  yes; Vonage also needs `APPROVER_PHONE` in the keys file).
+- To decide with Marcel before 09:00: the request cap and unit budget for the final, whether documents of the
+  final may be sent to Gemini (photos are expected), and the suspicion threshold (every link at proof level 3 or 4
+  belonged to a responsible person so far: 8 of 8 synthetic, 5 of 5 practice; the threshold of 0.9 held back three
+  synthetic ones).
 - The team "Paper Trails" is registered; the token is in `~/.config/bbh/keys.env` as `CORTEA_TOKEN` (valid until
   Mon 30 Nov 12:00).
 - Marcel's laptop keeps running with the lid closed (`/etc/systemd/logind.conf.d/60-lid-battery.conf`, to be
