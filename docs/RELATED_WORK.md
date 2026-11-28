@@ -32,7 +32,7 @@ look-alikes; then expected false accusations ≤ persons assessed with documents
   valid "regardless of the AI system accuracy".
 - Derks, de Swart, Wagenmakers, Wetzels (2025). "The Bayesian approach to audit evidence: quantifying statistical
   evidence using the Bayes factor." doi:10.2308/ajpt-2021-086. Auditing's own case for likelihood ratios.
-- In METHODS and verified: Ramdas, Grünwald, Vovk, Shafer (2023); Stark (2008).
+- In METHODS: Ramdas, Grünwald, Vovk, Shafer (2023); Stark (2008).
 
 ## 2. Audit sampling as auditors practise it
 
@@ -91,7 +91,7 @@ shows little, a rare one much; links are not transitive.
 
 ## 6. Multiple testing with dependence
 
-Safe under any dependence: e-BH (Wang and Ramdas 2022, in METHODS and verified); Benjamini-Hochberg with the
+Safe under any dependence: e-BH (Wang and Ramdas 2022, in METHODS); Benjamini-Hochberg with the
 factor Σ1/i; averaging e-values. Unsafe: one ratio per overlapping rule, multiplied and read as a probability.
 
 - Benjamini, Yekutieli (2001). "The control of the false discovery rate in multiple testing under dependency."
@@ -115,18 +115,18 @@ misstatement is not material".
   iaasa.ie/wp-content/uploads/2022/09/ISA320I.pdf, iaasa.ie/wp-content/uploads/2022/09/ISA450I.pdf,
   iaasa.ie/wp-content/uploads/2022/11/ISA-240_Oct_2022.pdf.
 - FRC (2017). "Audit quality thematic review: materiality." frc.org.uk/docs/3355/html/.
-- IDW PS 250 n.F. (2012): text not opened (members only); a trade notice confirms title and date
+- IDW PS 250 n.F. (2012): text not opened; a trade notice confirms title and date
   (betriebs-berater.ruw.de/bilanzrecht/nachrichten/IDW-PS-250-n.F.-zur-Wesentlichkeit-im-Rahmen-der-Abschlusspruefung-8632).
   Per the audit chamber (wpk.de/neu/anwendung-der-international-standards-on-auditing-isa-in-deutschland/), the
-  ISA [DE] replaced the corresponding IDW standards for periods from 15 December 2021: ISA [DE] 320 and 450, by
-  my inference.
+  ISA [DE] replaced the corresponding IDW standards for periods from 15 December 2021: ISA [DE] 320 and 450 (my
+  inference).
 
 ## 8. What audit firms describe as their own tooling
 
-ISA 240 (33(a)) requires testing journal entries; A44 lists the criteria: unusual or seldom-used accounts,
-people who typically make no entries, period-end entries with little explanation, missing account numbers, round
-or consistent ending numbers. Firms and vendors advertise whole-ledger analytics: EY's Helix for
-"full-population analysis" (ey.com/en_gl/services/audit/technology); KPMG: "You can audit 100% of data with AI"
+ISA 240 (33(a)) requires testing journal entries; A44 lists the criteria: seldom-used accounts, people who
+rarely post, period-end entries without explanation, missing account numbers, round or consistent ending
+numbers. Firms and vendors advertise whole-ledger analytics: EY's Helix for "full-population analysis"
+(ey.com/en_gl/services/audit/technology); KPMG: "You can audit 100% of data with AI"
 (kpmg.com/xx/en/what-we-do/services/audit/ai-and-technology.html); the vendor MindBridge to "analyze 100% of
 journal entries" (mindbridge.ai/blog/new-year-new-je-testing-enhance-your-journal-entry-testing-with-mindbridge).
 A field study found process mining feasible within the standards (Werner, Wiese, Maas 2021, "Embedding process
@@ -143,12 +143,12 @@ request or replaces the proof table.
    with suspicion 0.6, unaccused; at 0.5 six are found instead of three, none falsely (`evaluation/RESULTS.md`).
    METHODS section 7 counts 6 of 6 links at level 3 or above real and 0 of 195 innocent links there: precision at
    least 61 % (95 %), so accusing pays if a false accusation costs under 1.5 correct ones. The counts give
-   `document_refutes_innocent_explanation` a ratio of 16 to 40, replacing the typed 6 and 30.
-2. **Publish the error rate with denominators** (c): at most 1.5 % of innocent links reach level 3 (95 %); a
-   precision floor of 90 % needs 29 clean accusations, hence the 20 seeds.
-3. **Choose the entry, not only the case** (b). Given the right entries, the reader proves the same three
-   culprits in 29 requests, not 101: count per kind of case and entry role how often an answer carried a
-   person-identifying document; rank by it.
+   `document_refutes_innocent_explanation` a ratio of 16 to 40 (in sample), replacing the typed 6 and 30.
+2. **Publish the error rate with denominators** (c): at most 1.5 to 3.8 % of innocent links reach level 3
+   (95 %); a precision floor of 90 % needs 29 clean accusations, hence the 20 seeds.
+3. **Choose the entry, not only the case** (b). With the truth's entries the reader proves the same three
+   culprits in 29 requests, not 101 (cases and entries both). Count per kind of case and entry role how often an
+   answer carried a person-identifying document; rank by it.
 4. **Let exploration depend on units left** (b): replace `optimism_bonus` (`engine/priority.py`) by the family
    knowledge gradient of `engine/inference.py`, capped at the remaining budget.
 5. **Say what the numbers are** (c): the residual risk in `priority.stop_summary` is a model estimate; `mus` in
@@ -156,9 +156,9 @@ request or replaces the proof table.
 6. **Link analysis on free records** (a): where supplier, payee and staff records carry account, address or
    phone, join on normalised values, drop values that many records share (own reading), emit candidates; split
    the ratio 30 of `document_links_counterparty_to_person` by kind.
-7. **Two statistical repairs** (b). Rules 20, 22 and 50: count payment runs, not invoices; Benjamini-Hochberg
-   across suppliers instead of fixed tails. `priority.observe`: count a clearing "for a reason of its own" at
-   part weight, or the family mean only rises (own reading).
+7. **Two statistical repairs** (b). Rule 20: count payment runs, not invoices; rules 20, 22 and 50:
+   Benjamini-Hochberg across the units tested instead of fixed tails. `priority.observe`: count a clearing "for a
+   reason of its own" at part weight, or the family mean only rises (own reading).
 8. **Show severity against materiality** (c): each case's recomputed amount beside overall and performance
    materiality from the planning document, cases added up; never drop a named person's case for its size.
 
@@ -172,7 +172,7 @@ request or replaces the proof table.
 ## Not verified
 
 Not opened, so not cited: PCAOB AS 2315 and the CPA Canada guide on journal entry testing (HTTP 403), AICPA
-AU-C 530, the IAASB's own ISA files (read in the Irish regulator's copy), Stringer 1963, the PwC and Deloitte
-technology pages, any firm's sampling tool. Record only, among the METHODS references: Good 1950 and 1979, Wald
-1945, Thompson 1933, Howard 1966, Brier 1950, Ayer et al. 1955, Zadrozny and Elkan 2002, Lindeman and Stark 2012,
-Raiffa and Schlaifer 1961; formulas recomputed, other statements unchecked.
+AU-C 530, the IAASB's own ISA files (read in the Irish regulator's copy), Stringer 1963, PwC's and Deloitte's
+pages, any firm's sampling tool. Record only, among the METHODS references: Good 1950 and 1979, Wald 1945,
+Thompson 1933, Howard 1966, Brier 1950, Ayer et al. 1955, Zadrozny and Elkan 2002, Lindeman and Stark 2012, Raiffa
+and Schlaifer 1961; formulas recomputed, other statements unchecked.
