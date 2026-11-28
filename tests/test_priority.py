@@ -196,7 +196,7 @@ def test_the_curve_counts_persons_and_cases_per_request_and_invents_no_baseline(
     curve = notes["curve"]
     assert curve["points"] == [{"requests": 0, "persons_proven": 0, "persons_accused": 0, "cases_resolved": 0},
                                {"requests": 1, "persons_proven": 1, "persons_accused": 0, "cases_resolved": 1}]
-    assert curve["baselines"] == {} and "BASELINE_CURVES" in curve["baselines_note"]
+    assert curve["baselines"] == {} and "None is drawn for this dataset" in curve["baselines_note"]
     assert priority.curve_points(["a", "b", "c"], {"p1": 2, "p2": 3}, {"c1": 1}, {"p1": 3})[2] == {
         "requests": 2, "persons_proven": 1, "persons_accused": 0, "cases_resolved": 1}
     assert priority.curve_points(["a", "b", "c"], {"p1": 2}, {}, {"p1": 3})[3]["persons_accused"] == 1

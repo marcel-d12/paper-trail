@@ -724,7 +724,11 @@ def build_run(
                 odds *= r["ratio"]
             best_p = probability(odds)
         held = case_documents.get(case_id)
-        proven = bool(held) and best_proof >= thresholds["accuse_min_proof_level"]
+        # A case is done only when somebody is ready to accuse: both thresholds, not the proof level alone. A link at
+        # the proof threshold whose suspicion is still below its threshold is half-proven and is asked about again.
+        ready = [l for l in live_links if l["status"] in ("ready_to_accuse", "accused")]
+        proven = bool(held) and bool(ready)
+        at_proof_threshold = bool(held) and not ready and best_proof >= thresholds["accuse_min_proof_level"]
         cleared_by_document = info["outcome"] == priority.CLEARED
         state = ("cleared" if not info["is_open"] or cleared_by_document else "proven" if proven
                  else "requested" if held else "open")
@@ -740,8 +744,8 @@ def build_run(
         if not info["is_open"] or proven or cleared_by_document:
             continue
         answers_held = len(held["entries"]) if held else 0
-        follow_up = (bool(held) and 1 <= best_proof < thresholds["accuse_min_proof_level"]
-                     and answers_held <= int(layer_b["max_follow_ups_per_case"]) and info["follow_up"] != "none")
+        follow_up = (bool(held) and 1 <= best_proof and answers_held <= int(layer_b["max_follow_ups_per_case"])
+                     and (at_proof_threshold or info["follow_up"] != "none"))
         draft = info["draft"]
         # The document that would decide a payee case is the personnel file of whoever set up the payee's account; it
         # comes with that person's own payroll or expense entries. Asked once; if it shows no tie, the case is not chased.
@@ -815,8 +819,12 @@ def build_run(
     notes["curve"] = {"points": priority.curve_points(counted, proven_at, resolved_at, accused_at),
                       "proof_threshold": thresholds["accuse_min_proof_level"],
                       "baselines": priority.baseline_curves(dataset),
-                      "baselines_note": "Comparison lines (random sampling, monetary unit sampling) are measured on the synthetic "
-                                        "companies and registered in engine.priority.BASELINE_CURVES; none is drawn until then."}
+                      "baselines_note": ("Comparison lines as measured by evaluation/benchmark.py on this dataset, whose truth is "
+                                         "known: persons rightly accused against metered requests; sampling strategies are means "
+                                         "over several seeds." if priority.baseline_curves(dataset) else
+                                         "Comparison lines (random sampling, monetary unit sampling) can only be measured where the "
+                                         "truth is known: evaluation/benchmark.py writes them for the synthetic companies. None is "
+                                         "drawn for this dataset.")}
     notes["cases"] = case_states
     notes["innocent_explanations"] = proof.explanation_table()   # the one table level 3 is decided from, for the UI
     notes["accusation_drafts"] = accusation_drafts(links, persons, cases, case_info, evidence, case_documents)
@@ -1081,6 +1089,7 @@ def export(dataset_dir: Path, ledger_path: Path | None = None, cache_dir: Path |
     sample = next((s["entry_number"] for s in signals_doc["signals"]), None)
     answers = read_answers(cache_dir or REPO_ROOT / "cache" / "documents" / "live" / dataset_dir.name, dataset_dir,
                            inputs["staff"], sample)
+    priority.load_baseline_curves(dataset_dir)   # comparison lines, if the benchmark measured them for this dataset
     run, notes = build_run(dataset=dataset_dir.name, signals_doc=signals_doc, config=config, staff=inputs["staff"],
                            relations=inputs["relations"], request_ledger=ledger,
                            exoneration_quotes=inputs["exoneration_quotes"], currency=inputs["currency"], answers=answers)

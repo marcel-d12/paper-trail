@@ -25,8 +25,10 @@ all of them are preliminary and uncalibrated. Nothing here sends anything.
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass
+from pathlib import Path
 
 DEFAULTS = {
     "family_pseudo_count": 4.0,
@@ -207,6 +209,27 @@ def curve_points(requests: list[str], proven_at: dict[str, int], resolved_at: di
     return points
 
 
+BASELINE_FILE = "baseline_curves.json"   # written per dataset by evaluation/benchmark.py, only where the truth is known
+
+
+def load_baseline_curves(dataset_dir: Path | str) -> dict[str, list[dict]]:
+    """Register the comparison lines that were measured for this dataset, from the file next to its data.
+
+    The file exists only for a dataset whose truth is known (the synthetic companies): the benchmark judged every
+    strategy against it. No file, no comparison line; a line is never estimated here.
+    """
+    folder = Path(dataset_dir)
+    path = folder / BASELINE_FILE
+    if not path.exists():
+        BASELINE_CURVES.pop(folder.name, None)
+        return {}
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    curves = {name: [{"requests": int(p["requests"]), "persons_proven": float(p["persons_proven"])} for p in points]
+              for name, points in (stored.get("curves") or {}).items()}
+    BASELINE_CURVES[folder.name] = curves
+    return curves
+
+
 def baseline_curves(dataset: str) -> dict[str, list[dict]]:
-    """Comparison lines for the curve, if they have been measured (see ``BASELINE_CURVES``). Never invented."""
+    """Comparison lines for the curve, if they have been measured (see ``load_baseline_curves``). Never invented."""
     return BASELINE_CURVES.get(dataset, {})

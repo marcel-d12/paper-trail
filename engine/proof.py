@@ -22,6 +22,7 @@ likelihood ratios the documents contribute to the suspicion. The ratios' values 
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 BREACH_CODES = {"approval_route_override", "prepared_and_approved_by_same_person", "approval_recorded_by_preparer",
@@ -49,6 +50,9 @@ RATIO_IDENTITY = "document_links_counterparty_to_person"
 RATIO_ROUTINE = "document_names_person_in_routine_role"
 RATIO_INNOCENT = "document_shows_innocent_explanation"
 RATIO_NOT_NAMED = "documents_do_not_name_person"
+# Named when level 3 is reached: the innocent explanation of this kind of case is refuted for this person. It moves
+# the suspicion only once the config gives it a value (``document_likelihood_ratios``); without one it is inert.
+RATIO_REFUTED = "document_refutes_innocent_explanation"
 
 HOLDS, REFUTED, UNDECIDED = "holds", "refuted", "undecided"
 
@@ -136,6 +140,22 @@ def _get(fact: Any, name: str) -> Any:
     return fact[name] if isinstance(fact, dict) else getattr(fact, name)
 
 
+def _opt(fact: Any, name: str) -> Any:
+    return fact.get(name) if isinstance(fact, dict) else getattr(fact, name, None)
+
+
+def keyed_the_account(fact: Any) -> bool:
+    """True for a role that says this person put the beneficiary account in by hand.
+
+    Payment records carry such a field (for example 'Beneficiary account keyed manually by'); other templates say it
+    in the value ('entered manually by ...'). Read from the field's own words, never from a name or an ID.
+    """
+    if _get(fact, "type") != "person_in_role":
+        return False
+    said = f"{_opt(fact, 'label') or ''} {_opt(fact, 'value') or ''} {_opt(fact, 'quote') or ''}"
+    return bool(re.search(r"\bmanual", said, re.I)) and bool(re.search(r"account|beneficiar|bank detail", said, re.I))
+
+
 def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...] = (), free_checks: dict[str, str] | None = None,
            person_name: str | None = None, subject_user: str | None = None) -> dict:
     """Level, justification steps (with indexes into ``facts``) and ratio names for one person.
@@ -157,7 +177,11 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     with_code = lambda codes, pool=None: [f for f in (facts if pool is None else pool) if code(f) in codes]
 
     breaches = [f for f in facts if _get(f, "type") == "control" and code(f) in BREACH_CODES]
-    my_breaches = [f for f in breaches if is_mine(f)]
+    # A payment to an account that is not the supplier's own names nobody by itself; the document that shows it also
+    # says who keyed that account by hand. That person carries the breach.
+    keyed_in = {_get(f, "document_id") for f in mine if keyed_the_account(f)}
+    my_breaches = [f for f in breaches if is_mine(f) or (code(f) == "payment_to_other_account" and _get(f, "person_id") is None
+                                                         and _get(f, "document_id") in keyed_in)]
     acting = [f for f in mine if _get(f, "type") == "person_in_role" and _get(f, "family") == "acting"]
     identity = [] if is_subject else [f for f in mine if _get(f, "family") == "identity"]
     named_subject = [f for f in mine if _get(f, "type") in ("person_named", "person_in_role")] if is_subject else []
@@ -211,9 +235,10 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         if adjusted or free.get("duplicate_payment") == HOLDS:
             decide("duplicate_payment", HOLDS, _get(adjusted[0], "statement") if adjusted else
                    "the ledger records a refund or correction for this invoice", adjusted, "the payment records")
-        elif elsewhere and (identity or any(is_mine(f) for f in elsewhere)):
-            decide("duplicate_payment", REFUTED, "a document shows the payment went to an account that is not the supplier's own",
-                   elsewhere, "the payment records")
+        elif elsewhere and (identity or any(f in my_breaches for f in elsewhere)):
+            keyed = [f for f in mine if keyed_the_account(f)]
+            decide("duplicate_payment", REFUTED, "a document shows the payment went to an account that is not the supplier's own"
+                   + (f", keyed by hand by {who}" if keyed and not identity else ""), elsewhere + keyed, "the payment records")
         elif len(records) >= 2 and free.get("duplicate_payment") == REFUTED:
             decide("duplicate_payment", REFUTED,
                    f"{who} overrode the duplicate check on {len(records)} invoices ({', '.join(records)}) and neither the vouchers nor "
@@ -338,6 +363,8 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         ratios.append((RATIO_BREACH, my_breaches[0]))
     if identity:
         ratios.append((RATIO_IDENTITY, identity[0]))
+    if level >= 3 and refuted:
+        ratios.append((RATIO_REFUTED, refuted[0]["used"][0] if refuted[0]["used"] else None))
     if outcome == HOLDS:
         ratios.append((RATIO_INNOCENT, holding[0]["used"][0] if holding[0]["used"] else None))
     if capped and outcome != HOLDS:
