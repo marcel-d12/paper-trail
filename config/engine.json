@@ -1,7 +1,7 @@
 {
   "_note": "PRELIMINARY AND UNCALIBRATED. Every number in this file is a first guess made before any document was requested. They are named so the UI can show the calculation; they will be calibrated against the practice case. Ratios are multiplied as if the rules were independent, which they are not.",
   "calibrated": false,
-  "practice_counts_note": "What the practice case (one company, six people, three found by 28 Nov 22:00) lets us count; these counts moved five ratios on 28 Nov and nothing else. 14_recurring_payee_outside_usual_channel: 2 of 2 flagged payees confirmed by the practice API. 12_payee_not_in_master without rule 14: 0 of 14 recurring payees of the finance manager established (93 wires asked). 50_expense_claims as narrowed to single odd amounts: 1 of 1 flagged employee confirmed (19 of 19 entries); 55_claims_near_threshold: 0 of 1 asked (73 entries). 51_payroll_gap and 53_pay_after_final_pay: 0 of 2 cases (a recorded rehire, a withdrawn resignation). A family with only look-alikes in the small practice company can still hold real cases in the larger one, so no ratio was set below 2 for that reason.",
+  "practice_counts_note": "What the practice case (one company, six people, three found by 28 Nov 22:00) lets us count; these counts moved five ratios on 28 Nov and nothing else. 14_recurring_payee_outside_usual_channel: 2 of 2 flagged payees confirmed by the practice API. 12_payee_not_in_master without rule 14: 0 of 14 recurring payees of the finance manager established (93 wires asked). 50_expense_claims as narrowed to single odd amounts: 1 of 1 flagged employee confirmed (19 of 19 entries); 55_claims_near_threshold: 0 of 1 asked (73 entries). 51_payroll_gap and 53_pay_after_final_pay: 0 of 2 cases (a recorded rehire, a withdrawn resignation). 28_invoice_repeats_amount: 2 of 12 flagged suppliers belong to the scheme the practice API confirmed (bank notices that switch the supplier to a private account; 8 of 42 cited entries matched, exactly the second invoices of such pairs and their payments); 7 of the other 10 were looked at and paid the supplier's own account (stage billing). A family with only look-alikes in the small practice company can still hold real cases in the larger one, so no ratio was set below 2 for that reason.",
   "prior_odds": 0.05,
   "likelihood_ratios": {
     "10_self_approval": 8,
@@ -30,6 +30,7 @@
     "54_payroll_without_reporting_line": 8,
     "61_expense_moved_to_fixed_assets": 5,
     "14_recurring_payee_outside_usual_channel": 10,
+    "28_invoice_repeats_amount": 2,
     "55_claims_near_threshold": 1.3
   },
   "default_likelihood_ratio": 2,
@@ -43,8 +44,9 @@
     "accuse_min_probability": 0.9,
     "accuse_min_proof_level": 3
   },
+  "request_cap_note": "The practice cap was raised from 60 to 120 by Marcel on 28 Nov at 22:00 (\"kannst das Limit gerne hochsetzen, ist freigegeben\"), together with 40 more practice units for the night; the practice case does not count. The cap of the final is his to set on Sunday.",
   "request_cap": {
-    "practice": 60,
+    "practice": 120,
     "final": 150,
     "default": 60
   },
@@ -82,7 +84,9 @@
     "payee_recurring_min": 3,
     "payee_channel_max": 2,
     "payee_channel_min_usual": 4,
-    "payee_channel_factor": 4
+    "payee_channel_factor": 4,
+    "repeat_invoice_max_days": 45,
+    "repeat_invoice_min_pairs": 3
   },
   "export": {
     "max_signals_per_case": 25,
