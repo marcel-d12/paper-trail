@@ -334,13 +334,14 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
                in_my_name[:1], "approval records")
     forged = with_code({"approval_recorded_in_anothers_name"}, my_breaches)
     if in_my_name and not my_breaches:
-        pass
+        pass                                  # decided above: the record itself says this person did not approve
     elif "self_approval" in rules or with_code(SELF_APPROVAL_CODES, my_breaches) or forged:
         override = with_code({"approval_route_override"}, my_breaches)
         check = free.get("self_approval")
         if forged:
             # An approval recorded in another person's name is not an act in one's role: the named approver did not
-            # approve. It is told and blocks every clearing; whether it is enough without a tie is not known yet.
+            # approve. Recorded by the preparer of that very entry it refutes; recorded by a third person it is told
+            # and blocks every clearing, because nothing says for whom that person acted.
             whose = (_get(forged[0], "detail") or {}).get("approver_name") or "another person"
             entered = with_code({"payee_account_entered_by_preparer"}, mine) or with_code({"payee_account_entered_by"}, mine)
             told = (f"{who} recorded the approval of this entry in the name of {whose}"
