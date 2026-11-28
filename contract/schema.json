@@ -148,6 +148,12 @@
       "items": {
         "$ref": "#/$defs/event"
       }
+    },
+    "relations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/relation"
+      }
     }
   },
   "required": [
@@ -164,7 +170,8 @@
     "request_ledger",
     "request_cap",
     "next_requests",
-    "events"
+    "events",
+    "relations"
   ],
   "additionalProperties": false,
   "$defs": {
@@ -695,12 +702,23 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "evidence_id": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
                   "name",
                   "ratio",
-                  "signal_id"
+                  "signal_id",
+                  "evidence_id"
                 ],
                 "additionalProperties": false
               }
@@ -1013,7 +1031,7 @@
       "additionalProperties": false
     },
     "event": {
-      "description": "Append-only engine log. The UI renders state at step n from events 0..n.",
+      "description": "Append-only engine log. Replay rule: a person-case link exists from the first event that names its person_id and case_id; it starts at prior_odds/(1+prior_odds), proof level 0, status candidate. probability_changed and proof_level_changed set the value to `to` (`from` must equal the value before). person_cleared and person_accused set the status. ready_to_accuse is derived: both thresholds met and neither cleared nor accused. Any other item is visible from the first event whose `refs` contain its ID.",
       "type": "object",
       "properties": {
         "seq": {
@@ -1080,7 +1098,184 @@
         "summary",
         "data"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "probability_changed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "type": "object",
+                "properties": {
+                  "likelihood_ratio": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "number"
+                  },
+                  "to": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "likelihood_ratio",
+                  "from",
+                  "to"
+                ],
+                "additionalProperties": false
+              },
+              "person_id": {
+                "type": "string"
+              },
+              "case_id": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "proof_level_changed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "integer"
+                  },
+                  "to": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "additionalProperties": false
+              },
+              "person_id": {
+                "type": "string"
+              },
+              "case_id": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "person_cleared"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              "person_id": {
+                "type": "string"
+              },
+              "case_id": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "person_accused"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              },
+              "person_id": {
+                "type": "string"
+              },
+              "case_id": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "relation": {
+      "description": "One edge of the person network: who approves whose postings, who creates, posts or pays which vendor or customer.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from_user_id": {
+          "type": "string"
+        },
+        "to_type": {
+          "enum": [
+            "user",
+            "vendor",
+            "customer"
+          ]
+        },
+        "to_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "description": "E.g. approves_postings_of, changes_master_data_of, creates, posts, pays."
+        },
+        "count": {
+          "type": "integer"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "from_user_id",
+        "to_type",
+        "to_id",
+        "kind",
+        "count",
+        "source"
+      ]
     }
   }
 }

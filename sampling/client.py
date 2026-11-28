@@ -157,8 +157,20 @@ class SampleClient:
         return list(counted)
 
     def pending_ids(self) -> list[str]:
-        """IDs logged as sent for which no answer is stored (the call may never have left)."""
-        return [t for t in self.counted_ids() if not self.has_response(t)]
+        """IDs logged as sent with no answer: neither a stored response nor a later ``received`` entry.
+
+        The ledger entry matters because the cache is not committed: in a fresh
+        checkout an answered ID must not look as if it never left.
+        """
+        answered: set[str] = set()
+        for e in self.ledger():
+            if e["case"] != self.case:
+                continue
+            if e["event"] == "received":
+                answered.add(e["transaction_id"])
+            elif e["event"] in ("sent", "voided"):
+                answered.discard(e["transaction_id"])
+        return [t for t in self.counted_ids() if t not in answered and not self.has_response(t)]
 
     def remaining(self) -> int:
         return self.cap - len(self.counted_ids())

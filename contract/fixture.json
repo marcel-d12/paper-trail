@@ -289,12 +289,14 @@
      {
       "name": "one_person_chain",
       "ratio": 20.0,
-      "signal_id": "S-1"
+      "signal_id": "S-1",
+      "evidence_id": null
      },
      {
       "name": "no_second_approver_on_document",
       "ratio": 10.0,
-      "signal_id": "S-1"
+      "signal_id": "S-1",
+      "evidence_id": "E-1"
      }
     ],
     "posterior_probability": 0.9091
@@ -317,12 +319,14 @@
      {
       "name": "credit_note_after_year_end",
       "ratio": 4.0,
-      "signal_id": "S-2"
+      "signal_id": "S-2",
+      "evidence_id": null
      },
      {
       "name": "documented_goods_return",
       "ratio": 0.05,
-      "signal_id": "S-2"
+      "signal_id": "S-2",
+      "evidence_id": "E-2"
      }
     ],
     "posterior_probability": 0.0099
@@ -387,6 +391,22 @@
   {
    "seq": 1,
    "ts": "2026-01-01T10:01:00+0100",
+   "type": "probability_changed",
+   "person_id": "P-ALPHA",
+   "case_id": "C-1",
+   "refs": [
+    "S-1"
+   ],
+   "summary": "Suspicion 4.8 % to 50 %.",
+   "data": {
+    "likelihood_ratio": "one_person_chain",
+    "from": 0.0476,
+    "to": 0.5
+   }
+  },
+  {
+   "seq": 2,
+   "ts": "2026-01-01T10:01:00+0100",
    "type": "signal_found",
    "person_id": "P-BETA",
    "case_id": "C-2",
@@ -397,7 +417,23 @@
    "data": {}
   },
   {
-   "seq": 2,
+   "seq": 3,
+   "ts": "2026-01-01T10:01:00+0100",
+   "type": "probability_changed",
+   "person_id": "P-BETA",
+   "case_id": "C-2",
+   "refs": [
+    "S-2"
+   ],
+   "summary": "Suspicion 4.8 % to 16.7 %.",
+   "data": {
+    "likelihood_ratio": "credit_note_after_year_end",
+    "from": 0.0476,
+    "to": 0.1667
+   }
+  },
+  {
+   "seq": 4,
    "ts": "2026-01-01T10:02:00+0100",
    "type": "exoneration_tested",
    "person_id": "P-BETA",
@@ -410,7 +446,24 @@
    "data": {}
   },
   {
-   "seq": 3,
+   "seq": 5,
+   "ts": "2026-01-01T10:02:00+0100",
+   "type": "probability_changed",
+   "person_id": "P-BETA",
+   "case_id": "C-2",
+   "refs": [
+    "S-2",
+    "E-2"
+   ],
+   "summary": "Suspicion 16.7 % to 1 %.",
+   "data": {
+    "likelihood_ratio": "documented_goods_return",
+    "from": 0.1667,
+    "to": 0.0099
+   }
+  },
+  {
+   "seq": 6,
    "ts": "2026-01-01T10:02:00+0100",
    "type": "person_cleared",
    "person_id": "P-BETA",
@@ -420,12 +473,11 @@
    ],
    "summary": "Cleared: goods return documented.",
    "data": {
-    "posterior_probability": 0.0099,
-    "proof_level": 0
+    "reason": "Goods return documented."
    }
   },
   {
-   "seq": 4,
+   "seq": 7,
    "ts": "2026-01-01T10:03:00+0100",
    "type": "request_made",
    "person_id": "P-ALPHA",
@@ -439,7 +491,7 @@
    }
   },
   {
-   "seq": 5,
+   "seq": 8,
    "ts": "2026-01-01T10:04:00+0100",
    "type": "document_read",
    "person_id": "P-ALPHA",
@@ -452,22 +504,24 @@
    "data": {}
   },
   {
-   "seq": 6,
+   "seq": 9,
    "ts": "2026-01-01T10:04:00+0100",
    "type": "probability_changed",
    "person_id": "P-ALPHA",
    "case_id": "C-1",
    "refs": [
-    "S-1"
+    "S-1",
+    "E-1"
    ],
    "summary": "Suspicion 50 % to 91 %.",
    "data": {
+    "likelihood_ratio": "no_second_approver_on_document",
     "from": 0.5,
     "to": 0.9091
    }
   },
   {
-   "seq": 7,
+   "seq": 10,
    "ts": "2026-01-01T10:04:00+0100",
    "type": "proof_level_changed",
    "person_id": "P-ALPHA",
@@ -482,7 +536,7 @@
    }
   },
   {
-   "seq": 8,
+   "seq": 11,
    "ts": "2026-01-01T10:06:00+0100",
    "type": "auditor_decision",
    "person_id": "P-ALPHA",
@@ -493,6 +547,58 @@
    "summary": "Auditor accepted E-1.",
    "data": {
     "verdict": "accepted"
+   }
+  }
+ ],
+ "relations": [
+  {
+   "from_user_id": "U_ALPHA",
+   "to_type": "vendor",
+   "to_id": "V-9001",
+   "kind": "creates",
+   "count": 1,
+   "source": null
+  },
+  {
+   "from_user_id": "U_ALPHA",
+   "to_type": "vendor",
+   "to_id": "V-9001",
+   "kind": "posts",
+   "count": 1,
+   "source": {
+    "source_type": "ledger",
+    "id": "journal",
+    "transaction_id": "TX-1001",
+    "locator": {
+     "unit": "row",
+     "value": "TX-1001/1"
+    },
+    "quote": "TX-1001;1;6300;10000,00;U_ALPHA"
+   }
+  },
+  {
+   "from_user_id": "U_ALPHA",
+   "to_type": "user",
+   "to_id": "U_ALPHA",
+   "kind": "approves_postings_of",
+   "count": 1,
+   "source": null
+  },
+  {
+   "from_user_id": "U_BETA",
+   "to_type": "customer",
+   "to_id": "K-7001",
+   "kind": "posts",
+   "count": 1,
+   "source": {
+    "source_type": "ledger",
+    "id": "journal",
+    "transaction_id": "TX-2001",
+    "locator": {
+     "unit": "row",
+     "value": "TX-2001/1"
+    },
+    "quote": "TX-2001;1;8400;-4000,00;U_BETA"
    }
   }
  ]

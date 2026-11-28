@@ -15,7 +15,12 @@ Rules the shape enforces:
 - **Amounts are formulas** over cited ledger lines (`amount.terms`), with net, VAT and gross separate.
 - **Cleared and error cases stay** in `cases` with `queue` = `cleared` / `error_no_benefit`.
 - **The request ledger is data**, in exactly the client's event shapes.
-- **`events` is the replay log**: the UI shows the state after step n.
+- **`events` is the replay log**: the UI shows the state after step n. A person-case link exists from the first
+  event naming its person and case; it starts at the prior, proof level 0, status `candidate`.
+  `probability_changed` (one per named likelihood ratio) and `proof_level_changed` carry `from` and `to`;
+  `person_cleared` / `person_accused` set the status; `ready_to_accuse` is derived from the two thresholds. Any
+  other item (signal, evidence, request) is visible from the first event whose `refs` contain its ID.
+- **`relations` are the edges of the person network**: user to user, vendor or customer, with kind and count.
 
 ## Changes
 

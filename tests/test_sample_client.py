@@ -191,3 +191,15 @@ def test_void_can_check_a_leaderboard_that_spans_cases(tmp_path):
         client.void_pending(leaderboard_count=2, reason="x", approved_by_marcel=True)
     client.void_pending(leaderboard_count=2, reason="x", counted_cases=["practice", "main"], approved_by_marcel=True)
     assert client.counted_ids() == [] and other.counted_ids() == ["M1", "M2"]
+
+
+def test_answered_id_is_not_pending_when_the_cache_is_gone(tmp_path):
+    client, _ = make(tmp_path)
+    client.request(["A"], reason="x")
+    fresh = SampleClient(
+        MockTransport(), case="practice", cap=5,
+        cache_dir=tmp_path / "empty-cache", ledger_path=tmp_path / "ledger.jsonl",
+    )
+    assert fresh.pending_ids() == []
+    with pytest.raises(RuntimeError, match="Nothing to void"):
+        fresh.void_pending(leaderboard_count=0, reason="x")
