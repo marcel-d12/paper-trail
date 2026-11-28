@@ -754,7 +754,7 @@ def build_run(
                             for r in res["explanation"]["rows"] if r["outcome"] == proof.HOLDS]
             # does this clearing say something about the other cases of the family? (see proof.clearing_scope)
             specific = outcome == priority.CLEARED and all(
-                proof.clearing_scope(r["key"], info["family"]) == "case" for r in holding_rows)
+                (r.get("scope") or proof.clearing_scope(r["key"], info["family"])) == "case" for r in holding_rows)
             if outcome == priority.CLEARED:
                 for key in dict.fromkeys(r["key"] for r in holding_rows):
                     cleared_by[info["family"]][key] += 1

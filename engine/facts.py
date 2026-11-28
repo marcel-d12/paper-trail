@@ -845,6 +845,7 @@ def answer_facts(documents: Iterable[tuple[str, Document]], transaction_id: str,
     facts.extend(sales_checks(documents, facts, transaction_id, ctx))
     facts.extend(agreement_check(documents, facts, transaction_id, ctx))
     facts.extend(payee_address_check(documents, transaction_id, ctx))
+    facts.extend(payee_identity_checks(documents, transaction_id, ctx))
     facts.extend(bank_notice_checks(documents, facts, transaction_id, ctx))
     facts.extend(order_price_checks(documents, transaction_id, ctx))
     facts.extend(unconfirmed_facts(everything, transaction_id, ctx))
@@ -1656,6 +1657,73 @@ def payee_address_check(documents: list[tuple[str, Document]], transaction_id: s
                          keyed=keyed.value, registered=official.value)
         fact.support = cited
         out.append(fact)
+    return out
+
+
+def payee_identity_checks(documents: list[tuple[str, Document]], transaction_id: str, ctx: Context) -> list[Fact]:
+    """Two more things that show a payee to be what it claims to be, each from a document of its own.
+
+    The bank names the payee: the bank's record of the paid account (its holder), or the line of the account statement
+    for that account (its counterparty), carries the name the payee was keyed under. And the first payment to that
+    account, which the payee setup record names, is an ordinary entry in the ledger: found there, and neither a payroll
+    nor an expense entry of an employee. Each is said only when the document is there and the comparison is positive;
+    a missing document says nothing. On the practice case the two payees behind confirmed people fail one of these
+    checks or the address check (first payment is the accountant's payroll; keyed address is not the registered one).
+    Both are of type 'check': they are true of almost every payee and become evidence only where a row of the proof
+    table rests on them, not on every case that happens to hold a payee record.
+    """
+    plain = lambda text: " ".join(re.sub(r"[^a-z0-9]+", " ", norm_text(text)).split())
+    out: list[Fact] = []
+    for setup_id, setup in documents:
+        if setup.status != READ:
+            continue
+        payee, account = setup.get("payee name as keyed"), setup.get("account")
+        if payee is None or account is None or _is_none(payee.value) or not ACCOUNT_VALUE.match(account.value):
+            continue
+        named = PERSON_VALUE.match(payee.value)
+        keyed_as = plain(named.group("name") if named else payee.value)
+        title = setup.title or setup.filename
+        # ---- the bank's own word for whose account this is
+        for document_id, document in documents:
+            if document.status != READ or document_id == setup_id:
+                continue
+            said: Field | None = None
+            own = document.get("account")
+            holder = document.get("account holder") or document.get("holder")
+            if own is not None and holder is not None and own.value.strip() == account.value.strip() and not _is_none(holder.value):
+                said = holder
+            elif "statement" in norm_text(document.title):
+                for rows in document.tables().values():
+                    for r in rows:
+                        cells = {norm_key(k): v for k, v in r.items()}
+                        if "counterparty" in cells and cells.get("account") is not None and cells["account"].value.strip() == account.value.strip():
+                            said = cells["counterparty"]
+                            break
+                    if said is not None:
+                        break
+            if said is None or plain(said.value) != keyed_as:
+                continue
+            fact = _fact(ctx, transaction_id, document_id, document, said, "check", "bank_names_payee_as_holder",
+                         f"{document.title or document.filename}: the bank names '{said.value}' for account {account.value} "
+                         f"('{said.key}'), the name the payee was keyed under.", REGISTER, None, account=account.value, payee=payee.value)
+            fact.support = [_cited(transaction_id, setup_id, setup, payee, f"{title}: the payee is keyed as '{payee.value}'.")]
+            out.append(fact)
+            break
+        # ---- the first payment to the account: an ordinary entry, or somebody's pay?
+        first = next((f for f in setup.pairs() if norm_key(f.key) == "first payment" and ctx.entry_pattern.fullmatch(f.value.strip())), None)
+        entry = ctx.entries.get(first.value.strip()) if first is not None else None
+        if entry and entry.get("quote"):
+            words = f"{entry.get('source', '')} {entry.get('memo', '')}".lower()
+            if ctx.employee_of_entry(entry) is None and not any(w in words for w in PAYROLL_WORDS):
+                fact = _fact(ctx, transaction_id, setup_id, setup, first, "check", "first_payment_is_no_employee_pay",
+                             f"{title}: the first payment to account {account.value} was {first.value}; the ledger shows that entry "
+                             f"as '{entry.get('memo', '')}' (source {entry.get('source', '')}): neither a payroll nor an expense entry "
+                             "of an employee.", REGISTER, None, account=account.value, entry=first.value.strip())
+                fact.support = [{"source_type": "ledger", "id": entry["file"], "transaction_id": entry["entry_number"], "unit": "line",
+                                 "locator": str(entry["line"]), "quote": entry["quote"],
+                                 "statement": f"The ledger shows {entry['entry_number']} as '{entry.get('memo', '')}' "
+                                              f"(source {entry.get('source', '')})."}]
+                out.append(fact)
     return out
 
 

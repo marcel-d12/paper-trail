@@ -1613,3 +1613,122 @@ def test_ten_siblings_read_without_a_finding_do_not_pull_a_proven_person_below_t
     moved = [r["ratio"] for l in run["person_case_links"] if l["case_id"] == unread for r in l["suspicion"]["likelihood_ratios"]
              if r["name"].startswith("family_evidence")]
     assert len(moved) == 11 and sum(r < 1 for r in moved) == 10 and sum(r > 1 for r in moved) == 1
+
+
+# ---- a payee outside the supplier list that is what it claims to be: three documents ------------------------------------
+
+WIRE_ENTRIES = {
+    "TX-2026-0000001": {"entry_number": "TX-2026-0000001", "source": "General", "memo": "Wire payment - Harmless Capital dues",
+                        "document_number": "W-2", "preparer_id": "U1", "posting_date": "01/20/2026", "line": 3, "file": "raw/ledger.csv",
+                        "quote": "TX-2026-0000001,General,Wire payment - Harmless Capital dues"},
+    "TX-2026-0000003": {"entry_number": "TX-2026-0000003", "source": "General", "memo": "Wire payment - Harmless Capital dues",
+                        "document_number": "W-1", "preparer_id": "U1", "posting_date": "01/05/2026", "line": 5, "file": "raw/ledger.csv",
+                        "quote": "TX-2026-0000003,General,Wire payment - Harmless Capital dues"},
+    "TX-2026-0000007": {"entry_number": "TX-2026-0000007", "source": "Payroll", "memo": "Payroll 2026-01 employee 1001", "document_number": "",
+                        "preparer_id": "", "posting_date": "01/25/2026", "line": 9, "file": "raw/ledger.csv",
+                        "quote": "TX-2026-0000007,Payroll,Payroll 2026-01 employee 1001"},
+}
+WIRE_VOUCHER = ("Record,Journal voucher\nJournal entry,TX-2026-0000001\nPrepared by,Example Person One (U1)\n"
+                "Approved by,Example Person Two (U2)\nApproval route,workflow\n")
+WIRE_SETUP = ("Record,Payee setup record\nAccount,ACCT-000386016\nPayee name as keyed,Harmless Capital\nAddress as keyed,{address}\n"
+              "First payment,{first}\nAccount entered on that payment by,{entered}\n")
+WIRE_STATEMENT = ("Record,Account statement extract\nPeriod,2025-01-01..2026-01-31\n\n"
+                  "Date,Journal entry,Description,Paid out,Counterparty,Account\n"
+                  "2026-01-20,TX-2026-0000001,Wire payment - Harmless Capital dues,650.00,{counterparty},ACCT-000386016\n")
+WIRE_REGISTRY = """<html><body><h1>Company registry extract</h1>
+<table class="kv"><tr><th>Entity</th><td>Harmless Capital</td></tr><tr><th>Registered address</th><td>9867 Foundry Street; Eastmere</td></tr></table>
+<h3>Members</h3>
+<table><thead><tr><th>Name</th><th>Holding</th></tr></thead><tbody><tr><td>Somebody Outside</td><td>100 percent</td></tr></tbody></table>
+</body></html>
+"""
+
+
+def wire_payee(address="9867 Foundry Street; Eastmere", first="TX-2026-0000003", entered="None recorded", counterparty="Harmless Capital",
+               registry=True, statement=True):
+    texts = {"journal_voucher-1.csv": WIRE_VOUCHER, "payee_setup-1.csv": WIRE_SETUP.format(address=address, first=first, entered=entered)}
+    if statement:
+        texts["bank_statement-1.csv"] = WIRE_STATEMENT.format(counterparty=counterparty)
+    if registry:
+        texts["registry_extract-1.html"] = WIRE_REGISTRY
+    return facts_of(texts, WIRE_ENTRIES)
+
+
+def test_a_payee_that_three_documents_show_to_be_what_it_claims_holds_for_whoever_has_no_breach_of_their_own():
+    facts = wire_payee()
+    named, first = one(facts, "bank_names_payee_as_holder"), one(facts, "first_payment_is_no_employee_pay")
+    assert "Counterparty" in named.statement and named.support[0]["quote"].endswith("Harmless Capital") and named.person_id is None
+    assert first.support[0]["source_type"] == "ledger" and first.support[0]["locator"] == "5" and "source General" in first.statement
+    assert "payee_address_matches_registry" in codes(facts)
+    for user in ("U1", "U2"):                                  # prepared and approved in the workflow: no breach of their own
+        result = proof.assess(user, facts, rules=["payee_not_in_master"], person_name=people()[user]["name"])
+        told = row(result, "payee_not_in_master")
+        assert told["outcome"] == proof.HOLDS and told["scope"] == "family" and result["explanation"]["outcome"] == proof.HOLDS, user
+        for quote in ("the bank names 'Harmless Capital'", "is the registered address of the company", "neither a payroll nor an expense entry"):
+            assert quote in told["why"], quote
+    # the bank's own record of the account says the same as the statement line
+    by_holder = facts_of({"payee_setup-1.csv": WIRE_SETUP.format(address="x" * 12, first="-", entered="None recorded"),
+                          "account_holder-1.csv": "Record,Bank details on file\nAccount,ACCT-000386016\nAccount holder,Harmless Capital\n"})
+    assert "Account holder" in one(by_holder, "bank_names_payee_as_holder").statement
+    # whoever entered the payee's account and prepared the payment has a breach of their own: for that person it stays open
+    own_setup = wire_payee(entered="Example Person One (U1)")
+    preparer = proof.assess("U1", own_setup, rules=["payee_not_in_master"], person_name="Example Person One")
+    assert row(preparer, "payee_not_in_master")["outcome"] == proof.UNDECIDED and preparer["explanation"]["follow_up"] == "personnel_file"
+    assert row(proof.assess("U2", own_setup, rules=["payee_not_in_master"]), "payee_not_in_master")["outcome"] == proof.HOLDS
+
+
+def test_one_of_the_three_documents_missing_or_failing_leaves_the_payee_row_as_it_was():
+    undecided = lambda facts, user="U2": row(proof.assess(user, facts, rules=["payee_not_in_master"]), "payee_not_in_master")["outcome"]
+    # no registry extract; no line of the bank for the account; the bank names somebody else
+    assert undecided(wire_payee(registry=False)) == proof.UNDECIDED
+    assert undecided(wire_payee(statement=False)) == proof.UNDECIDED
+    other = wire_payee(counterparty="Somebody Else")
+    assert "bank_names_payee_as_holder" not in codes(other) and undecided(other) == proof.UNDECIDED
+    # the first payment is an employee's payroll entry (the shape of the first confirmed person), or is not in the ledger
+    payroll = wire_payee(first="TX-2026-0000007")
+    assert "first_payment_is_no_employee_pay" not in codes(payroll) and undecided(payroll) == proof.UNDECIDED
+    assert "first_payment_is_no_employee_pay" not in codes(wire_payee(first="TX-2026-0000999"))
+    # the keyed address is not the registered one (the shape of the second confirmed person): refuted for whoever entered it
+    wrong = wire_payee(address="9681 Rowan Avenue; Wexcombe", entered="Example Person One (U1)")
+    assert "payee_address_differs_from_registry" in codes(wrong, "U1") and undecided(wrong, "U1") == proof.REFUTED
+    assert undecided(wrong, "U2") == proof.UNDECIDED
+
+
+def test_a_payee_cleared_on_three_documents_lowers_its_siblings_as_a_clearing_that_concerns_them():
+    wires = [signal("12_payee_not_in_master", f"TX-2026-000000{i}", "U2", f"Payee {i}", amount=500.0 + i, line=2 + i) for i in (1, 4, 5)]
+    wires[0]["subject"] = "Harmless Capital"
+    texts = {"journal_voucher-1.csv": WIRE_VOUCHER, "bank_statement-1.csv": WIRE_STATEMENT.format(counterparty="Harmless Capital"),
+             "payee_setup-1.csv": WIRE_SETUP.format(address="9867 Foundry Street; Eastmere", first="TX-2026-0000003", entered="None recorded"),
+             "registry_extract-1.html": WIRE_REGISTRY}
+    documents = [(f"d-{i}", read_bytes(text.encode(), name)) for i, (name, text) in enumerate(texts.items(), start=1)]
+    facts = answer_facts(documents, "TX-2026-0000001", Context(people(), WIRE_ENTRIES, entry_pattern_from("TX-2026-0000001")))
+    held = {"transaction_id": "TX-2026-0000001", "status": "ready", "unavailable": [],
+            "entry": {"memo": "Wire payment - Harmless Capital dues", "document_number": "", "source": "General", "posting_date": "01/20/2026"},
+            "documents": [{"document_id": i, "filename": d.filename, "content_type": d.content_type, "read_status": d.status,
+                           "title": d.title, "fields": len(d.fields)} for i, d in documents],
+            "facts": [f.as_dict() for f in facts]}
+    run, notes = build(wires, [held])
+    assert validate(run) == []
+    cleared = next(c for c in run["cases"] if c["title"].startswith("Harmless Capital"))
+    assert cleared["queue"] == "cleared" and notes["cases"][cleared["case_id"]]["outcome"] == "cleared"
+    family = notes["families"][0]
+    assert family["evidence"] == "0 confirmed, 1 cleared" and family["cleared_for_own_reason"] == 0 and family["mean"] < family["prior_mean"]
+    siblings = [l for l in run["person_case_links"] if l["case_id"] != cleared["case_id"]]
+    assert siblings and all(any(r["name"] == "family_evidence_0_confirmed_1_cleared" for r in l["suspicion"]["likelihood_ratios"]) for l in siblings)
+
+
+# ---- tie and act with the same person in a case that only a rule without a row of its own flagged ----------------------
+
+def test_tie_and_act_without_a_declaration_reach_level_three_where_the_flagging_rule_has_no_row_of_its_own():
+    """Split orders and costs moved to fixed assets have no innocent explanation of their own that could refute; the
+    row for an undeclared interest does not hang on the rule, and 'refuted' wins over 'undecided'."""
+    tied = facts_of(supplier_documents(**{"registry_extract-1.html": SHAREHOLDER, "register-1.csv": NOT_DECLARED}))
+    declared = facts_of(supplier_documents(**{"registry_extract-1.html": SHAREHOLDER, "register-1.csv": DECLARED}))
+    for rule in ("split_orders_cluster", "expense_moved_to_fixed_assets"):
+        result = proof.assess("U1", tied, rules=[rule], person_name="Example Person One")
+        assert row(result, "interest")["outcome"] == proof.REFUTED and result["explanation"]["outcome"] == proof.REFUTED, rule
+        assert result["level"] >= 3 and proof.RATIO_REFUTED in ratio_names(result), rule
+        # a tie without an act stays at level two, and a declaration in time still clears
+        bystander = proof.assess("U4", tied, rules=[rule], person_name="Example Person Four")
+        assert bystander["level"] <= 2 and bystander["explanation"]["outcome"] != proof.REFUTED, rule
+        cleared = proof.assess("U1", declared, rules=[rule], person_name="Example Person One")
+        assert row(cleared, "interest")["outcome"] == proof.HOLDS and cleared["explanation"]["outcome"] != proof.REFUTED, rule

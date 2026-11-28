@@ -193,8 +193,12 @@ EXPLANATIONS: list[dict[str, str]] = [
                          "responsible without a receipt mismatch",
      "probe_if_wrong": "such claims are ordinary allowances here: the row needs a receipt mismatch, as it says now"},
     {"key": "payee_not_in_master", "situation": "money went to a payee outside the master data",
-     "innocent": "an agreement is on file, or the payee is a disclosed related party",
-     "holds": "a contract or agreement is on file, or the register of disclosed interests names the payee",
+     "innocent": "an agreement is on file, or the payee is a disclosed related party, or the payee is what it claims to be",
+     "holds": "a contract or agreement is on file, or the register of disclosed interests names the payee; or three documents "
+              "show the payee to be what it claims to be (the bank names it for the paid account, its keyed address is the "
+              "registered address of the registry extract, and the first payment to the account was neither a payroll nor an "
+              "expense entry of an employee), for everybody who has no breach of their own on the case. With one of the three "
+              "missing the row stays undecided",
      "refuted": "the payee's account, address or owner ties it to an employee (or to that employee's household) who is not the "
                 "named payee; or the payee was keyed under an address that is not the registered address of that company, and the "
                 "payee setup record names who entered the account",
@@ -359,13 +363,15 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
 
     def decide(key: str, outcome: str, why: str, used: list[Any] | None = None, source: str | None = None,
                free_rule: str | None = None, sources: dict[str, list[Any]] | None = None, blocks: bool = False,
-               follow_up: str | None = None, scoped: bool = False) -> None:
+               follow_up: str | None = None, scoped: bool = False, scope: str | None = None) -> None:
         """``sources`` names further sources a refutation rests on (for level 4); ``blocks`` marks an undecided row that
         rests on a documented breach by this very person: no other row may clear them while it stands; ``follow_up``
         replaces the row's own answer to "can a further entry of this case decide it?"; ``scoped`` marks a holding row
         that answers only its own question (the new account is the supplier's): it clears nobody while another row of
-        the case is still undecided."""
+        the case is still undecided; ``scope`` ('family') marks a holding reason that says something about the other
+        cases of the family too, where the row's usual reasons rest on a detail of the one case."""
         decided.append({"key": key, "outcome": outcome, "why": why, "used": list(used or []), "source": source, "scoped": scoped,
+                        "scope": scope,
                         "free_rule": free_rule, "follow_up": follow_up or EXPLANATION_BY_KEY[key]["follow_up"],
                         "sources": {name: list(fs) for name, fs in (sources or {}).items() if fs}, "blocks": blocks})
 
@@ -611,6 +617,16 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         elif with_code({"payee_address_differs_from_registry"}, my_breaches):
             wrong = with_code({"payee_address_differs_from_registry"}, my_breaches)
             decide("payee_not_in_master", REFUTED, said(wrong, 1), wrong, "the payee record against the registry")
+        elif (with_code({"bank_names_payee_as_holder"}) and with_code({"payee_address_matches_registry"})
+              and with_code({"first_payment_is_no_employee_pay"}) and not my_breaches
+              and not with_code({"payee_address_differs_from_registry"})):
+            # The payee is what it claims to be, on three documents: the bank names it for the account, it sits at its
+            # registered address, and the first payment to the account was an ordinary entry. That is the usual harmless
+            # payee and says something about its siblings too. It holds for nobody who has a breach of their own here.
+            three = (with_code({"bank_names_payee_as_holder"})[:1] + with_code({"payee_address_matches_registry"})[:1]
+                     + with_code({"first_payment_is_no_employee_pay"})[:1])
+            decide("payee_not_in_master", HOLDS, "the payee is what it claims to be: " + " ".join(_get(f, "statement") for f in three),
+                   three, "the payee's own records", scope="family")
         elif with_code({"personnel_file_read"}, mine):
             # the document that could decide it is on file and was compared (address, accounts, household): no match
             on_file = with_code({"personnel_file_read"}, mine)
@@ -871,5 +887,5 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
             "ratios": [{"name": name, "fact_index": index[id(f)] if f is not None else None} for name, f in ratios],
             "explanation": {"outcome": outcome, "follow_up": follow_up,
                             "free_rules": sorted({d["free_rule"] for d in refuted if d["free_rule"]}),
-                            "rows": [{"key": d["key"], "outcome": d["outcome"], "why": d["why"],
+                            "rows": [{"key": d["key"], "outcome": d["outcome"], "why": d["why"], "scope": d["scope"],
                                       "fact_indexes": [index[id(f)] for f in d["used"]]} for d in decided]}}
