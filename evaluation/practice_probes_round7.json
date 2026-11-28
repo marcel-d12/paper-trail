@@ -1,0 +1,16 @@
+{
+ "dataset": "practice",
+ "note": "Seventh round (28 Nov, night): the HR business partner who created the record of an employee whose salary is paid into an account held by the HR partner's own partner at his home address. Built by engine.probes; sent by the watcher Marcel started; practice only.",
+ "probes": [
+  {
+   "id": "ghost-record-creator",
+   "person_id": "p-00343",
+   "kind": "payroll",
+   "hypothesis": "The change history we hold names him as the one who created the record of an employee who joined in May and is paid far above every peer of the same title; the bank details on file say that employee's pay account is held by a person who, per his own personnel file, is his partner at his home address",
+   "select": [],
+   "entries": ["GJ-2025-0015788", "GJ-2025-0019413", "GJ-2025-0022824", "GJ-2025-0026180", "GJ-2025-0029800", "GJ-2025-0033616", "GJ-2025-0037421", "GJ-2025-0041030", "GJ-2026-0044279"],
+   "if_correct": "an employee record created by a person whose household holds the pay account is the payroll scheme, and the creator is responsible; the count says whether every pay month belongs to it",
+   "if_wrong": "even a pay account held by the creator's partner is not held against him on these entries: the payroll family would then need another deciding document"
+  }
+ ]
+}

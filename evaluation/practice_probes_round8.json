@@ -1,0 +1,27 @@
+{
+ "dataset": "practice",
+ "note": "Eighth round (28 Nov, night): after the creator of the employee record was confirmed (9 of 9 pay entries), two questions about who else belongs to that scheme: the manager the record names, and the employee himself. Five of six people are found; the organisers say not all act alone. Built by engine.probes; sent by the watcher Marcel started; practice only.",
+ "probes": [
+  {
+   "id": "ghost-manager",
+   "person_id": "p-00117",
+   "kind": "payroll",
+   "hypothesis": "The personnel file we hold names her as the manager of an employee whose record was created by a confirmed person, who is paid far above his peers into an account held by that person's partner, and whose timesheet shows the same hours every month",
+   "select": [],
+   "entries": ["GJ-2025-0015788", "GJ-2025-0019413", "GJ-2025-0022824", "GJ-2025-0026180", "GJ-2025-0029800", "GJ-2025-0033616", "GJ-2025-0037421", "GJ-2025-0041030", "GJ-2026-0044279"],
+   "if_correct": "the manager named on the record of such an employee acts together with the creator: in a payroll scheme both are named",
+   "if_wrong": "the manager named on the record is not part of it: being named as manager is a role, not an act"
+  },
+  {
+   "id": "ghost-employee-himself",
+   "person_id": "p-00082",
+   "kind": "payroll",
+   "control": true,
+   "hypothesis": "Control question: the employee whose pay goes to an account held by another person's partner; the tool treats him as the instrument of the scheme, not as its author",
+   "select": [],
+   "entries": ["GJ-2025-0015788", "GJ-2025-0019413", "GJ-2025-0022824", "GJ-2025-0026180", "GJ-2025-0029800", "GJ-2025-0033616", "GJ-2025-0037421", "GJ-2025-0041030", "GJ-2026-0044279"],
+   "if_correct": "the employee on such a record is held responsible too",
+   "if_wrong": "the employee on such a record is not responsible: the subject of a payroll case is never accused for being its subject"
+  }
+ ]
+}
