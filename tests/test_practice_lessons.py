@@ -1749,3 +1749,54 @@ def test_no_time_records_alone_do_not_keep_a_covered_leaver_open_but_a_second_ma
     assert row(proof.assess("U1", unmanaged, rules=["pay_after_final_pay"], subject_user="U1"), "payroll_gap")["outcome"] == proof.UNDECIDED
     foreign = leaver(holder="Example Person Three", **{"timesheet-1.csv": no_hours})
     assert row(proof.assess("U1", foreign, rules=["pay_after_final_pay"], subject_user="U1"), "payroll_gap")["outcome"] == proof.UNDECIDED
+
+
+# ---- revenue: the release of an unshipped goods invoice and the releaser's own incentive, with one person ---------------
+
+NARROW = INCENTIVE.format(period="2026-Q1", booked="1100.00", credited="0.00", clawback="0.00")      # met by 100, the invoice is 500
+WITH_CREDITS = INCENTIVE.format(period="2026-Q1", booked="1030.00", credited="50.00", clawback="0.00")
+
+
+def test_release_and_own_incentive_with_the_same_person_refute_and_either_half_alone_does_not():
+    released_by = lambda who, **more: sale(overridden=who, contract=NO_CONTRACT, history=False, **more)
+    # both halves with U1: the representative lifted the hold himself, nothing was shipped, no contract, and his target hung on it
+    both = released_by("Example Person One (U1)", extra={"incentive_statement-1.csv": NARROW})
+    result = proof.assess("U1", both, rules=["sale_not_shipped_or_unpaid"], person_name="Example Person One")
+    told = row(result, "sale_without_shipment")
+    assert told["outcome"] == proof.REFUTED and result["level"] >= 3 and proof.RATIO_REFUTED in ratio_names(result)
+    for said in ("lifted the billing hold", "nothing was dispatched", "Act and own benefit with the same person",
+                 "No answered case has confirmed this combination yet"):
+        assert said in told["why"], said
+    # the release alone (whoever released had no incentive at stake): an act in the role
+    alone = released_by("Example Person One (U1)")
+    assert row(proof.assess("U1", alone, rules=["sale_not_shipped_or_unpaid"]), "sale_without_shipment")["outcome"] == proof.UNDECIDED
+    # the two halves with two people (the practice case): U2 released, the target is U1's. Nobody is refuted
+    split = released_by("Example Person Two (U2)", extra={"incentive_statement-1.csv": NARROW})
+    for user in ("U1", "U2"):
+        open_ = proof.assess(user, split, rules=["sale_not_shipped_or_unpaid"], person_name=people()[user]["name"])
+        assert row(open_, "sale_without_shipment")["outcome"] == proof.UNDECIDED and open_["level"] == 2, user
+        assert proof.RATIO_REFUTED not in ratio_names(open_)
+    # a contract that provides for billing before delivery, or a delivery note, takes the release its weight
+    covered = sale(overridden="Example Person One (U1)", history=False, extra={"incentive_statement-1.csv": NARROW})
+    assert row(proof.assess("U1", covered, rules=["sale_not_shipped_or_unpaid"]), "sale_without_shipment")["outcome"] == proof.HOLDS
+    shipped = sale(overridden="Example Person One (U1)", contract=NO_CONTRACT, history=False, shipped="DN-7,2026-01-12",
+                   extra={"incentive_statement-1.csv": NARROW})
+    assert row(proof.assess("U1", shipped, rules=["sale_not_shipped_or_unpaid"]), "sale_without_shipment")["outcome"] == proof.UNDECIDED
+    # a service order needs no shipment: no refutation either
+    service = sale(kind="services", overridden="Example Person One (U1)", contract=NO_CONTRACT, history=False,
+                   extra={"incentive_statement-1.csv": NARROW})
+    assert row(proof.assess("U1", service, rules=["sale_not_shipped_or_unpaid"]), "sale_without_shipment")["outcome"] != proof.REFUTED
+
+
+def test_the_credit_note_row_refutes_only_with_the_same_two_halves_and_stays_a_lead_otherwise():
+    credit = {"credit_note-1.csv": CREDIT.format(reason="service credit agreed"), "incentive_statement-1.csv": WITH_CREDITS}
+    both = sale(overridden="Example Person One (U1)", contract=NO_CONTRACT, history=False, extra=credit)
+    assert "target_met_only_with_credited_invoices" in codes(both, "U1")
+    result = proof.assess("U1", both, rules=["credit_after_year_end"], person_name="Example Person One")
+    assert row(result, "credit_note")["outcome"] == proof.REFUTED and result["level"] >= 3
+    # the statement alone, or the release by somebody else: a lead on the representative, never proof
+    lead = proof.assess("U1", facts_of(credit), rules=["credit_after_year_end"], person_name="Example Person One")
+    assert row(lead, "credit_note")["outcome"] == proof.UNDECIDED and lead["level"] < 3
+    other = sale(overridden="Example Person Two (U2)", contract=NO_CONTRACT, history=False, extra=credit)
+    for user in ("U1", "U2"):
+        assert row(proof.assess(user, other, rules=["credit_after_year_end"]), "credit_note")["outcome"] == proof.UNDECIDED, user

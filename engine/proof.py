@@ -215,8 +215,11 @@ EXPLANATIONS: list[dict[str, str]] = [
      "holds": "the dispatch log carries a delivery note for the order, or the customer's contract file holds a contract of a type "
               "that provides for billing before delivery (advance billing, bill and hold, milestone), whatever its term dates say",
      "refuted": "never by the release alone. Overriding a billing hold is an act in the role: on the practice case neither the "
-                "person who overrode it nor the representative was responsible. A tie between the customer and an employee, or a "
-                "credit note after the period that brings no goods back, would have to show it",
+                "person who overrode it nor the representative was responsible. Act and own benefit with the same person refute: "
+                "that person lifted the billing hold on a goods invoice for which nothing was dispatched and no contract provides "
+                "for billing before delivery, AND their own incentive statement shows the target met only through this invoice or "
+                "only with invoices credited after the period. No answered case has confirmed this combination yet (it did not "
+                "occur on the practice case); it follows the rule the answered cases calibrated",
      "undecided": "nothing was dispatched and no contract provides for billing before delivery, whoever released the invoice; or "
                   "the goods were dispatched and the invoice stands at the period end or carried the representative's target alone "
                   "(a lead, never proof): the customer's credit notes and returns of the following period would decide",
@@ -226,7 +229,10 @@ EXPLANATIONS: list[dict[str, str]] = [
      "holds": "the credit note gives a return as its reason and the ledger books the goods back into stock in the same entry; or "
               "the representative's incentive statement shows the target met even without the invoices credited after the period, "
               "with no clawback due",
-     "refuted": "never by the credit note alone: the invoice it reverses decides (see 'sale_without_shipment')",
+     "refuted": "never by the credit note alone: the invoice it reverses decides (see 'sale_without_shipment'). Refuted when the "
+                "documents of the case show both halves with the same person: that person lifted the billing hold on a goods "
+                "invoice without a shipment and without a contract for billing before delivery, and their own incentive statement "
+                "shows the target met only with invoices credited after the period. Not yet confirmed by an answered case",
      "undecided": "the reason is not a return, or the ledger shows no goods coming back, and no incentive statement settles it; or "
                   "the target was met only with the invoices credited afterwards (a lead on the representative, never proof)",
      "follow_up": "none"},
@@ -644,12 +650,29 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     # ---- an invoice without a shipment, or a sale that stands out at the period end
     released = with_code(RELEASE_CODES)
     shipped, not_shipped = with_code({"dispatch_recorded"}), with_code({"no_dispatch_recorded"})
+    # Act and own benefit with the same person: this person lifted the billing hold on a goods invoice for which nothing
+    # was dispatched and no contract provides for billing before delivery, AND their own incentive statement shows the
+    # target met only through this invoice, or only with invoices credited after the period. An override alone is an
+    # act in the role, a narrow margin alone is a motive: neither refutes. No answered case has shown the two together
+    # yet (on the practice case whoever released had no incentive at stake, and whoever had one had not released).
+    my_release = with_code(RELEASE_CODES, my_breaches)
+    my_gain = with_code({"target_met_only_through_this_invoice", "target_met_only_with_credited_invoices"}, mine)
+    bare_goods = [f for f in not_shipped if "good" in str((_get(f, "detail") or {}).get("order_type") or "")]
+    billed_ahead = [f for f in with_code({"contract_on_file"}) if (_get(f, "detail") or {}).get("advance_billing")]
+    own_scheme = (my_release[:1] + bare_goods[:1] + my_gain[:1]) if my_release and my_gain and bare_goods and not billed_ahead and not shipped else []
+    own_scheme_why = (f"{who} lifted the billing hold on a goods invoice for which nothing was dispatched and no contract provides "
+                      f"for billing before delivery, and the incentive statement of {who} shows what that was worth: "
+                      f"{_get(my_gain[0], 'statement')} Act and own benefit with the same person. No answered case has confirmed "
+                      "this combination yet: on the practice case whoever released had no incentive at stake, and whoever had one "
+                      "had not released") if own_scheme else ""
     if rules & SHIPMENT_RULES or released or shipped or not_shipped:
         goods_not_shipped = [f for f in not_shipped if "good" in str((_get(f, "detail") or {}).get("order_type") or "")]
         advance = [f for f in with_code({"contract_on_file"}) if (_get(f, "detail") or {}).get("advance_billing")]
         ended = with_code({"contract_term_does_not_cover_date"})
         lead = with_code({"target_met_only_through_this_invoice"}, mine)
-        if shipped and (lead or rules & PERIOD_END_RULES):
+        if own_scheme:
+            decide("sale_without_shipment", REFUTED, own_scheme_why, own_scheme, "the incentive statement")
+        elif shipped and (lead or rules & PERIOD_END_RULES):
             decide("sale_without_shipment", UNDECIDED, said(shipped, 1) + (" " + said(lead, 1) if lead else "")
                    + " The customer's credit notes and returns of the following period would decide", shipped[:1] + lead[:1])
         elif shipped:
@@ -676,7 +699,9 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         returned = with_code({"credit_note_is_return"})
         harmless = with_code({"target_met_without_credited_invoices"})
         needed = with_code({"target_met_only_with_credited_invoices"})
-        if needed:
+        if own_scheme and with_code({"target_met_only_with_credited_invoices"}, mine):
+            decide("credit_note", REFUTED, own_scheme_why, own_scheme, "the incentive statement")
+        elif needed:
             decide("credit_note", UNDECIDED, said(needed, 1), needed[:1])
         elif returned or harmless:
             decide("credit_note", HOLDS, said(returned[:1] + harmless[:1]), returned[:1] + harmless[:1], "the credit note")
