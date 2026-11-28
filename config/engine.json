@@ -90,7 +90,10 @@
     "repeat_invoice_min_pairs": 3,
     "pay_outlier_min_peers": 5,
     "pay_outlier_distance": 6.0,
-    "pay_outlier_ratio": 1.5
+    "pay_outlier_ratio": 1.5,
+    "payee_shared_min_preparers": 3,
+    "payee_shared_min_payees": 8,
+    "payee_shared_min_share": 0.5
   },
   "export": {
     "max_signals_per_case": 25,
