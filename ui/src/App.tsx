@@ -417,7 +417,7 @@ export function App({ initialRun }: { initialRun?: Run }) {
           />
           <DataChecks warn={false} title={`Data checks: ${plural(checks.length, "note")} on the run file`} items={checks} />
 
-          <ViewBoundary resetKey={`${fileName}:${run.dataset.generated_at}:${tab}`}>
+          <ViewBoundary resetKey={`${fileName}:${run.dataset.generated_at}:${tab}:${view.state.step}`}>
             {tab === "overview" && <Overview />}
             {tab === "cases" && <CaseFile focusCaseId={focusCase ? focusCase.caseId : null} key={focusCase?.nonce ?? "cases"} />}
             {tab === "next" && <NextRequests />}
@@ -428,7 +428,11 @@ export function App({ initialRun }: { initialRun?: Run }) {
           </ViewBoundary>
         </main>
 
-        {panel.length > 0 && <SourcePanel stack={panel} onBack={() => setPanel((stack) => stack.slice(0, -1))} onClose={() => setPanel([])} />}
+        {panel.length > 0 && (
+          <ViewBoundary resetKey={`panel:${panel.length}:${view.state.step}`}>
+            <SourcePanel stack={panel} onBack={() => setPanel((stack) => stack.slice(0, -1))} onClose={() => setPanel([])} />
+          </ViewBoundary>
+        )}
         <ReplayBar playing={playing} onPlayingChange={setPlaying} speed={speed} onSpeedChange={setSpeed} />
         {dragging && <div className="drop-overlay">Drop the run file to load it</div>}
       </div>

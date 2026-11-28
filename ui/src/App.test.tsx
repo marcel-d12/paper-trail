@@ -243,6 +243,130 @@ describe("App on a run whose event log does not reproduce the final state", () =
   });
 });
 
+describe("App on schema-valid extremes", () => {
+  it("renders a run without events: nothing replayed, the links shown from the run file and marked", () => {
+    const run = loadFixture();
+    run.events = [];
+    render(<App initialRun={run} />);
+    expect(screen.getByText("Step 0 of 0")).toBeTruthy();
+    expect(screen.getByText(/does not reproduce person_case_links: 2 differences/)).toBeTruthy();
+    expect(screen.getAllByText("not in the event log").length).toBe(2);
+    walkAllViews(run);
+    fireEvent.click(tab("Case files"));
+    expect(screen.getByText("Not in the event log")).toBeTruthy();
+    expect(screen.getByLabelText("Product of the odds").textContent).toBe("0.05 × 20 × 10 = 10");
+  });
+
+  it("renders an empty run", () => {
+    const run: Run = {
+      contract_version: "0",
+      dataset: { name: "empty-synthetic", synthetic: true, generated_at: "2026-03-03T08:00:00+0100" },
+      materiality: null,
+      thresholds: { accuse_min_probability: 0.9, accuse_min_proof_level: 3 },
+      persons: [],
+      users: [],
+      cases: [],
+      signals: [],
+      evidence: [],
+      person_case_links: [],
+      request_ledger: [],
+      request_cap: 0,
+      next_requests: [],
+      events: [],
+      relations: [],
+    };
+    render(<App initialRun={run} />);
+    expect(screen.queryByText(/does not reproduce person_case_links/)).toBeNull();
+    walkAllViews(run);
+    fireEvent.click(tab("Report"));
+    expect(screen.getByLabelText("Report preview (Markdown)").textContent).toContain("No person is linked to a case at this step.");
+  });
+});
+
+describe("loading another run file", () => {
+  const fileInput = () => document.querySelector('input[type="file"]') as HTMLInputElement;
+
+  it("loads a run through the file picker and keeps the current run when a file is not usable", async () => {
+    render(<App initialRun={loadFixture()} />);
+    const edge = new File([JSON.stringify(loadEdgeRun())], "edge.json", { type: "application/json" });
+    fireEvent.change(fileInput(), { target: { files: [edge] } });
+    expect(await screen.findByText("edge-synthetic")).toBeTruthy();
+    expect(screen.getByText("Step 37 of 37")).toBeTruthy();
+    expect(screen.getByText("edge.json")).toBeTruthy();
+
+    // A file that passes the top-level check but has a malformed item must not take the page down.
+    const broken = loadFixture();
+    delete (broken.signals[0] as Partial<Run["signals"][number]>).exoneration_test;
+    fireEvent.change(fileInput(), { target: { files: [new File([JSON.stringify(broken)], "broken.json")] } });
+    expect(await screen.findByText(/The file was not loaded; the previous run is still shown/)).toBeTruthy();
+    expect(screen.getByText(/does not follow data contract v0 and cannot be replayed/)).toBeTruthy();
+    expect(screen.getByText("edge-synthetic")).toBeTruthy();
+
+    fireEvent.change(fileInput(), { target: { files: [new File(["not json"], "notes.txt")] } });
+    expect(await screen.findByText(/notes\.txt was not loaded/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(/was not loaded/)).toBeNull();
+  });
+
+  it("loads a run dropped on the page", async () => {
+    render(<App initialRun={loadFixture()} />);
+    const file = new File([JSON.stringify(loadEdgeRun())], "dropped.json", { type: "application/json" });
+    const dataTransfer = { types: ["Files"], files: [file] };
+    fireEvent.dragOver(window, { dataTransfer });
+    expect(screen.getByText("Drop the run file to load it")).toBeTruthy();
+    fireEvent.drop(window, { dataTransfer });
+    expect(await screen.findByText("dropped.json")).toBeTruthy();
+    expect(screen.queryByText("Drop the run file to load it")).toBeNull();
+    expect(screen.getByText("Step 37 of 37")).toBeTruthy();
+  });
+});
+
+describe("exports", () => {
+  it("writes the report as HTML and Markdown and the decisions as JSON, in the browser", async () => {
+    const blobs: Blob[] = [];
+    const names: string[] = [];
+    const urlStatics = URL as unknown as { createObjectURL?: unknown; revokeObjectURL?: unknown };
+    const saved = { create: urlStatics.createObjectURL, revoke: urlStatics.revokeObjectURL };
+    urlStatics.createObjectURL = (blob: Blob) => {
+      blobs.push(blob);
+      return "blob:test";
+    };
+    urlStatics.revokeObjectURL = () => undefined;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      names.push(this.download);
+    });
+    try {
+      render(<App initialRun={loadEdgeRun()} />);
+      fireEvent.change(screen.getByLabelText(/^Auditor/), { target: { value: "M. H." } });
+      fireEvent.click(tab("Case files"));
+      fireEvent.click(screen.getAllByRole("button", { name: /Accept evidence/ }).at(-1)!);
+      fireEvent.click(tab("Report"));
+      fireEvent.click(screen.getByRole("button", { name: "Report as HTML" }));
+      fireEvent.click(screen.getByRole("button", { name: "Report as Markdown" }));
+      fireEvent.click(screen.getByRole("button", { name: "Auditor decisions as JSON" }));
+      expect(names).toEqual([
+        "paper-trail-report-edge-synthetic.html",
+        "paper-trail-report-edge-synthetic.md",
+        "paper-trail-decisions-edge-synthetic.json",
+      ]);
+      const [html, md, json] = await Promise.all(blobs.map((b) => b.text()));
+      expect(html!.startsWith("<!doctype html>")).toBe(true);
+      expect(html).toContain("Example Person Alpha (EMP-0001)");
+      expect(html).not.toMatch(/<script|<link|src=|href=/);
+      expect(md).toContain("# Paper Trail: investigation report");
+      expect(md).toContain("accepted by M. H.");
+      const decisions = JSON.parse(json!) as { kind: string; decisions: { evidence_id: string | null; origin: string; by: string }[] };
+      expect(decisions.kind).toBe("paper-trail-auditor-decisions");
+      expect(decisions.decisions.filter((d) => d.origin === "session")).toEqual([expect.objectContaining({ evidence_id: "E-6", by: "M. H." })]);
+      expect(decisions.decisions.filter((d) => d.origin === "run_file").length).toBe(3);
+    } finally {
+      click.mockRestore();
+      urlStatics.createObjectURL = saved.create;
+      urlStatics.revokeObjectURL = saved.revoke;
+    }
+  });
+});
+
 describe("App without a run", () => {
   it("explains a failed load and offers the file picker", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 404, text: async () => "" }));

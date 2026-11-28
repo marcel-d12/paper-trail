@@ -2,6 +2,7 @@
 // any other run comes from the file picker or a drop. Nothing else is ever fetched.
 
 import type { Run } from "../types";
+import { buildView, personsWithLinks, requestBudget } from "./view";
 
 export const DEFAULT_RUN_URL = "./run.json";
 
@@ -60,7 +61,27 @@ export function checkRun(value: unknown): ParseResult {
   }
   if (typeof obj.request_cap !== "number") errors.push('"request_cap" is missing or not a number.');
   if (obj.materiality === undefined) errors.push('"materiality" is missing (it may be null, but must be present).');
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, run: obj as unknown as Run };
+  if (errors.length > 0) return { ok: false, errors };
+
+  // Dry run of everything the page computes outside its views: index, replay at the first and the
+  // last step, request budget. A file with a malformed item fails here, with the previous run
+  // still on screen, instead of taking the page down.
+  const run = obj as unknown as Run;
+  try {
+    for (const step of [0, run.events.length]) {
+      const view = buildView(run, step);
+      requestBudget(view);
+      personsWithLinks(view);
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      errors: [
+        `The file does not follow data contract v0 and cannot be replayed (${error instanceof Error ? error.message : String(error)}). Validate it against contract/schema.json.`,
+      ],
+    };
+  }
+  return { ok: true, run };
 }
 
 export function parseRunText(text: string): ParseResult {

@@ -6,7 +6,7 @@ import { fmtAmount, fmtNum, fmtPct, fmtTs, nowStamp, sourceKey } from "./format"
 import { checkRun, parseRunText, runUrlFromQuery } from "./load";
 import { buildIndex, resolveRef } from "./model";
 import { compareWithFinal, replay } from "./replay";
-import { mdCode, mdEscape, reportFilename } from "./report";
+import { mdCode, mdEscape, mdQuoteLines, reportFilename } from "./report";
 import { buildView, personsWithLinks, requestBudget } from "./view";
 
 describe("formatting", () => {
@@ -86,6 +86,14 @@ describe("loading a run file", () => {
     }
   });
 
+  it("refuses a file whose items cannot be replayed instead of failing later", () => {
+    const run = loadFixture();
+    delete (run.signals[0] as Partial<(typeof run.signals)[number]>).exoneration_test;
+    const result = checkRun(run);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors[0]).toContain("does not follow data contract v0");
+  });
+
   it("accepts both synthetic runs and explains what is wrong with others", () => {
     expect(checkRun(loadFixture()).ok).toBe(true);
     expect(checkRun(loadEdgeRun()).ok).toBe(true);
@@ -159,6 +167,10 @@ describe("report helpers", () => {
     expect(mdCode("plain")).toBe("`plain`");
     expect(mdCode("a `b` c")).toBe("``a `b` c``");
     expect(mdCode("`edge`")).toBe("`` `edge` ``");
+    expect(mdQuoteLines("")).toEqual(["> Quote: (empty quote in run file)"]);
+    expect(mdQuoteLines("one line")).toEqual(["> Quote: `one line`"]);
+    // A quote with line breaks stays verbatim, line by line, inside a fence longer than its backticks.
+    expect(mdQuoteLines("Approved by:\n  U_ALPHA ```x```")).toEqual(["> Quote:", "> ````", "> Approved by:", ">   U_ALPHA ```x```", "> ````"]);
     expect(reportFilename("Main case / 2026", "html")).toBe("paper-trail-report-Main-case-2026.html");
     expect(reportFilename("///", "md")).toBe("paper-trail-report-run.md");
   });

@@ -340,13 +340,21 @@ export function mdEscape(text: string): string {
     .replace(/(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g, "\\_");
 }
 
-/** A verbatim quote as a code span; the fence is longer than any backtick run inside. */
+/** A verbatim one-line quote as a code span; the fence is longer than any backtick run inside. */
 export function mdCode(text: string): string {
-  const flat = text.replace(/\r?\n/g, " ");
-  const longest = Math.max(0, ...(flat.match(/`+/g) ?? []).map((run) => run.length));
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
   const fence = "`".repeat(longest + 1);
-  const pad = flat.startsWith("`") || flat.endsWith("`") || flat.trim() !== flat ? " " : "";
-  return `${fence}${pad}${flat}${pad}${fence}`;
+  const pad = text.startsWith("`") || text.endsWith("`") || text.trim() !== text ? " " : "";
+  return `${fence}${pad}${text}${pad}${fence}`;
+}
+
+/** The lines of a quote block inside a blockquote: a code span, or a fenced block if the quote has line breaks. */
+export function mdQuoteLines(quote: string): string[] {
+  if (quote === "") return ["> Quote: (empty quote in run file)"];
+  if (!/[\r\n]/.test(quote)) return [`> Quote: ${mdCode(quote)}`];
+  const longest = Math.max(2, ...(quote.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(longest + 1);
+  return ["> Quote:", `> ${fence}`, ...quote.split(/\r?\n/).map((line) => `> ${line}`), `> ${fence}`];
 }
 
 function citeWhere(source: Source): string {
@@ -386,7 +394,7 @@ export function toMarkdown(blocks: Block[]): string {
           lines.push(`> Source for ${mdEscape(block.label)}: ${NO_CITATION}.`, "");
         } else {
           lines.push(`> Source for ${mdEscape(block.label)}: ${mdEscape(citeWhere(block.source))}`);
-          lines.push(`> Quote: ${block.source.quote === "" ? "(empty quote in run file)" : mdCode(block.source.quote)}`, "");
+          lines.push(...mdQuoteLines(block.source.quote), "");
         }
         break;
     }
