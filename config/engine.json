@@ -87,13 +87,14 @@
     "max": 3.0,
     "note": "priority = probability x damage weight; damage weight = (damage / median damage of the open cases) ^ exponent, kept between min and max. Damage counts only entries flagged by a cash-out or profit rule (a pure control breach has no measured loss, weight 1). With min 1 a small amount never lowers the priority: fraud is material by nature. Preliminary."
   },
-  "document_likelihood_ratios_note": "PRELIMINARY AND UNCALIBRATED. What the documents behind a requested entry do to the suspicion of one person. A breach or a tie counts once per person, however many documents repeat it.",
+  "document_likelihood_ratios_note": "PRELIMINARY AND UNCALIBRATED, with one exception. What the documents behind a requested entry do to the suspicion of one person. A breach or a tie counts once per person, however many documents repeat it. document_refutes_innocent_explanation is counted, not guessed: on the six synthetic companies (evaluation/calibration.py, 28 Nov) the innocent explanation was refuted for 6 of 9 links of responsible persons and for 0 of 164 links of persons who were not responsible and whose documents were read. The conservative lower bound of that ratio (exact Clopper-Pearson bounds at 95 percent each, engine.inference.likelihood_ratio_bounds(6, 9, 0, 164)) is 19.06; the point estimate is far higher. In the same run proof level 3 or 4 was right in 6 of 6 cases, while the suspicion threshold alone held back three of them. Limits: counted on the proof table as it stood before the rows for goods past the stores, sales without shipment and receipts were added; it is multiplied with the breach ratio although the two are not independent.",
   "document_likelihood_ratios": {
     "document_control_breach_by_person": 6,
     "document_links_counterparty_to_person": 30,
     "document_names_person_in_routine_role": 0.5,
     "document_shows_innocent_explanation": 0.05,
-    "documents_do_not_name_person": 0.3
+    "documents_do_not_name_person": 0.3,
+    "document_refutes_innocent_explanation": 19
   },
   "layer_b_note": "PRELIMINARY AND UNCALIBRATED. Layer B: learning across cases of the same family, the ranking score and the stop rule. score = (expected persons per unit + optimism bonus) x damage weight. A family's belief starts at prior odds x the ratio of its rule, held with family_pseudo_count pseudo-observations; a confirmed or cleared answer counts as one observation.",
   "layer_b": {
