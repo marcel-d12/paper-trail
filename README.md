@@ -131,7 +131,48 @@ and it requests documents only: no accusation is ever sent by the cockpit.
 
 ## Partner technologies
 
-To be documented as each one is wired in: Google DeepMind (Gemini), ClickHouse, Gradium, Tavily, Vonage, Aikido.
+Four partner modules live in `partners/`, each usable on its own. They share four rules (`partners/_common.py`):
+
+- **Switchable.** `<PARTNER>_ENABLED=off` or a missing key turns a module off. A module that is off or cannot reach
+  its service answers "not available"; it never stops the run.
+- **Nothing is sent without an explicit go.** Every command line is a dry run that prints the exact request, with a
+  placeholder where the key goes, unless `--approved-by-marcel` is given. In code a send needs
+  `approved_by_marcel=True`. Sending a document to a model provider is a send too.
+- **Every successful answer is cached** under `cache/<partner>/`, so the demo replays offline.
+- **No key is written anywhere**: not to a cache file, not to a dry run, not to an error message.
+
+Status: built against the public API documentation (read 28 Nov 2026) and tested offline with scripted answers and
+all sockets blocked (`tests/partners/`). The first live call of each module is still to be approved.
+
+- **Tavily** (`partners/tavily_standards.py`): finds the public source behind the auditing standard each finding
+  type cites (the `-- standard:` header of its rule file, for example "ISA 240 (management override of controls)")
+  on the standard setters' own sites, and fills `standard_refs[].url` of the run file from the cache. Only the name
+  of a standard leaves the machine; anything that is not a standard named in a rule file is refused.
+- **Vonage Verify** (`partners/vonage_verify.py`): the four-eyes step. Before an accusation is released, a code goes
+  by SMS to the approver's phone (`APPROVER_PHONE`). The server then asks `allows(subject)`, which says yes until a
+  stated time and only for what the approver was shown. A replayed verification is marked as such and releases
+  nothing real.
+- **Google Gemini** (`partners/gemini_reader.py`): reads what code cannot read, scans and photos. The model copies
+  labelled values together with the printed line each stands on, and may answer "unreadable". Code keeps a field
+  only if its value is an amount equal to a ledger amount, or if its whole quote stands in a second, independent
+  read. The same client runs the defender pass: it argues the innocent explanation for an accusation and names the
+  document that would refute it, in text and fact IDs, never a number. Calls are throttled per model (minute
+  window, daily counter on disk, two at a time; a model that answers 503 is skipped for the rest of the run).
+- **Gradium** (`partners/gradium_voice.py`): ask a question aloud and hear the answer. Speech to text for the
+  question, text to speech for the answer; the answer itself is written by the engine. One-shot HTTPS by default,
+  the realtime WebSocket endpoints with `GRADIUM_TRANSPORT=realtime` (this needs the `websockets` package).
+- Still to be documented here: ClickHouse (already core: the free data and every rule run in it) and Aikido.
+
+```bash
+uv run python -m partners.tavily_standards --bare      # dry run: one search per standard
+uv run python -m partners.vonage_verify start          # dry run: the SMS request
+uv run python -m partners.gemini_reader probe          # dry run: the smallest Gemini call
+uv run python -m partners.gradium_voice say "Test."    # dry run: the speech request
+```
+
+Environment: `TAVILY_API_KEY`; `VONAGE_API_KEY`, `VONAGE_API_SECRET` and `APPROVER_PHONE` (written as
++country and number); `GEMINI_API_KEY` (and `GEMINI_TIER=paid` with credits); `GRADIUM_API_KEY` (optionally
+`GRADIUM_VOICE_ID` and `GRADIUM_HOST`).
 
 ## Disclosure
 
