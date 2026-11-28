@@ -1,200 +1,238 @@
+<p align="center"><img src="docs/logo-banner.png" alt="Paper Trail" width="560"></p>
+
 # Paper Trail
 
-An investigation tool for auditors: find the people behind the fraud, prove it with documents, and request as few
-documents as possible. Built at BIG BERLIN HACK (28–29 November 2026, Berlin) for the Cortea track
-"Audit Clue: Who Cooked the Books?". Solo project.
+An investigation tool for auditors. It reads a company's whole ledger and free records, proposes which few
+documents to request, reads them, and says who is responsible only when a document proves it. Built at
+BIG BERLIN HACK (28 and 29 November 2026, Berlin) for the Cortea track "Audit Clue: Who Cooked the Books?".
+Solo project; the code is written by Claude Code under the author's direction.
 
-**Status: scaffold.** This README grows with the project.
+Video (2 minutes): `<link is added with the submission>`
 
-## What is here so far
+![Suspicion against proof, the person network and the curve of persons found per request](docs/overview.png)
 
-- `sampling/client.py`: the only module allowed to talk to the counted document-request API. Disk cache (no
-  transaction ID is ever sent twice), append-only ledger (every ID is logged before it is sent), hard cap, and an
-  explicit approval gate for every live request and every accusation. IDs that were logged but never left the
-  machine can be voided, checked against the leaderboard count. A mock transport runs everything offline.
-- `.claude/hooks/guard-sample-api.sh`: a Claude Code hook that blocks any shell command addressing the API host
-  directly, so that an agent cannot burn counted requests by accident.
-- `contract/schema.json`, `contract/fixture.json`, `CONTRACT.md`: data contract v0 between engine and UI, with a
-  synthetic fixture (all names, IDs and amounts invented).
-- `ledger/`: the request ledger (data, committed; documents themselves are not committed).
-- `engine/load.py`: loads the free data (ledger and company records) into ClickHouse and reconciles it (row
-  counts, balance, trial balances, references, measured join keys).
-- `rules/*.sql` and `engine/rules.py`: the free rules, one SQL file per criterion, each with its exoneration test.
-  A rule yields candidates, never verdicts. The case is the unit (a supplier, a payee, a customer, an employee,
-  a site), and every signal cites its physical ledger line with the verbatim text, read from the file by code.
-- `config/engine.json`: prior odds, one named likelihood ratio per rule, thresholds and the request cap. All of
-  them are preliminary and uncalibrated until they have been checked against the practice case.
-- `engine/export.py`: writes one run file in the data contract: cases, the open calculation per person and case
-  (prior odds times named ratios), the cleared list and the ranked request queue. `engine/replay.py` is the
-  contract's replay rule as code.
-- `engine/documents.py`, `engine/facts.py`, `engine/proof.py`: the documents behind a requested entry are read by
-  code, not by a model. The reader turns HTML, CSV and PDF text into labelled fields with their physical line and
-  verbatim text; what code cannot read (an image, a PDF without text) is reported as unreadable and never guessed.
-  Facts are what a document says literally (a person named in a role, an approval route of "override", a register
-  without an entry) plus cross-checks against the free data that code computes and cites (the first payment on a
-  payee account is the payroll entry of an employee). The proof level per person and case (0 to 4) follows from
-  the facts alone, with the facts behind every step; a person named only in a routine role stays "on the lines".
-  When both thresholds are met, the exporter assembles an accusation draft from the facts
-  (`data/<dataset>/accusation_drafts.json`). Nothing sends it.
-- `engine/priority.py` (Layer B): which request to make next and when to stop. Cases flagged by the same kind of
-  rule form a family with a Beta belief about "a flagged case of this family is real". Every answered request has
-  an outcome computed by the proof engine (confirmed, cleared, inconclusive); a confirmed or cleared outcome
-  updates the family, and the other open cases of that family receive the change as one more named likelihood
-  ratio, with an event that cites the request. The ranking score is (expected persons per unit + optimism bonus)
-  x damage weight: the bonus is there as long as nobody has asked about a family, and every answer without a
-  result halves what one more unit on that case is expected to find. Below a configured number of expected
-  persons per unit the tool would stop; the queue shows that line and what would be left unasked. The curve
-  "persons proven against requests made" comes from the event log; comparison lines (random sampling, monetary
-  unit sampling) are drawn only once they have been measured on the synthetic companies.
-- `server/`: the local cockpit (127.0.0.1 only, reads files only). It shows the pipeline in order: interfaces,
-  data collected, rules, LLM pre-assessment, request queue ranked by priority with the proof level and status of
-  each case, confirmation, documents with the facts read from them, proof with the reason for every level, and
-  metrics. The language-model stages are shown but not wired yet: a model is only needed for scans and images,
-  and code computes whether something is proven.
+## What it does
 
-## When is a person "ready to accuse"?
+1. **Free data first.** Ledger and company records are loaded into ClickHouse and reconciled (row counts, balance,
+   trial balances, every total the client's own records state). 29 rules, one SQL file each, turn them into
+   candidates. Every signal cites its physical ledger line with the verbatim text and carries its own exoneration
+   test. A rule never names a culprit.
+2. **One request at a time, ranked.** Each open case has a suspicion (prior odds times named likelihood ratios,
+   shown as a calculation). Cases of one kind learn from each other: every answer moves the whole family. The
+   queue ranks by expected persons per unit, weighted by damage, and draws a stop line where the next request is
+   no longer expected to pay for itself.
+3. **Documents are read by code.** HTML, CSV and PDF text become labelled fields with file, line and verbatim
+   quote. A vision model is used only for what code cannot read (scans, photos), and a value from a picture counts
+   only if it equals a ledger amount or stands in a second, independent read.
+4. **Proof is a table, not a score.** For each kind of case one row says when the innocent explanation holds,
+   when it is refuted, and otherwise that it is undecided. A person reaches proof level 3 only when the innocent
+   explanation is refuted *for that person*.
+5. **The human stands at the gate.** Spending a unit and accusing a person are the two decisions the auditor
+   takes; everything up to the ranked proposal runs by itself. Every statement in the interface opens its source
+   with the passage marked.
 
-Suspicion (prior odds times named likelihood ratios) and proof level (0 to 4) are two separate measures; both
-thresholds must be met. Proof level 3 means that the innocent explanation is refuted, and that is decided per kind
-of case from one table in `engine/proof.py` (`EXPLANATIONS`). Each row either holds (the person is cleared, with the
-source cited), is refuted, or stays undecided; undecided never goes above level 2, and a kind of case without a row
-is always undecided. A payment to the named person's own account is a routine fact, not a tie to somebody else.
+## Three decisions that shape it
 
-| Situation | The innocent explanation holds if | It is refuted if |
+**Suspicion and proof are two separate measures.** Suspicion comes from the free data and steers the next
+request. Proof comes only from requested documents and decides whom to accuse. Both are computed and plotted
+against each other for every person; an accusation needs both thresholds.
+
+**An act in one's role is not guilt.** This is what the practice case taught, and it is the centre of the proof
+table. Overriding a duplicate check, releasing a billing hold, setting up a payee and paying it, approving one's
+own entry under a delegation: all of these were on file for people the organisers' practice API did *not* hold
+responsible. Every confirmed person had both an act and, on the same person, a tie or a contradiction:
+
+| Confirmed on the practice case | The act | The tie or contradiction, from a document |
 |---|---|---|
-| The same person prepared and approved an entry | The delegation register covers the date | No delegation covers the date and a document records an approval route outside the workflow |
-| An employee is tied to the counterparty (owner, partner, shareholder, officer, account, address) | The register of disclosed interests carries a declaration by that employee for that counterparty, filed on or before the onboarding date | The whole register holds no such declaration, or it was filed after the onboarding date |
-| An invoice was entered or paid twice | The ledger or the voucher records a refund, credit or later adjustment | A document shows the payment went to an account that is not the supplier's own, keyed by or tied to the person |
-| An employee's expense claims stand out | A repayment or later adjustment is recorded | A document shows a claim above its receipt, one receipt claimed twice, or an amount above a rate in a policy record |
-| Money went to a payee outside the master data | A contract or agreement is on file, or the register of disclosed interests names the payee | The payee's account or address ties it to an employee who is not the named payee |
-| Pay starts again after a break | The personnel file records a rehire or a leave | A leave date precedes the pay, no rehire is recorded, and a document names who changed the record or whose account is paid |
+| General ledger accountant | wires to a payee outside the supplier list, self-approved outside the workflow | the payee's account is her own payroll account |
+| General ledger accountant | wires to another such payee | the approval is recorded by himself in the finance manager's name; the payee's address is not the registered one |
+| Department manager | bank notices that switch two unrelated suppliers to one account | the account holder is his partner, at his home address; second invoices of the same amounts were paid there |
+| Department manager | 19 expense claims just under the second-approval threshold, in odd amounts | the claims we requested state more than their receipts |
+| HR business partner | created an employee record paid far above every peer | the salary goes to an account held by his partner, at his home address |
 
-Level 4 needs two sources that rest on different documents. The same table is written to `run_notes.json`
-(`innocent_explanations`) with every export.
+**Every candidate gets an exoneration test, and cleared cases stay visible.** Almost every real pattern has an
+innocent twin with the same ledger footprint. The twins we met and can now tell apart, each by one document:
 
-## UI
+| Looks like | Is innocent when |
+|---|---|
+| Supplier paid within days | the order and the supplier master state 5-day terms (11 suppliers) |
+| Employee tied to a supplier | the interest stands in the register of disclosed interests before the supplier was taken on, even when the supplier is paid into the employee's own account |
+| Invoice entered twice | the supplier bills each stage at the same amount and is paid into its own account, or the duplicate was voided |
+| Pay after a final pay | a rehire, a withdrawn resignation, a severance agreement or a leave payout is on record and equals the net payments to the cent (8 of 8 cases) |
+| Pay into somebody else's account | two employees of one household share an account and a home address |
+| Claims just under the threshold | round daily allowances that need no receipt |
+| Invoice without shipment | an advance-billing contract; the incentive statement shows the target met without it |
+| Credit notes after year-end | goods returned, no bonus rests on the credited invoices |
+| Undeclared shareholder of a supplier | the shareholder is on no order document: a tie without an act |
 
-`ui/` is the auditor's front end: React, TypeScript and Vite, no backend. It reads one run file in data contract v0
-and makes no other request: system fonts, no CDN, nothing sent anywhere. The default run is `ui/public/run.json`, a
-copy of the synthetic fixture; another run is loaded with the file picker, by dropping it on the page, or with
-`?run=<name>.json` for a file placed next to the page.
+## Results
 
-- The state on every view is the engine's event log replayed up to a chosen step (`ui/src/lib/replay.ts`, a pure
-  function with tests). At the last step it must equal `person_case_links`; where it does not, every view says so.
-- Views: overview (suspicion against proof level with both accusation thresholds, person network, persons found
-  against requests), case file per person (evidence chain, exoneration tests, the open probability calculation, the
-  amount formula, accept or reject by the auditor), next request and why, request ledger with the cap, event log,
-  checked and cleared with a separate error queue, report export (HTML, Markdown, decisions as JSON).
-- Every statement opens its source (file or document ID, locator, verbatim quote) in a panel that also lists where
-  else that source is cited. No number is made up in the UI: figures come from the run file, and the arithmetic an
-  auditor would redo (odds times ratios, sum of the cited ledger lines) is shown next to them and compared.
-- The auditor's decisions stay in the browser, can be exported, and never change an engine figure. The UI cannot
-  send a request or an accusation.
+### Practice case (does not count; used to calibrate)
 
-```bash
-cd ui
-npm install
-npm run dev      # http://127.0.0.1:5173
-npm test         # replay, calculations, and every view rendered on synthetic runs
-npm run build    # static files in ui/dist; `npm run preview` or any static file server shows them offline
-```
+One company, 107,930 ledger lines, six people to find.
 
-## Setup
+- **Five of six people are confirmed** by the organisers' practice API, each with the entries that belong to the
+  act (5 of 5, 19 of 19, 7 of 8, 8 of 42 and 9 of 9 cited entries matched). The sixth is not found.
+- **The engine reproduces these five and nobody else** from the documents on disk: five persons at proof level 4,
+  no further draft (`uv run python -m engine.pipeline practice --no-download --skip-load`).
+- **73 entries requested** so far (one unit each, about ten documents per entry), most of them to tell
+  look-alikes from real cases.
+- **The practice API was used as a measuring instrument.** Its answer says whether a named person is responsible
+  for at least one cited entry. We asked 32 questions, each marked as a calibration probe in its reasoning text and
+  built by code (`engine/probes.py`, specs in `evaluation/practice_probes*.json`): 11 of them control questions
+  the tool expected to fail. 25 came back "not established". They are the reason for the two tables above. One
+  accusation the engine drafted by itself was also wrong (the undeclared shareholder); the proof table was changed
+  after it. Nothing of this kind exists for the Final: there every request and every accusation is released by
+  the auditor, one by one.
+
+### Final case
+
+`<filled in on Sunday: persons accused, proof level of each, units used, what was left open and why>`
+
+### Synthetic companies with known truth
+
+Six companies with hidden fraud and decoys, written by a separate session that saw only the track description and
+the data contract, never the detection code (`evaluation/`). 31 culprits in total. All strategies use the same
+reader and proof code; only the choice of requests differs.
+
+`<table from evaluation/RESULTS.md, regenerated after the last engine change>`
+
+The honest reading: the tool is precise and not yet complete. It accuses nobody wrongly, where accusing the name
+on the ledger lines produces false accusations by the dozen, and it finds more per request than random or monetary
+unit sampling. It misses most culprits of this harder generator, for the reasons listed per culprit in
+`evaluation/RESULTS.md`.
+
+### Scans and photos
+
+Measured on 25 rendered and degraded pictures of five practice documents and on the five real photographs the
+practice case returned (`evaluation_vision/RESULTS.md`): on sharp pictures 193 of 196 usable fields were exactly
+right, 3 were the first line of a longer value, none was wrong, and all 36 amounts were read exactly. Blurred
+pictures are the danger: there the model invented names, digits and dates, and two reads agreed on some of them.
+A sharpness measure in code therefore reports such a picture as unreadable before anything is sent.
+
+### Size
+
+A ledger of 1.08 million lines loads in about 100 seconds plus 65 seconds of checks; the rules take about 30
+seconds and the export 8. The request loop after that needs no database.
+
+## Run it
 
 ```bash
 uv sync
-uv run pytest
+uv run pytest -q
 
-uv run python -m engine.load data/practice     # free data into ClickHouse, with checks
-uv run python -m engine.rules data/practice    # signals with cited ledger lines
-uv run python -m engine.export data/practice   # run file in the data contract (add --offline to rebuild without the database)
-uv run python -m server                        # cockpit on http://127.0.0.1:8765/ (mock: nothing leaves the machine)
-uv run python -m server --readonly             # the real request ledger and documents; every send is refused
+uv run python -m engine.pipeline practice            # download the free data, load, check, rules, run file
+uv run python -m server --dataset practice --readonly   # cockpit on http://127.0.0.1:8765/, case files under /ui/
 ```
 
-The cockpit starts in mock mode with its own ledger and cache. `--readonly` shows the real state (what was
-requested, what the documents say, who is proven) with a transport that refuses every call. `--live` switches to
-the counted API and prints a PIN in the terminal; a send then needs the interface switch on, an entry from the
-ranked queue, the PIN and the auditor's click, one transaction ID at a time.
+One command runs the whole pipeline on a new dataset folder without code changes: file names are resolved
+tolerantly, accounts and journal sources are mapped to roles by what they do, thresholds are read from the
+company's own records, and a rule whose inputs are missing reports "not testable" instead of failing. Keys are
+read from environment variables only (`CORTEA_TOKEN`, `CLICKHOUSE_*`, `GEMINI_API_KEY`, ...).
 
-After every answer the cockpit rebuilds the run file by itself (reader, proof, family learning, ranking) from
-files only: the exporter keeps what it asked ClickHouse for in `data/<dataset>/export_inputs.json`, and
-`python -m engine.export data/<dataset> --offline` does the same from the command line. Mock mode writes its
-rebuilt files to `data/<dataset>/mock/` and never touches the real run file.
+The cockpit has three modes. **Mock** (default) uses its own ledger and cache; nothing leaves the machine.
+**Read-only** shows the real state with a transport that refuses every call. **Live** talks to the counted API
+and prints a PIN in the terminal; a send needs the interface switch on, an entry from the ranked queue, the PIN
+and the auditor's click. Budget mode is the second degree of autonomy: the auditor releases a number of units,
+and the cockpit sends the top entry, reads the answer, re-ranks and repeats until the budget is used, the stop
+line is reached or something fails. After every answer the run file is rebuilt from files alone. The cockpit
+requests documents only; no accusation is ever sent by it.
 
-Budget mode is the second degree of autonomy: the auditor types a number of units (at most the configured
-maximum) and confirms; the cockpit then sends the top entry, reads the answer, re-ranks and repeats until the
-budget is used, the stop line is reached, the cap is hit or something fails, and reports every step. Switching the
-interface off while it runs ends it after the current request. It has the
-same fence as a single send (session token, interface switch, PIN in live mode), it is refused in read-only mode,
-and it requests documents only: no accusation is ever sent by the cockpit.
+Accusations are drafted by the engine (`data/<dataset>/accusation_drafts.json`) from the facts and the cited
+documents, and sent only from the auditor's own terminal:
+
+```bash
+uv run python -m engine.accuse data/final --person <employee number>     # shows the draft; nothing is sent
+```
+
+## How the units are protected
+
+Exactly one module knows the API address (`sampling/client.py`). It stores every answer on disk and never asks for
+the same transaction ID twice, appends every request to a ledger before it is sent (time, entry, reason, what was
+expected, what the documents showed), enforces a hard cap, sends an idempotency key, and refuses to send anything
+without an explicit approval flag. A Claude Code hook blocks any shell command that addresses the API host or the
+cockpit's send endpoint, and any agent command that would send an accusation. Tests and development run against a
+mock with the same interface.
+
+## The interface
+
+`ui/` is the auditor's front end (React, TypeScript, Vite; no backend, no CDN, nothing sent anywhere). It renders
+one run file in the data contract (`contract/schema.json`, `CONTRACT.md`).
+
+- Every view is the engine's event log replayed up to a chosen step, so a run can be stepped through without
+  network. At the last step the replay must equal the engine's state; where it does not, every view says so.
+- Overview: persons on the two axes suspicion and proof level with both thresholds, the person network (who
+  approves whose postings, who is tied to which counterparty), and the curve of persons found against requests.
+- Case file per person: the evidence chain, the exoneration tests, the probability as an open calculation, the
+  amount as a formula over cited ledger lines, accept or reject by the auditor.
+- Next request and why, the request ledger with the cap, the cleared list with a separate queue for mere errors,
+  report export (HTML, Markdown, decisions as JSON).
+- Every statement opens the original document with the cited passage marked, next to everything else the tool
+  states on the strength of that passage.
+
+![The original document with the cited passage marked](docs/source-html.png)
 
 ## Partner technologies
 
-Four partner modules live in `partners/`, each usable on its own. They share four rules (`partners/_common.py`):
+| Partner | Role in the tool | Module |
+|---|---|---|
+| **ClickHouse** | The free data lives in it: about a million ledger lines, the company records, every rule as one SQL file, the matrices of who approves whom and who pays whom. | `engine/load.py`, `engine/rules.py`, `rules/*.sql` |
+| **Google Gemini** | Reads what code cannot read (scans, photos) as fields with verbatim text and may answer "unreadable"; code decides what counts. A second pass argues the innocent explanation for an accusation and names the document that would refute it. | `partners/gemini_reader.py`, `engine/vision_batch.py` |
+| **Vonage Verify** | Four eyes for accusations: a code by SMS to the approver's phone before an accusation is released. | `partners/vonage_verify.py` |
+| **Tavily** | Finds the public source of the auditing standard each finding type cites (for example ISA 240) on the standard setters' own sites. Only the name of a standard leaves the machine. | `partners/tavily_standards.py` |
+| **Gradium** | Ask a question aloud and hear the answer; the answer itself is written by the engine. | `partners/gradium_voice.py` |
 
-- **Switchable.** `<PARTNER>_ENABLED=off` or a missing key turns a module off. A module that is off or cannot reach
-  its service answers "not available"; it never stops the run.
-- **Nothing is sent without an explicit go.** Every command line is a dry run that prints the exact request, with a
-  placeholder where the key goes, unless `--approved-by-marcel` is given. In code a send needs
-  `approved_by_marcel=True`. Sending a document to a model provider is a send too.
-- **Every successful answer is cached** under `cache/<partner>/`, so the demo replays offline.
-- **No key is written anywhere**: not to a cache file, not to a dry run, not to an error message.
+The four modules in `partners/` share four rules (`partners/_common.py`): each can be switched off and then
+answers "not available" without stopping the run; nothing is sent without an explicit approval, and sending a
+document to a model provider counts as a send; every answer is cached so the demo replays offline; no key is
+written anywhere. Status on Saturday night: Gemini has read practice documents live (every answer is cached); the other three are
+tested offline against scripted answers, their first live call waits for the author's approval.
 
-Status: built against the public API documentation (read 28 Nov 2026) and tested offline with scripted answers and
-all sockets blocked (`tests/partners/`). The first live call of each module is still to be approved.
+## Where things are
 
-- **Tavily** (`partners/tavily_standards.py`): finds the public source behind the auditing standard each finding
-  type cites (the `-- standard:` header of its rule file, for example "ISA 240 (management override of controls)")
-  on the standard setters' own sites, and fills `standard_refs[].url` of the run file from the cache. Only the name
-  of a standard leaves the machine; anything that is not a standard named in a rule file is refused.
-- **Vonage Verify** (`partners/vonage_verify.py`): the four-eyes step. Before an accusation is released, a code goes
-  by SMS to the approver's phone (`APPROVER_PHONE`). The server then asks `allows(subject)`, which says yes until a
-  stated time and only for what the approver was shown. A replayed verification is marked as such and releases
-  nothing real.
-- **Google Gemini** (`partners/gemini_reader.py`): reads what code cannot read, scans and photos. The model copies
-  labelled values, and may answer "unreadable". Code keeps a value only if it is an amount equal to a ledger amount
-  or stands in a second, differently worded read, and it vouches for a label only where both reads show it next to
-  the value (before it, above it, or as a full row under a row of labels). `engine/documents.py` turns such a read
-  into the same fields as any other document, each marked `second_independent_read`, `matches_ledger` or
-  `unverified`; unverified fields stay visible and give no fact and no proof step.
-  **What it may be trusted with** (measured on 25 rendered and degraded pictures of five practice documents,
-  `evaluation_vision/RESULTS.md`): on sharp pictures, 193 of 196 usable fields were exactly right, 3 were the first
-  line of a longer value, none was wrong, and all 36 amounts were read exactly; nothing below a cut was made up; a
-  case proven from the original files reached the same proof level from the pictures. **What it may not be trusted
-  with:** blurred photos. There the model invented names, digits and dates, and two reads by the same model agreed
-  on some of them. A sharpness measure in code therefore reports such a picture unreadable before anything is sent,
-  and an ID whose printed name differs from the staff record names nobody. Real photographs, handwriting and
-  multi-page scans are not measured yet. The same client runs the defender pass: it argues the innocent explanation for an accusation and names the
-  document that would refute it, in text and fact IDs, never a number. Calls are throttled per model (minute
-  window, daily counter on disk, two at a time; a model that answers 503 is skipped for the rest of the run).
-- **Gradium** (`partners/gradium_voice.py`): ask a question aloud and hear the answer. Speech to text for the
-  question, text to speech for the answer; the answer itself is written by the engine. One-shot HTTPS by default,
-  the realtime WebSocket endpoints with `GRADIUM_TRANSPORT=realtime` (this needs the `websockets` package).
-- Still to be documented here: ClickHouse (already core: the free data and every rule run in it) and Aikido.
+| Path | What |
+|---|---|
+| `sampling/client.py` | the only door to the counted API: cache, ledger, cap, approval gate |
+| `engine/load.py`, `engine/load_checks.py` | loader and reconciliations, role mapping of accounts and sources |
+| `rules/*.sql`, `engine/rules.py` | one file per criterion, each with its exoneration test |
+| `engine/documents.py`, `engine/facts.py` | the document reader and the facts (what a document says literally, plus cross-checks computed by code) |
+| `engine/proof.py` | the table of innocent explanations and the proof level per person and case |
+| `engine/inference.py`, `engine/priority.py` | the calculations: odds and ratios, family learning, ranking, stop line |
+| `engine/export.py`, `engine/replay.py` | the run file in the data contract, and the replay rule as code |
+| `engine/pipeline.py`, `engine/accuse.py`, `engine/probes.py` | one command for a dataset; accusation drafts; calibration questions for the practice case |
+| `server/` | the local cockpit and the source viewer |
+| `ui/` | the auditor's front end |
+| `evaluation/`, `evaluation_vision/` | synthetic companies with scorer and baselines; the vision measurements |
+| `docs/METHODS.md`, `docs/RELATED_WORK.md` | the mathematics with its limits; what the literature says about it |
+| `ledger/requests-live.jsonl` | every request and every accusation, with the reason before and the outcome after |
 
-```bash
-uv run python -m partners.tavily_standards --bare      # dry run: one search per standard
-uv run python -m partners.vonage_verify start          # dry run: the SMS request
-uv run python -m partners.gemini_reader probe          # dry run: the smallest Gemini call
-uv run python -m partners.gradium_voice say "Test."    # dry run: the speech request
-```
+## Limits
 
-Environment: `TAVILY_API_KEY`; `VONAGE_API_KEY`, `VONAGE_API_SECRET` and `APPROVER_PHONE` (written as
-+country and number); `GEMINI_API_KEY` (and `GEMINI_TIER=paid` with credits); `GRADIUM_API_KEY` (optionally
-`GRADIUM_VOICE_ID` and `GRADIUM_HOST`).
+- One practice company is a small sample. The likelihood ratios are counted where a count exists and guessed
+  elsewhere; the file says which is which (`config/engine.json`). Ratios are multiplied as if the rules were
+  independent, which they are not.
+- Kinds of case nobody has answered yet (split orders, drifting prices, costs booked as assets, stock) have no row
+  in the proof table. They stay undecided rather than being decided by an invented test.
+- The ledger shows who keyed an entry, not who sat at the keyboard. An accusation maps the user ID to an employee
+  from the staff records as an explicit, cited step.
+- Real handwriting and multi-page scans are not measured.
 
 ## Disclosure
 
-- The code in this repository was written during the hackathon, starting Saturday 28 November 2026 after the opening.
-  The commit history on GitHub shows the times.
-- Prepared before the event and brought along as general tooling: the project instructions in `CLAUDE.md` (the
-  working rules and build order) and the request-guard hook with its settings file. Before the event the author
-  also practised on Cortea's public July 2026 practice dataset; no code or data from that practice is in this
-  repository.
-- The request-guard hook was extended during the event: besides the API host it now also blocks any shell command
-  containing `/api/send/`, the cockpit's send endpoint, so that only a click in the cockpit page can send a request.
-- The code is written by Claude Code (Anthropic) under the author's direction.
+- The code in this repository was written during the hackathon, starting Saturday 28 November 2026 after the
+  opening. The commit history shows the times.
+- Prepared before the event and brought along as general tooling: the project instructions in `CLAUDE.md` (working
+  rules and build order) and the request-guard hook with its settings file. Before the event the author also
+  practised on Cortea's public July 2026 practice dataset; no code or data from that practice is in this
+  repository, and nothing is copied from any other repository.
+- The request-guard hook was extended during the event: it also blocks the cockpit's send endpoint and any agent
+  command that would send an accusation.
+- On the practice case, which does not count, documents were requested by the coding agent within unit budgets the
+  author released, and calibration questions were sent by a watcher the author started himself, with a budget and
+  an end time. On the Final neither exists: the author releases every request and every accusation himself.
+- A second coding assistant, run by the author in a separate folder, wrote one additional synthetic test company
+  during the event. It had read this repository, so that company is used as test data only and is not counted as
+  an independent evaluation.
 
 ## License
 
