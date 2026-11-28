@@ -513,9 +513,10 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         overrides = with_code({"duplicate_check_overridden"}, my_breaches)
         own_account = with_code({"payment_to_suppliers_own_account"})
         records = sorted({str((_get(f, "detail") or {}).get("record") or _get(f, "document_id")) for f in overrides})
-        # the money reached the supplier itself: its master-data account, or a new account the supplier holds; and no
-        # payment on file went to an account somebody else holds
-        to_supplier = (own_account or supplier_holds) and not foreign and (not elsewhere or supplier_holds)
+        # the money reached the supplier itself: its master-data account, or a new account the supplier holds; and the
+        # bank's record names nobody else as the holder of an account that was paid (the master data may carry such an account)
+        held_by_other = with_code({"paid_account_not_held_by_supplier"})
+        to_supplier = (own_account or supplier_holds) and not foreign and not held_by_other and (not elsewhere or supplier_holds)
         if adjusted or any(free.get(rule) == HOLDS for rule in REPEAT_RULES):
             decide("duplicate_payment", HOLDS, _get(adjusted[0], "statement") if adjusted else
                    "the ledger records a refund or correction for this invoice", adjusted, "the payment records")
@@ -531,6 +532,9 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         elif elsewhere:
             decide("duplicate_payment", UNDECIDED, said(elsewhere, 1) + f" Nothing shows that {who} keyed that account or is tied to it",
                    elsewhere[:1], follow_up="none")
+        elif held_by_other:
+            decide("duplicate_payment", UNDECIDED, said(held_by_other, 1) + " The account of the master data is not the supplier's own; "
+                   f"nothing shows that {who} set it up or is tied to it", held_by_other[:1], follow_up="none")
         elif overrides:
             # the payment record is all a further entry could add; once it shows the supplier's own account, nothing is left to ask
             decide("duplicate_payment", UNDECIDED,

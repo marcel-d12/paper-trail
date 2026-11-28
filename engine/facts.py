@@ -1557,10 +1557,22 @@ def bank_notice_checks(documents: list[tuple[str, Document]], facts: list[Fact],
             if source:
                 new_accounts[fact.detail["account"]] = (source[0], source[1], Field(
                     key=fact.label, value=fact.value, line=0, unit=fact.unit, locator=fact.locator, quote=fact.quote))
+    # The account a payment went to is judged the same way, notice or not: the master data may itself carry an account
+    # that somebody else holds. ("Paid to the account of the master data" is then not "paid to the supplier".)
+    from_notice = set(new_accounts)
+    for document_id, document in documents:
+        if document.status != READ:
+            continue
+        for f in document.pairs():
+            key = norm_key(f.key)
+            if "benefici" in key and "account" in key and ACCOUNT_VALUE.match(f.value.strip()):
+                new_accounts.setdefault(f.value.strip(), (document_id, document, f))
     if not new_accounts:
         return out
     suppliers = supplier_names(documents)
     for account, (notice_id, notice, notice_field) in new_accounts.items():
+        kind = "new" if account in from_notice else "paid"
+        which = "which the bank notice names" if kind == "new" else "which received the payment"
         holder = next(((document_id, document, held) for document_id, document in documents if document.status == READ
                        for own in [document.get("account")] if own is not None and own.value.strip() == account
                        for held in [document.get("account holder") or document.get("holder")] if held is not None
@@ -1572,20 +1584,22 @@ def bank_notice_checks(documents: list[tuple[str, Document]], facts: list[Fact],
         supplier = PERSON_VALUE.match(named.value).group("name") if PERSON_VALUE.match(named.value) else named.value
         holder_title = holder_document.title or holder_document.filename
         cited = [_cited(transaction_id, notice_id, notice, notice_field,
-                        f"{notice.title or notice.filename}: the new remittance account is {account}."),
+                        f"{notice.title or notice.filename}: " + (f"the new remittance account is {account}." if kind == "new"
+                                                                  else f"the payment went to account {account}.")),
                  _cited(transaction_id, supplier_id, supplier_document, named,
                         f"{supplier_document.title or supplier_document.filename}: the supplier is '{supplier}'.")]
         if any(same_party(held.value, PERSON_VALUE.match(n.value).group("name") if PERSON_VALUE.match(n.value) else n.value)
                for _, _, n in suppliers):
-            fact = _fact(ctx, transaction_id, holder_id, holder_document, held, "register", "new_account_held_by_supplier",
-                         f"{holder_title}: account {account}, which the bank notice names, is held by '{held.value}': the supplier itself.",
+            fact = _fact(ctx, transaction_id, holder_id, holder_document, held, "register", f"{kind}_account_held_by_supplier",
+                         f"{holder_title}: account {account}, {which}, is held by '{held.value}': the supplier itself.",
                          REGISTER, None, account=account, holder=held.value, supplier=supplier)
             fact.support = cited
             out.append(fact)
             continue
-        fact = _fact(ctx, transaction_id, holder_id, holder_document, held, "control", "new_account_not_held_by_supplier",
-                     f"{holder_title}: account {account}, which the bank notice names for {supplier}, is held by '{held.value}', "
-                     "not by the supplier.", CONTROL, None, account=account, holder=held.value, supplier=supplier)
+        fact = _fact(ctx, transaction_id, holder_id, holder_document, held, "control", f"{kind}_account_not_held_by_supplier",
+                     f"{holder_title}: account {account}, {which}{' for ' + supplier if kind == 'new' else ''}, is held by "
+                     f"'{held.value}', not by the supplier{'' if kind == 'new' else ' ' + supplier}.", CONTROL, None,
+                     account=account, holder=held.value, supplier=supplier)
         fact.support = cited
         out.append(fact)
         for notice_fact in filed:

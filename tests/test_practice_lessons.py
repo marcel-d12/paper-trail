@@ -765,6 +765,13 @@ def test_without_the_holder_record_or_the_filer_nothing_is_refuted():
                        "account_holder-1.csv": HOLDER.format(account="ACCT-000812073", holder="Vendor Nine Ltd")})
     cleared = proof.assess("U4", honest, rules=["invoice_repeats_amount"], person_name="Example Person Four")
     assert [r["key"] for r in cleared["explanation"]["rows"]] == ["duplicate_payment"] and cleared["explanation"]["outcome"] == proof.HOLDS
+    assert "paid_account_held_by_supplier" in codes(honest)
+    # "paid to the account of the master data" is not "paid to the supplier" when the bank names somebody else as its holder
+    poisoned = facts_of({"vendor_master-1.csv": MASTER, "payment_instruction-1.csv": PAID_TO.format(account="ACCT-000812073"),
+                         "account_holder-1.csv": HOLDER.format(account="ACCT-000812073", holder="Private Person")})
+    assert {"payment_to_suppliers_own_account", "paid_account_not_held_by_supplier"} <= codes(poisoned)
+    open_ = proof.assess("U4", poisoned, rules=["invoice_repeats_amount"], person_name="Example Person Four")
+    assert open_["explanation"]["outcome"] == proof.UNDECIDED and "not the supplier's own" in row(open_, "duplicate_payment")["why"]
 
 
 def test_one_account_on_the_notices_of_two_suppliers_is_found_across_answers_and_counts_suppliers_not_answers():
