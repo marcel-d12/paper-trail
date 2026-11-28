@@ -6,7 +6,7 @@ import { useApp } from "../app-context";
 import { KIND_LABEL, fmtAmount, humanize, label } from "../lib/format";
 import { caseVisible, linksOfCase, signalsOfCase } from "../lib/view";
 import type { Case } from "../types";
-import { Card, Empty, PersonLink, ProofPips, StatusBadge, StepLink, Suspicion, SourceList } from "./bits";
+import { Card, Empty, PersonLink, ProofPips, RefChips, StatusBadge, StepLink, Suspicion, SourceList } from "./bits";
 import { ExonerationResultLabel } from "./CaseFile";
 
 function CaseTests({ c }: { c: Case }) {
@@ -81,7 +81,20 @@ function CaseCard({ c, mode }: { c: Case; mode: "cleared" | "error" }) {
                         <ProofPips level={link.proof_level} compact />
                       </td>
                       {mode === "cleared" && (
-                        <td>{link.status === "cleared" ? (link.cleared_reason ?? <span className="muted">no reason in the run file</span>) : <span className="muted">not cleared</span>}</td>
+                        <td>
+                          {link.status === "cleared" ? (
+                            <>
+                              {link.cleared_reason ?? <span className="muted">no reason in the run file</span>}
+                              {link.cleared_refs.length > 0 && (
+                                <div className="small muted" style={{ marginTop: 2 }}>
+                                  based on <RefChips ids={link.cleared_refs} />
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <span className="muted">not cleared</span>
+                          )}
+                        </td>
                       )}
                     </tr>
                   ))}

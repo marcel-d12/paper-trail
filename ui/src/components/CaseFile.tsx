@@ -39,6 +39,9 @@ import {
 import { AmountFormula, SuspicionCalculation } from "./Calculations";
 import { AuditorSummary } from "./Overview";
 
+/** How many persons without a finding are listed before the search field has to be used. */
+const MAX_LISTED = 200;
+
 /** Accept / reject by the auditor. Kept in local state; engine figures are never changed by it. */
 function DecisionControls({
   decisionKey,
@@ -267,6 +270,13 @@ function proposalText(link: ReplayLink, minP: number, minLevel: number): ReactNo
       return (
         <>
           <strong>The engine cleared this person:</strong> {link.cleared_reason ?? "no reason in the run file"}
+          {link.cleared_refs.length > 0 && (
+            <>
+              {" "}
+              <span className="small muted">Based on </span>
+              <RefChips ids={link.cleared_refs} />
+            </>
+          )}
         </>
       );
     case "candidate": {
@@ -526,9 +536,18 @@ function PersonHeader({ person, personId }: { person: Person | null; personId: s
 
 export function CaseFile({ focusCaseId }: { focusCaseId: string | null }) {
   const { view, selectedPersonId, openPerson } = useApp();
-  const rows = personsWithLinks(view);
-  const without = personsWithoutLinks(view);
-  const personId = selectedPersonId ?? rows[0]?.person_id ?? null;
+  const [query, setQuery] = useState("");
+  const allRows = personsWithLinks(view);
+  // Find a person by name, employee number, person ID or one of the user IDs.
+  const needle = query.trim().toLowerCase();
+  const matches = (personId: string, person: Person | null) =>
+    needle === "" ||
+    [personId, person?.name, person?.employee_number, ...(view.index.usersByPerson.get(personId) ?? []).map((u) => u.user_id)].some(
+      (text) => typeof text === "string" && text.toLowerCase().includes(needle),
+    );
+  const rows = allRows.filter((row) => matches(row.person_id, row.person));
+  const without = personsWithoutLinks(view).filter((person) => matches(person.person_id, person));
+  const personId = selectedPersonId ?? allRows[0]?.person_id ?? null;
   const links = personId === null ? [] : linksOfPerson(view, personId);
 
   useEffect(() => {
@@ -545,8 +564,21 @@ export function CaseFile({ focusCaseId }: { focusCaseId: string | null }) {
       </div>
       <div className="case-layout">
         <nav className="card person-list" aria-label="Persons">
+          <input
+            className="note-input"
+            type="search"
+            value={query}
+            placeholder="Find by name, employee number or user ID"
+            aria-label="Find a person"
+            onChange={(event) => setQuery(event.target.value)}
+            style={{ width: "calc(100% - 8px)", margin: "4px 4px 2px" }}
+          />
           <div className="list-label">With a finding at this step ({rows.length})</div>
-          {rows.length === 0 && <p className="small muted" style={{ padding: "4px 10px 8px" }}>None yet.</p>}
+          {rows.length === 0 && (
+            <p className="small muted" style={{ padding: "4px 10px 8px" }}>
+              {needle === "" ? "None yet." : "No match."}
+            </p>
+          )}
           {rows.map((row) => {
             const top = row.links[0]!;
             return (
@@ -570,7 +602,12 @@ export function CaseFile({ focusCaseId }: { focusCaseId: string | null }) {
           {without.length > 0 && (
             <details className="more" style={{ padding: "8px 10px" }}>
               <summary>Without a finding at this step ({without.length})</summary>
-              {without.map((person) => (
+              {without.length > MAX_LISTED && (
+                <p className="small muted" style={{ padding: "0 0 4px" }}>
+                  The first {MAX_LISTED} are listed; use the search field for the others.
+                </p>
+              )}
+              {without.slice(0, MAX_LISTED).map((person) => (
                 <button
                   key={person.person_id}
                   type="button"

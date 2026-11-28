@@ -1,0 +1,181 @@
+import { describe, expect, it } from "vitest";
+import { bigRun, loadEdgeRun, loadFixture } from "../test/runs";
+import { amountCheck, materialityCheck, suspicionCalc } from "./calc";
+import { evidenceDecision, evidenceDecisionKey, exportDecisions, linkDecision, linkDecisionKey } from "./decisions";
+import { fmtAmount, fmtNum, fmtPct, fmtTs, nowStamp, sourceKey } from "./format";
+import { checkRun, parseRunText, runUrlFromQuery } from "./load";
+import { buildIndex, resolveRef } from "./model";
+import { compareWithFinal, replay } from "./replay";
+import { mdCode, mdEscape, reportFilename } from "./report";
+import { buildView, personsWithLinks, requestBudget } from "./view";
+
+describe("formatting", () => {
+  it("shows probabilities without rounding small or large ones away", () => {
+    expect(fmtPct(0.9091)).toBe("90.9 %");
+    expect(fmtPct(0.0099)).toBe("0.99 %");
+    expect(fmtPct(0.0476)).toBe("4.76 %");
+    expect(fmtPct(0.5)).toBe("50 %");
+    expect(fmtPct(0.996)).toBe("99.6 %");
+    expect(fmtPct(0)).toBe("0 %");
+    expect(fmtPct(null)).toBe("unknown");
+  });
+
+  it("formats amounts, numbers and timestamps as they stand", () => {
+    expect(fmtAmount(10000, "EUR")).toBe("10,000.00 EUR");
+    expect(fmtAmount(-2000.5)).toBe("-2,000.50");
+    expect(fmtNum(0.05)).toBe("0.05");
+    expect(fmtNum(20)).toBe("20");
+    expect(fmtTs("2026-01-01T10:03:00+0100")).toBe("2026-01-01 10:03");
+    expect(fmtTs("2026-01-01T10:03:27+0100")).toBe("2026-01-01 10:03:27");
+    expect(fmtTs("not a time")).toBe("not a time");
+    expect(nowStamp(new Date(2026, 10, 28, 9, 5, 7))).toMatch(/^2026-11-28T09:05:07[+-]\d{4}$/);
+  });
+});
+
+describe("open calculations", () => {
+  const run = loadFixture();
+  const alpha = replay(run, run.events.length).links.find((l) => l.person_id === "P-ALPHA")!;
+
+  it("multiplies prior odds by the named ratios and compares with the engine's figure", () => {
+    const calc = suspicionCalc(alpha);
+    expect(calc.expression).toBe("0.05 × 20 × 10 = 10");
+    expect(calc.rows.map((r) => r.odds)).toEqual([1, 10]);
+    expect(calc.recomputed_probability).toBeCloseTo(10 / 11, 10);
+    expect(calc.engine_probability).toBe(0.9091);
+    expect(calc.matches).toBe(true);
+  });
+
+  it("flags a posterior that does not follow from the factors, and never replaces it", () => {
+    const calc = suspicionCalc({ ...alpha, posterior_probability: 0.97 });
+    expect(calc.matches).toBe(false);
+    expect(calc.engine_probability).toBe(0.97);
+  });
+
+  it("does not recompute when a ratio or the prior is unknown", () => {
+    const unknownRatio = suspicionCalc({ ...alpha, ratios: [{ ...alpha.ratios[0]!, ratio: null }] });
+    expect(unknownRatio.matches).toBeNull();
+    expect(unknownRatio.expression).toContain("not computable");
+    expect(suspicionCalc({ ...alpha, prior_odds: null }).matches).toBeNull();
+  });
+
+  it("checks the amount against its cited ledger lines and against materiality", () => {
+    const c = run.cases[0]!;
+    expect(amountCheck(c.amount!)).toMatchObject({ sum_of_terms: 10000, net_matches_terms: true, gross_matches: true });
+    expect(amountCheck({ ...c.amount!, net: 20000 })).toMatchObject({ net_matches_terms: false, gross_matches: false });
+    const m = materialityCheck(c.amount!, c.materiality_ratio, run.materiality);
+    expect(m.recomputed_ratio).toBeCloseTo(0.2, 10);
+    expect(m.matches).toBe(true);
+    expect(m.exceeds).toEqual({ overall: false, performance: false, trivial: true });
+    expect(materialityCheck(c.amount!, null, null)).toMatchObject({ recomputed_ratio: null, matches: null, exceeds: null });
+    expect(materialityCheck({ ...c.amount!, currency: "USD" }, 0.2, run.materiality).currency_mismatch).toBe(true);
+  });
+
+  it("subtracts negative terms", () => {
+    const edge = loadEdgeRun();
+    expect(amountCheck(edge.cases[0]!.amount!)).toMatchObject({ sum_of_terms: 10000, net_matches_terms: true });
+  });
+});
+
+describe("loading a run file", () => {
+  it("only ever loads a plain file name next to the page", () => {
+    expect(runUrlFromQuery("")).toBe("./run.json");
+    expect(runUrlFromQuery("?run=practice.json")).toBe("./practice.json");
+    expect(runUrlFromQuery("?theme=dark&run=main-case_2.json")).toBe("./main-case_2.json");
+    for (const bad of ["../secret.json", "a/b.json", "https://example.org/x.json", "//example.org/x.json", "run.txt", ".json", "x.json?y"]) {
+      expect(runUrlFromQuery(`?run=${encodeURIComponent(bad)}`)).toBe("./run.json");
+    }
+  });
+
+  it("accepts both synthetic runs and explains what is wrong with others", () => {
+    expect(checkRun(loadFixture()).ok).toBe(true);
+    expect(checkRun(loadEdgeRun()).ok).toBe(true);
+    expect(parseRunText("{nope")).toMatchObject({ ok: false });
+    expect(checkRun([])).toMatchObject({ ok: false });
+    const wrong = checkRun({ ...loadFixture(), contract_version: "1", events: undefined });
+    expect(wrong.ok).toBe(false);
+    if (!wrong.ok) {
+      expect(wrong.errors.join(" ")).toContain("contract_version");
+      expect(wrong.errors.join(" ")).toContain('"events"');
+    }
+  });
+});
+
+describe("run index", () => {
+  it("finds every place that cites the same source", () => {
+    const run = loadFixture();
+    const index = buildIndex(run);
+    const cited = index.citations.get(sourceKey(run.signals[0]!.sources[0]!))!;
+    expect(cited.map((c) => c.role).sort()).toEqual(["amount_term", "relation", "signal"]);
+    expect(index.citationsByTransaction.get("TX-1001")!.length).toBe(5);
+    expect(index.referenceProblems).toEqual([]);
+  });
+
+  it("resolves refs and reports those that do not resolve", () => {
+    const index = buildIndex(loadEdgeRun());
+    expect(resolveRef(index, "S-1").kind).toBe("signal");
+    expect(resolveRef(index, "E-3").kind).toBe("evidence");
+    expect(resolveRef(index, "TX-B2").kind).toBe("transaction");
+    expect(resolveRef(index, "nope").kind).toBe("unknown");
+    expect(index.referenceProblems).toEqual([
+      'next request TX-C9: person "P-UNKNOWN" is not in the run file.',
+      'relations: user "U_GHOST" is not in the run file.',
+    ]);
+  });
+});
+
+describe("auditor decisions", () => {
+  it("shows the recorded decision until the auditor decides in this session", () => {
+    const run = loadFixture();
+    const state = replay(run, run.events.length);
+    expect(evidenceDecision({}, state, "E-1")).toMatchObject({ verdict: "accepted", origin: "run_file" });
+    expect(evidenceDecision({}, state, "E-2")).toBeNull();
+    const session = {
+      [evidenceDecisionKey("E-1")]: { verdict: "rejected" as const, by: "M. H.", ts: "2026-01-02T09:00:00+0100", note: "illegible" },
+      [evidenceDecisionKey("E-2")]: { verdict: "open" as const, by: "M. H.", ts: "2026-01-02T09:01:00+0100", note: null },
+      [linkDecisionKey("P-ALPHA", "C-1")]: { verdict: "accepted" as const, by: "M. H.", ts: "2026-01-02T09:02:00+0100", note: null },
+    };
+    expect(evidenceDecision(session, state, "E-1")).toMatchObject({ verdict: "rejected", origin: "session", note: "illegible" });
+    expect(evidenceDecision(session, state, "E-2")).toBeNull();
+    expect(linkDecision(session, state.links[0]!)).toMatchObject({ verdict: "accepted", origin: "session" });
+    // Before its event the recorded decision is not there yet.
+    expect(evidenceDecision({}, replay(run, 11), "E-1")).toBeNull();
+
+    const exported = exportDecisions(run, session, "2026-01-02T10:00:00+0100");
+    expect(exported.decisions).toHaveLength(3);
+    expect(exported.decisions[0]).toMatchObject({ target: "evidence", evidence_id: "E-1", verdict: "rejected", origin: "session" });
+    expect(exported.decisions[0]!.replaces).toEqual(run.evidence[0]!.auditor_decision);
+    expect(exported.decisions[2]).toMatchObject({ target: "person_case_link", person_id: "P-ALPHA", case_id: "C-1", replaces: null });
+    expect(exportDecisions(run, {}, "x").decisions).toEqual([
+      expect.objectContaining({ evidence_id: "E-1", verdict: "accepted", origin: "run_file", replaces: null }),
+    ]);
+  });
+});
+
+describe("report helpers", () => {
+  it("escapes Markdown but leaves identifiers readable", () => {
+    expect(mdEscape("U_ALPHA posted one_person_chain")).toBe("U_ALPHA posted one_person_chain");
+    expect(mdEscape("_emphasis_ *bold* [link](x) <b> | # `code`")).toBe("\\_emphasis\\_ \\*bold\\* \\[link\\](x) \\<b\\> \\| \\# \\`code\\`");
+    expect(mdEscape("two\nlines")).toBe("two lines");
+    expect(mdCode("plain")).toBe("`plain`");
+    expect(mdCode("a `b` c")).toBe("``a `b` c``");
+    expect(mdCode("`edge`")).toBe("`` `edge` ``");
+    expect(reportFilename("Main case / 2026", "html")).toBe("paper-trail-report-Main-case-2026.html");
+    expect(reportFilename("///", "md")).toBe("paper-trail-report-run.md");
+  });
+});
+
+describe("a larger run", () => {
+  it("replays a few thousand events to the final state", () => {
+    const run = bigRun(3000, 1);
+    expect(run.events.length).toBe(12 + 3000);
+    const started = performance.now();
+    const state = replay(run, run.events.length);
+    expect(compareWithFinal(run, state)).toEqual([]);
+    for (const step of [1, 500, 1500, 2999]) expect(replay(run, step).step).toBe(step);
+    // Generous bound: a slider move must stay interactive.
+    expect(performance.now() - started).toBeLessThan(2000);
+    const view = buildView(run, run.events.length);
+    expect(personsWithLinks(view)).toHaveLength(2 + 1000);
+    expect(requestBudget(view).counted).toEqual(["TX-1001"]);
+  });
+});

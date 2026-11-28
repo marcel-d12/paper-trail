@@ -4,7 +4,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { loadEdgeRun, loadFixture } from "./test/runs";
+import { bigRun, loadEdgeRun, loadFixture } from "./test/runs";
 import type { Run } from "./types";
 
 const TAB_NAMES = ["Overview", "Case files", "Next request", "Request ledger", "Event log", "Cleared and errors", "Report"];
@@ -206,6 +206,27 @@ describe("App on the edge run", () => {
     // Verbatim inside a code span whose fence is longer than the backticks in the quote.
     expect(md).toContain('Quote: `` <b>Approved</b> | by: U_ALPHA & "nobody" else `sic` ``');
     expect(md).toContain("Stamp illegible \\| see \\<scan\\> \\`p.2\\`");
+  });
+});
+
+describe("App on a larger run", () => {
+  it("renders every view and narrows the network instead of drawing thousands of lines", () => {
+    const run = bigRun(90, 30);
+    render(<App initialRun={run} />);
+    expect(screen.queryByText(/does not reproduce person_case_links/)).toBeNull();
+    // 2,700 user-vendor pairs: the default selection is the users with a finding, capped at 120 lines.
+    expect(screen.getByRole("button", { name: /^All relations \(2793\)/ }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: /^Users with a finding/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText(/120 of them are drawn/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Between users \(91\)/ }));
+    expect(screen.getByText(/91 of them are drawn/)).toBeTruthy();
+    for (const name of TAB_NAMES) {
+      fireEvent.click(tab(name));
+      expect(screen.queryByText(/could not be rendered/)).toBeNull();
+    }
+    fireEvent.click(tab("Case files"));
+    fireEvent.change(screen.getByLabelText("Find a person"), { target: { value: "EMP-90042" } });
+    expect(screen.getAllByText("Synthetic Person 0042").length).toBe(1);
   });
 });
 

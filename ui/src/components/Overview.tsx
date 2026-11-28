@@ -295,9 +295,7 @@ export function Overview() {
       </Card>
 
       <Card title="Person network" hint="who approves whose postings, who creates, posts or pays which vendor or customer">
-        <div style={{ maxWidth: 980 }}>
-          <Network />
-        </div>
+        <Network />
       </Card>
     </div>
   );

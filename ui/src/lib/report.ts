@@ -85,7 +85,9 @@ function linkBlocks(view: View, link: ReplayLink, session: SessionDecisions, out
       ["Suspicion (engine)", fmtPct(link.posterior_probability)],
       ["Proof level", `${link.proof_level} of 4: ${proofLabel(link.proof_level)}`],
       ["Evidence cited for the proof level", link.proof_evidence_ids.join(", ") || "none"],
-      ...(link.cleared_reason ? ([["Cleared because", link.cleared_reason]] as [string, string][]) : []),
+      ...(link.cleared_reason
+        ? ([["Cleared because", `${link.cleared_reason}${link.cleared_refs.length > 0 ? ` (based on ${link.cleared_refs.join(", ")})` : ""}`]] as [string, string][])
+        : []),
       ["Auditor's conclusion", decisionText(linkDecision(session, link))],
     ],
   });

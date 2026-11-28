@@ -56,6 +56,8 @@ export interface ReplayLink {
   proof_evidence_ids: string[];
   status: LinkStatus;
   cleared_reason: string | null;
+  /** `refs` of the person_cleared event: what the clearing was based on. */
+  cleared_refs: string[];
   auditor_decision: Decision | null;
   /** 1-based step of the event that created the link, and of the last event that named it. */
   first_step: number;
@@ -324,6 +326,7 @@ function fold(
           proof_level: 0,
           explicit_status: null,
           cleared_reason: null,
+          cleared_refs: [],
           auditor_decision: null,
           first_step: stepNumber,
           last_step: stepNumber,
@@ -402,6 +405,7 @@ function fold(
         const reason = (event.data as { reason?: unknown }).reason;
         link.explicit_status = "cleared";
         link.cleared_reason = typeof reason === "string" ? reason : null;
+        link.cleared_refs = [...event.refs];
         break;
       }
       case "person_accused": {
@@ -598,6 +602,7 @@ export function linksOutsideLog(run: Run, state: ReplayState): ReplayLink[] {
       proof_evidence_ids: final.proof_evidence_ids,
       status: final.status,
       cleared_reason: final.cleared_reason,
+      cleared_refs: [],
       auditor_decision: final.auditor_decision,
       first_step: state.total,
       last_step: state.total,
