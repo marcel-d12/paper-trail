@@ -1052,7 +1052,8 @@
           "type": "string"
         },
         "expected_gain": {
-          "type": "number"
+          "type": "number",
+          "description": "Ranking score: (expected_persons + optimism_bonus) x damage_weight."
         },
         "cost": {
           "type": "number"
@@ -1078,6 +1079,30 @@
         "follow_up": {
           "type": "boolean",
           "description": "True when the case already has documents and is not yet proven: such entries are listed first."
+        },
+        "expected_persons": {
+          "type": "number",
+          "description": "Persons one more unit is expected to find in this case: the suspicion, discounted for every answer the case already has without a result. The stop rule looks at this number."
+        },
+        "optimism_bonus": {
+          "type": "number",
+          "description": "Added to expected_persons while the family of the case has no answer yet: a multiple of the standard deviation of the family's Beta belief. 0 once the family was asked about."
+        },
+        "below_stop_line": {
+          "type": "boolean",
+          "description": "True when expected_persons is below the configured stop value: the tool would not spend a unit on it."
+        },
+        "family": {
+          "type": "string",
+          "description": "The kind of case (today: the strongest rule that flagged it). Answers to one case move the other open cases of its family."
+        },
+        "family_evidence": {
+          "type": "string",
+          "description": "What answered requests have shown about the family so far, e.g. 'untested' or '1 confirmed, 0 cleared'."
+        },
+        "answers_held": {
+          "type": "integer",
+          "description": "Answered requests this case already has."
         }
       },
       "required": [
@@ -1089,7 +1114,7 @@
         "moves_person_ids"
       ],
       "additionalProperties": false,
-      "description": "One proposed document request. expected_gain is the ranking score: probability times the damage weight."
+      "description": "One proposed document request. expected_gain is the ranking score: (expected_persons + optimism_bonus) x damage_weight. A follow_up comes first; what is below the stop line comes last."
     },
     "event": {
       "description": "Append-only engine log. Replay rule: a person-case link exists from the first event that names its person_id and case_id; it starts at prior_odds/(1+prior_odds), proof level 0, status candidate. probability_changed and proof_level_changed set the value to `to` (`from` must equal the value before). person_cleared and person_accused set the status. ready_to_accuse is derived: both thresholds met and neither cleared nor accused. Any other item is visible from the first event whose `refs` contain its ID.",

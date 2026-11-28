@@ -35,3 +35,10 @@ Rules the shape enforces:
   documents but is not proven yet; such entries come first). Evidence of kind `requested_document` now appears as soon
   as an answered request is read; a person the documents point at gets a link even without a ledger signal, and its
   first event is a `document_read`. Files without the new fields stay valid.
+- v0, Sat 28 Nov 15:30 (Layer B): `next_requests[]` gains the optional fields `expected_persons`, `optimism_bonus`,
+  `below_stop_line`, `family`, `family_evidence` and `answers_held`; `expected_gain` is now
+  `(expected_persons + optimism_bonus) x damage_weight`. A likelihood ratio named
+  `family_evidence_<n>_confirmed_<m>_cleared` on a link is what an answer to another case of the same family did to
+  this one; its `probability_changed` event cites the request that caused it. Events are now in request order:
+  each `request_made` is followed by what its answer showed. A case cleared by a requested document gets
+  `queue: cleared`, and its open links a `person_cleared` event with the quoted reason. Older files stay valid.

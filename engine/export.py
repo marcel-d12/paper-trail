@@ -14,15 +14,25 @@ ledger lines never named them. When both thresholds are met the link is
 ``ready_to_accuse`` and an accusation draft is assembled by code; nothing here
 sends it.
 
-``build_run`` is pure (no network, no database) so it can be tested with small
-synthetic input; ``export`` fetches what it needs from ClickHouse and the files.
+Layer B (``engine.priority``) ranks what to ask for next: every answered request
+has an outcome (confirmed, cleared, inconclusive) that updates the belief about
+its family of cases, and the other open cases of that family receive the change
+as one more named ratio. The queue is ordered by (expected persons per unit +
+optimism bonus) x damage weight and carries a stop line.
 
-Usage: uv run python -m engine.export data/practice
+``build_run`` is pure (no network, no database) so it can be tested with small
+synthetic input; ``export`` fetches what it needs from ClickHouse and the files
+and keeps those inputs in ``export_inputs.json``, so that ``--offline`` (and
+the cockpit after every answer) can rebuild the run file without a database.
+
+Usage: uv run python -m engine.export data/practice [--offline]
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -30,7 +40,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from engine import proof, replay
+from engine import priority, proof, replay
 from engine.config import load_config, request_cap
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -226,18 +236,21 @@ def build_run(
     case_info: dict[str, dict] = {}
     cases_of_entry: dict[str, list[str]] = defaultdict(list)
 
-    def ratio_events(person_id: str, case_id: str, ratios: list[dict], odds: float, reason: str | None = None) -> float:
+    def ratio_events(person_id: str, case_id: str, ratios: list[dict], odds: float, reason: str | None = None,
+                     extra_refs: list[str] | None = None, why: str | None = None) -> float:
         """One ``probability_changed`` event per named ratio; returns the odds after the last one."""
         for r in ratios:
             before = probability(odds)
             odds *= r["ratio"]
             if r["name"] == "exoneration_holds":
                 add_event("exoneration_tested", person_id, case_id, [], f"Innocent explanation holds: {reason}", {})
-            refs = [x for x in (r.get("signal_id"), r.get("evidence_id")) if x]
+            refs = [x for x in (r.get("signal_id"), r.get("evidence_id")) if x] + list(extra_refs or [])
             add_event("probability_changed", person_id, case_id, refs,
-                      f"{r['name']} (x{r['ratio']:g}): {before:.1%} to {probability(odds):.1%}.",
+                      f"{why + ' ' if why else ''}{r['name']} (x{r['ratio']:g}): {before:.1%} to {probability(odds):.1%}.",
                       {"likelihood_ratio": r["name"], "from": before, "to": probability(odds)})
         return odds
+
+    beliefs: dict[str, priority.Belief] = {}
 
     for number, draft in enumerate(open_drafts + cleared_drafts, start=1):
         case_id = f"C-{number:03d}"
@@ -347,15 +360,34 @@ def build_run(
             "standard_refs": [x for r in rules_here for x in split_standards(rules_meta.get(r, {}).get("standard", ""))][:6],
         })
 
+        family = priority.family_of(rules_here, config, len(open_sigs))
+        if is_open:
+            beliefs.setdefault(family, priority.prior_belief(family, config))
         case_info[case_id] = {"subject": subject, "draft": draft, "sigs": sigs, "open_sigs": open_sigs, "links": case_links,
-                              "signal_ids": signal_ids, "is_open": is_open, "title": cases[-1]["title"]}
+                              "signal_ids": signal_ids, "is_open": is_open, "title": cases[-1]["title"],
+                              "family": family, "family_ratios": [], "outcome": None, "case_index": len(cases) - 1}
         for entry_number in {x["entry_number"] for x in sigs}:
             cases_of_entry[entry_number].append(case_id)
 
+    # ---- the requests, numbered in the order they were made (a voided one never reached the API) ---------------------
+    counted: list[str] = []
     for entry in request_ledger:
         if entry.get("event") == "sent":
-            add_event("request_made", None, case_of_entry.get(entry["transaction_id"]) or next(iter(cases_of_entry.get(entry["transaction_id"], [])), None),
-                      [entry["transaction_id"]], f"Requested {entry['transaction_id']}: {entry.get('reason', '')}"[:300], {"cost": 1})
+            counted.append(entry["transaction_id"])
+        elif entry.get("event") == "voided" and entry["transaction_id"] in counted:
+            counted.remove(entry["transaction_id"])
+    request_no = {tid: n for n, tid in enumerate(counted, start=1)}
+    announced: set[int] = set()
+
+    def announce(only: set[str] | None, case_id: str | None) -> None:
+        """Write ``request_made`` for ledger lines not yet in the log (all of them, or those of one case)."""
+        for i, entry in enumerate(request_ledger):
+            if entry.get("event") != "sent" or i in announced or (only is not None and entry["transaction_id"] not in only):
+                continue
+            announced.add(i)
+            tid = entry["transaction_id"]
+            add_event("request_made", None, case_id or case_of_entry.get(tid) or next(iter(cases_of_entry.get(tid, [])), None),
+                      [tid], f"Requested {tid}: {entry.get('reason', '')}"[:300], {"cost": 1})
 
     # ---- documents that were received: facts, proof level, suspicion ----------------------------------------------
     thresholds = config["thresholds"]
@@ -390,10 +422,15 @@ def build_run(
         return ids
 
     case_documents: dict[str, dict] = {}
-    for case_id, held in case_answers.items():
+    proven_at: dict[str, int] = {}     # person -> number of the request with which the proof threshold was reached
+    resolved_at: dict[str, int] = {}   # case -> number of the request that confirmed or cleared it
+    in_request_order = sorted(case_answers, key=lambda c: (min(request_no.get(a["transaction_id"], 10 ** 9) for a in case_answers[c]), c))
+    for case_id in in_request_order:
+        held = sorted(case_answers[case_id], key=lambda a: request_no.get(a["transaction_id"], 10 ** 9))
         info = case_info[case_id]
         facts = [f for answer in held for f in answer["facts"]]
         entries_held = [answer["transaction_id"] for answer in held]
+        announce(set(entries_held), case_id)
         by_user = {l["user_id"]: l for l in info["links"]}
         named = [u for u in dict.fromkeys(f["person_id"] for f in facts if f["person_id"]) if u not in by_user]
 
@@ -471,45 +508,139 @@ def build_run(
                 link["status"] = "ready_to_accuse"
         case_documents[case_id] = {"entries": entries_held, "documents_held": documents_held, "unreadable": unreadable}
 
-    # ---- the queue: one entry per open case; a proven case leaves it, a half-proven one comes first -----------------
+        # ---- the outcome of this answer, computed from the proof engine only, and what it says about similar cases
+        last_request = max((request_no.get(t, 0) for t in entries_held), default=0)
+        live_now = [l for l in info["links"] if l["status"] != "cleared"]
+        reached = [l for l in live_now if l["proof_level"] >= thresholds["accuse_min_proof_level"]]
+        names_of = {u: {r["name"] for r in res["ratios"]} for u, res in assessments.items()}
+        exonerated = [u for u, names in names_of.items() if proof.RATIO_INNOCENT in names]
+        still_pointed_at = [u for u, names in names_of.items() if u not in exonerated
+                            and names & {proof.RATIO_BREACH, proof.RATIO_IDENTITY}]
+        if reached:
+            outcome = priority.CONFIRMED
+        elif exonerated and not still_pointed_at:
+            outcome = priority.CLEARED
+        else:
+            outcome = priority.INCONCLUSIVE
+        info["outcome"] = outcome
+        for link in reached:
+            by_evidence = {e["evidence_id"]: e for e in evidence}
+            used_requests = [request_no.get(by_evidence[e]["source"].get("transaction_id"), 0)
+                             for st in link.get("proof_steps", []) if st["level"] <= thresholds["accuse_min_proof_level"]
+                             for e in st["evidence_ids"] if e in by_evidence and by_evidence[e]["kind"] == "requested_document"]
+            at = max(used_requests, default=0) or last_request
+            proven_at[link["person_id"]] = min(at, proven_at.get(link["person_id"], at))
+        if outcome == priority.CONFIRMED:
+            resolved_at[case_id] = min((proven_at[l["person_id"]] for l in reached), default=last_request)
+        elif outcome == priority.CLEARED:
+            resolved_at[case_id] = last_request
+            # the case is explained: everyone still open on it is cleared, with the document's own words
+            because = next((f["statement"] for f in facts if f["person_id"] in exonerated and f.get("code") in proof.EXONERATING_CODES),
+                           "a requested document shows the innocent explanation")
+            reason = f"A requested document shows the innocent explanation for this case: {because}"[:500]
+            for link in live_now:
+                link["status"], link["cleared_reason"] = "cleared", reason
+                add_event("person_cleared", link["person_id"], case_id, entries_held, f"Cleared: {reason}"[:600], {"reason": reason})
+            cases[info["case_index"]]["queue"] = "cleared"
+
+        if info["is_open"]:
+            belief = beliefs[info["family"]]
+            ratio = priority.observe(belief, outcome)
+            if ratio is not None:
+                named = {"name": priority.evidence_ratio_name(belief), "ratio": round(ratio, 6), "signal_id": None, "evidence_id": None}
+                why = (f"Family '{priority.family_label(info['family'])}': the answer to {', '.join(entries_held)} "
+                       f"{outcome} a case of the same kind ({belief.evidence()}).")
+                for other_id, other in case_info.items():
+                    if (other_id == case_id or not other["is_open"] or other["family"] != info["family"]
+                            or other["outcome"] in (priority.CONFIRMED, priority.CLEARED)):
+                        continue
+                    other["family_ratios"].append(named)
+                    for link in other["links"]:
+                        if link["status"] != "candidate":
+                            continue
+                        odds = config["prior_odds"]
+                        for r in link["suspicion"]["likelihood_ratios"]:
+                            odds *= r["ratio"]
+                        odds = ratio_events(link["person_id"], other_id, [named], odds, extra_refs=entries_held[-1:], why=why)
+                        link["suspicion"]["likelihood_ratios"] = link["suspicion"]["likelihood_ratios"] + [dict(named)]
+                        link["suspicion"]["posterior_probability"] = probability(odds)
+    announce(None, None)
+
+    # ---- the queue: one entry per open case; a proven or cleared case leaves it, a half-proven one comes first ------
+    layer_b = priority.settings(config)
+    stop_below = float(layer_b["stop_below_expected_persons_per_unit"])
     case_states: dict[str, dict] = {}
     for case_id, info in case_info.items():
         live_links = [l for l in info["links"] if l["status"] != "cleared"]
         best_proof = max((l["proof_level"] for l in live_links), default=0)
-        best_p = max((l["suspicion"]["posterior_probability"] for l in live_links), default=info["draft"]["p"])
+        if live_links:
+            best_p = max(l["suspicion"]["posterior_probability"] for l in live_links)
+        else:  # nobody from the staff records is on the lines: the case's own calculation, with what its family has shown
+            odds = info["draft"]["p"] / max(1e-9, 1 - info["draft"]["p"])
+            for r in info["family_ratios"]:
+                odds *= r["ratio"]
+            best_p = probability(odds)
         held = case_documents.get(case_id)
         proven = bool(held) and best_proof >= thresholds["accuse_min_proof_level"]
-        state = "cleared" if not info["is_open"] else "proven" if proven else "requested" if held else "open"
+        cleared_by_document = info["outcome"] == priority.CLEARED
+        state = ("cleared" if not info["is_open"] or cleared_by_document else "proven" if proven
+                 else "requested" if held else "open")
+        belief = beliefs.get(info["family"])
         case_states[case_id] = {"status": state, "proof_level": best_proof, "probability": best_p,
                                 "documents_held": held["documents_held"] if held else 0,
-                                "requested_entries": held["entries"] if held else [], "title": info["title"]}
-        if not info["is_open"] or proven:
+                                "requested_entries": held["entries"] if held else [], "title": info["title"],
+                                "family": priority.family_label(info["family"]), "outcome": info["outcome"],
+                                "family_evidence": belief.evidence() if belief else None}
+        if not info["is_open"] or proven or cleared_by_document:
             continue
-        follow_up = bool(held) and 1 <= best_proof < thresholds["accuse_min_proof_level"]
+        answers_held = len(held["entries"]) if held else 0
+        follow_up = (bool(held) and 1 <= best_proof < thresholds["accuse_min_proof_level"]
+                     and answers_held <= int(layer_b["max_follow_ups_per_case"]))
         draft = info["draft"]
+        # a half-proven case is finished first and is not discounted; any other answered case is worth less per further unit
+        expected = best_p if follow_up else priority.expected_persons(best_p, answers_held, config)
+        bonus = priority.optimism_bonus(belief, config) if belief and not held else 0.0
+        below = not follow_up and expected < stop_below
         for s in sorted(info["open_sigs"], key=lambda s: (-lr(s["rule"]), -s["entry_amount"])):
             if s["entry_number"] in already_sent or s["entry_number"] in queued:
                 continue
             queued.add(s["entry_number"])
             flagged_of[s["entry_number"]] = draft["flagged"]
+            asked = f" Asked {answers_held} time(s) without a result so far." if answers_held and not follow_up else ""
             item = {
                 "transaction_id": s["entry_number"],
-                "reason": (f"{case_id} {info['subject']}: {s['detail']}" if not follow_up else
+                "reason": (f"{case_id} {info['subject']}: {s['detail']}{asked}" if not follow_up else
                            f"{case_id} {info['subject']}: follow-up, proof level {best_proof} of {thresholds['accuse_min_proof_level']} "
                            f"after {len(held['entries'])} request(s). {s['detail']}")[:600],
                 "expected": rules_meta.get(s["rule"], {}).get("expect", "the documents behind this entry"),
-                "expected_gain": round(best_p * draft["weight"], 4), "cost": 1.0,
+                "expected_gain": priority.score(expected, bonus, draft["weight"]), "cost": 1.0,
                 "moves_person_ids": [l["person_id"] for l in live_links],
                 "probability": best_p, "flagged_amount": draft["damage"] or draft["flagged"], "damage_weight": draft["weight"],
+                "expected_persons": expected, "optimism_bonus": bonus, "below_stop_line": below,
+                "family": priority.family_label(info["family"]), "family_evidence": belief.evidence() if belief else "untested",
+                "answers_held": answers_held,
             }
             if follow_up:
                 item["follow_up"] = True
             next_requests.append(item)
             break
 
-    # provability before request count: a case that is half proven is finished first
-    next_requests.sort(key=lambda r: (not r.get("follow_up", False), -r["expected_gain"],
+    # provability before request count: a half-proven case is finished first; what no longer pays its unit comes last
+    next_requests.sort(key=lambda r: (not r.get("follow_up", False), r["below_stop_line"], -r["expected_gain"],
                                       -flagged_of.get(r["transaction_id"], 0.0), r["transaction_id"]))
+    notes["stop"] = priority.stop_summary(next_requests, config)
+    family_cases: dict[str, int] = defaultdict(int)
+    for info in case_info.values():
+        if info["is_open"] and info["outcome"] not in (priority.CONFIRMED, priority.CLEARED):
+            family_cases[info["family"]] += 1
+    notes["families"] = [{**b.as_dict(), "family": priority.family_label(f), "prior_mean": round(priority.prior_belief(f, config).mean, 6),
+                          "open_cases": family_cases.get(f, 0), "optimism_bonus": priority.optimism_bonus(b, config)}
+                         for f, b in sorted(beliefs.items(), key=lambda kv: (-kv[1].answered, -kv[1].mean, kv[0]))]
+    notes["curve"] = {"points": priority.curve_points(counted, proven_at, resolved_at),
+                      "proof_threshold": thresholds["accuse_min_proof_level"],
+                      "baselines": priority.baseline_curves(dataset),
+                      "baselines_note": "Comparison lines (random sampling, monetary unit sampling) are measured on the synthetic "
+                                        "companies and registered in engine.priority.BASELINE_CURVES; none is drawn until then."}
     notes["cases"] = case_states
     notes["accusation_drafts"] = accusation_drafts(links, persons, cases, case_info, evidence, case_documents)
     for relation in relations:
@@ -628,11 +759,82 @@ def fetch_inputs(dataset_dir: Path, signals_doc: dict) -> dict:
             "exoneration_quotes": exoneration_quotes, "warnings": warnings}
 
 
+INPUTS_FILE = "export_inputs.json"
+LOOKUP_FILE = "entry_lookup.json"
+
+
+def signals_fingerprint(dataset_dir: Path) -> str:
+    path = Path(dataset_dir) / "signals.json"
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else ""
+
+
+def write_json(path: Path, data: Any) -> None:
+    """Write through a temporary file, so a reader never sees half a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def save_inputs(dataset_dir: Path, inputs: dict) -> None:
+    """Keep what the exporter asked ClickHouse for, so the run file can be rebuilt without a database."""
+    write_json(Path(dataset_dir) / INPUTS_FILE, {
+        "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "signals_sha256": signals_fingerprint(dataset_dir),
+        "staff": inputs["staff"], "relations": inputs["relations"], "currency": inputs["currency"],
+        "exoneration_quotes": [[f, n, text] for (f, n), text in sorted(inputs["exoneration_quotes"].items())],
+        "warnings": inputs["warnings"]})
+
+
+def load_inputs(dataset_dir: Path) -> dict:
+    """The cached inputs. Raises FileNotFoundError when the exporter has never run against the database."""
+    path = Path(dataset_dir) / INPUTS_FILE
+    if not path.exists():
+        raise FileNotFoundError(f"{path} is missing: run 'python -m engine.export {dataset_dir}' once with the database.")
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    warnings = list(stored.get("warnings", []))
+    if stored.get("signals_sha256") != signals_fingerprint(dataset_dir):
+        warnings.append("the cached exporter inputs belong to an older signals file: relations and quoted register lines "
+                        "may be stale until the exporter runs against the database again")
+    return {"staff": stored["staff"], "relations": stored["relations"], "currency": stored.get("currency", ""),
+            "exoneration_quotes": {(f, int(n)): text for f, n, text in stored.get("exoneration_quotes", [])},
+            "warnings": warnings}
+
+
+def find_ledger_file(dataset_dir: Path) -> Path | None:
+    """The ledger is the largest .csv / .csv.gz outside the records folder (same rule as the loader, without its imports)."""
+    folder = Path(dataset_dir)
+    candidates = [q for q in folder.rglob("*") if q.is_file() and "records" not in q.relative_to(folder).parts
+                  and (q.name.endswith(".csv") or q.name.endswith(".csv.gz"))]
+    named = [q for q in candidates if "ledger" in q.name.lower() or "journal" in q.name.lower()]
+    pool = named or candidates
+    return max(pool, key=lambda q: q.stat().st_size) if pool else None
+
+
+def cached_lookup(dataset_dir: Path, wanted: set[str]) -> dict[str, dict]:
+    """Ledger lines for the wanted entries; the ledger file is scanned only for entries not looked up before."""
+    from engine.facts import lookup_entries
+
+    path = Path(dataset_dir) / LOOKUP_FILE
+    ledger = find_ledger_file(dataset_dir)
+    stored: dict[str, Any] = {"ledger": None, "found": {}, "missing": []}
+    if path.exists():
+        stored = json.loads(path.read_text(encoding="utf-8"))
+    stamp = f"{ledger.name}:{ledger.stat().st_size}" if ledger else None
+    if stored.get("ledger") != stamp:
+        stored = {"ledger": stamp, "found": {}, "missing": []}
+    todo = wanted - set(stored["found"]) - set(stored["missing"])
+    if todo and ledger:
+        found = lookup_entries(ledger, todo, Path(dataset_dir))
+        stored["found"].update(found)
+        stored["missing"] = sorted(set(stored["missing"]) | (todo - set(found)))
+        write_json(path, stored)
+    return {k: v for k, v in stored["found"].items() if k in wanted}
+
+
 def read_answers(cache_dir: Path, dataset_dir: Path, staff: dict[str, dict], sample_entry: str | None = None) -> list[dict]:
     """Every stored answer of the document API, read by code into documents and facts. No network, no model."""
     from engine.documents import read_document
-    from engine.facts import Context, answer_facts, entry_pattern_from, lookup_entries, referenced_entries
-    from engine.load import find_ledger
+    from engine.facts import Context, answer_facts, entry_pattern_from, referenced_entries
 
     stored = []
     for path in sorted(Path(cache_dir).glob("*.json")):
@@ -654,8 +856,7 @@ def read_answers(cache_dir: Path, dataset_dir: Path, staff: dict[str, dict], sam
         return []
     pattern = entry_pattern_from(sample_entry or stored[0][0])
     wanted = {tid for tid, _, _ in stored} | referenced_entries([doc for _, _, docs in stored for _, doc in docs], pattern)
-    ledger = find_ledger(dataset_dir)
-    context = Context(staff, lookup_entries(ledger, wanted, dataset_dir) if ledger else {}, pattern)
+    context = Context(staff, cached_lookup(dataset_dir, wanted), pattern)
     answers = []
     for tid, payload, documents in stored:
         facts = answer_facts([(d["document_id"], doc) for d, doc in documents], tid, context)
@@ -668,10 +869,23 @@ def read_answers(cache_dir: Path, dataset_dir: Path, staff: dict[str, dict], sam
     return answers
 
 
-def export(dataset_dir: Path, ledger_path: Path | None = None, cache_dir: Path | None = None) -> dict:
-    config = load_config()
+def export(dataset_dir: Path, ledger_path: Path | None = None, cache_dir: Path | None = None, *,
+           offline: bool = False, out_dir: Path | None = None, config: dict | None = None) -> dict:
+    """Build and write the run file and its companions.
+
+    Online (the default) the inputs come from ClickHouse and are saved to ``export_inputs.json``; ``offline`` rebuilds
+    everything from that file, the signals file, the request ledger and the document cache: no database, no network.
+    ``out_dir`` is where the results go (default: the dataset folder); the cockpit's mock mode writes to its own folder.
+    """
+    dataset_dir = Path(dataset_dir)
+    out_dir = Path(out_dir) if out_dir else dataset_dir
+    config = config or load_config()
     signals_doc = json.loads((dataset_dir / "signals.json").read_text(encoding="utf-8"))
-    inputs = fetch_inputs(dataset_dir, signals_doc)
+    if offline:
+        inputs = load_inputs(dataset_dir)
+    else:
+        inputs = fetch_inputs(dataset_dir, signals_doc)
+        save_inputs(dataset_dir, inputs)
     ledger = read_request_ledger(ledger_path or REPO_ROOT / "ledger" / "requests-live.jsonl", dataset_dir.name)
     sample = next((s["entry_number"] for s in signals_doc["signals"]), None)
     answers = read_answers(cache_dir or REPO_ROOT / "cache" / "documents" / "live" / dataset_dir.name, dataset_dir,
@@ -683,7 +897,7 @@ def export(dataset_dir: Path, ledger_path: Path | None = None, cache_dir: Path |
     if problems:
         raise ValueError("run file does not meet the contract:\n  " + "\n  ".join(problems))
     drafts, case_states = notes.pop("accusation_drafts"), notes.pop("cases")
-    write = lambda name, data: (dataset_dir / name).write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    write = lambda name, data: write_json(out_dir / name, data)
     write("run.json", run)
     # what the reader found, for the cockpit: reference facts (entry and account numbers) are counted, not listed
     shown = ("control", "weakness", "link", "register", "person_in_role", "person_named", "message")
@@ -697,12 +911,14 @@ def export(dataset_dir: Path, ledger_path: Path | None = None, cache_dir: Path |
         "drafts": drafts})
     notes["warnings"] = inputs["warnings"]
     notes["answers_read"] = len(answers)
+    notes["offline"] = offline
     write("run_notes.json", notes)
     return {"run": run, "notes": notes, "drafts": drafts, "cases": case_states, "answers": answers}
 
 
 if __name__ == "__main__":
-    result = export(Path(sys.argv[1]))
+    arguments = [a for a in sys.argv[1:] if not a.startswith("--")]
+    result = export(Path(arguments[0]), offline="--offline" in sys.argv[1:])
     run, notes = result["run"], result["notes"]
     print(f"cases {len(run['cases'])} (open {sum(c['queue'] == 'fraud_candidate' for c in run['cases'])}), "
           f"signals {len(run['signals'])}, links {len(run['person_case_links'])}, persons {len(run['persons'])}, "
@@ -720,6 +936,11 @@ if __name__ == "__main__":
     for draft in result["drafts"]:
         print(f"draft (not sent): {draft['name']} / {draft['employee_id']}  entries {len(draft['transaction_ids'])}  "
               f"documents {len(draft['document_ids'])}  reasoning {len(draft['reasoning'])} characters")
-    for i, r in enumerate(run["next_requests"][:12], start=1):
-        print(f"{i:>2}. priority {r['expected_gain']:.2f} = suspicion {r['probability']:.0%} x weight {r['damage_weight']:.2f}"
-              f"{' FOLLOW-UP' if r.get('follow_up') else ''}  {r['transaction_id']}  {r['reason'][:110]}")
+    for b in notes["families"]:
+        print(f"family {b['family']:<24} {b['evidence']:<28} mean {b['prior_mean']:.1%} -> {b['mean']:.1%}  "
+              f"open cases {b['open_cases']:>3}  bonus {b['optimism_bonus']:.3f}")
+    print("stop:", notes["stop"]["sentence"])
+    for i, r in enumerate(run["next_requests"][:15], start=1):
+        print(f"{i:>2}. score {r['expected_gain']:.2f} = ({r['expected_persons']:.0%} + bonus {r['optimism_bonus']:.0%}) x {r['damage_weight']:.2f}"
+              f"  suspicion {r['probability']:.0%}{' FOLLOW-UP' if r.get('follow_up') else ''}{' BELOW STOP LINE' if r['below_stop_line'] else ''}"
+              f"  {r['transaction_id']}  [{r['family']}: {r['family_evidence']}]  {r['reason'][:70]}")

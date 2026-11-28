@@ -55,5 +55,14 @@
     "document_names_person_in_routine_role": 0.5,
     "document_shows_innocent_explanation": 0.05,
     "documents_do_not_name_person": 0.3
+  },
+  "layer_b_note": "PRELIMINARY AND UNCALIBRATED. Layer B: learning across cases of the same family, the ranking score and the stop rule. score = (expected persons per unit + optimism bonus) x damage weight. A family's belief starts at prior odds x the ratio of its rule, held with family_pseudo_count pseudo-observations; a confirmed or cleared answer counts as one observation.",
+  "layer_b": {
+    "family_pseudo_count": 4,
+    "optimism_bonus_sd_multiple": 0.5,
+    "repeat_request_discount": 0.5,
+    "max_follow_ups_per_case": 2,
+    "stop_below_expected_persons_per_unit": 0.15,
+    "budget_max_units": 20
   }
 }
