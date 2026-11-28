@@ -131,7 +131,38 @@ Public repo with README (what, for whom, screenshot, setup, partner technologies
 numbers, disclosure, video link), a 2-minute video, the tool running locally from the event log without network.
 
 
-## Open at the start (fill in as answers arrive)
+## Facts from Cortea's site (read Sat 28 Nov; copies in `data/reference/`)
+- Everything is on `https://audit-clue.exe.xyz/` (brief `/`, `/join`, `/datasets`, `/docs`, `/api`, `/team`,
+  `/openapi.json`). Token: one per team from `/join`, valid 48 hours, sent as `Authorization: Bearer`. It is read
+  from the environment variable `CORTEA_TOKEN` in `~/.config/bbh/keys.env`.
+- **Practice does not count** (released; "Anron Manufacturing, Inc.", financial year 2025, 6 people to find, not all
+  acting together; accusations are answered `correct: true/false` at once; wrong ones are still counted).
+  **Final**: Sunday 09:00 to 14:00, about one million ledger lines, 20 people, same API with `final` in the path;
+  accusations stand until withdrawn (`DELETE /api/final/accuse/{id}`), wrong ones count against us, results only
+  after the event. Judges score the live demo on the Final case (with real requests), the Final accusations and
+  the metered units. No weights are named. The scheme and the amount do not have to be named: the question is who.
+- Free, no token: `GET /api/{dataset}/downloads/ledger` and `/records` (`sampling.client.download_free`).
+- Metered: `POST /api/{dataset}/pbc` with `{"transaction_ids": [...]}`; the transaction ID is the ledger's
+  **Entry number**, not the Line ID. One unit per ID in every request that returned records, and **the same ID
+  asked again is charged again** (so the cache is essential). An `Idempotency-Key` header makes a retry free: always
+  send one. Up to 100 IDs per request, 50 documents per response (422 `CLARIFICATION_REQUIRED`/`too_broad`: send
+  fewer; "three IDs always fit"); unknown ID is 422 `UNKNOWN_TRANSACTION`. 60 requests a minute per team, 4 at once,
+  429 with `Retry-After`. Documents (PDF, JPEG, HTML, CSV) are fetched from `download_path`; `X-Content-SHA256`
+  carries the checksum.
+- `GET /api/{dataset}/usage` returns `metered_units` (the leaderboard number): use it instead of reading the
+  leaderboard by hand when voiding.
+- Accusation: `name` (full name as in the records), `employee_id` (employee number, or the person ID from the
+  ledger's Preparer ID / Approver ID columns), `transaction_ids` (1 to 100), `document_ids` (1 to 20, each must be a
+  document we received), `reasoning` (50 to 4000 characters, judges read it; cite records-zip files by path).
+- The worked example in `/docs`: the person on the ledger lines (accounts payable clerk) is the trap; the guilty
+  one is found through the requested documents (requester, goods receipt, registry extract, disclosures register).
+- The practice data is in `data/practice/` (ledger: 107,930 lines; records zip: 88 files with `index.csv`).
+
+## Open
+- Marcel registers the team at `/join` and puts the token into `~/.config/bbh/keys.env` as `CORTEA_TOKEN`.
+- `LiveTransport` is still a stub: implement it against `data/reference/openapi.json`.
+
+## Open at the start (older notes; the section above wins where they differ)
 - API host, API reference and data download: not known yet. `.claude/hooks/sample-api-host.txt` holds a placeholder;
   replace it with the real host as soon as it is known. The sample client refuses live mode until then.
 - Counting technologies (platform, tab Resources): Gradium, Aikido, ClickHouse, Google DeepMind, Tavily, Vonage.

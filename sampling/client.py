@@ -16,7 +16,9 @@ the API reference is known; nothing about endpoints or payloads is guessed here.
 from __future__ import annotations
 
 import json
+import re
 import time
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -82,6 +84,32 @@ def read_api_host(host_file: Path = HOST_FILE) -> str:
             "(the shell guard reads the same file)."
         )
     return host
+
+
+def download_free(dataset: str, file_id: str, dest_dir: Path, host_file: Path = HOST_FILE) -> Path:
+    """Fetch one of the free, unmetered downloads (the ledger or the records zip).
+
+    Only ``GET /api/{dataset}/downloads/{file_id}`` is built here; it needs no
+    token and costs no unit. A file that already exists is not fetched again.
+    """
+    if dataset not in ("practice", "final") or not re.fullmatch(r"[a-z0-9_-]{1,40}", file_id):
+        raise ValueError(f"Not a free download: {dataset!r}/{file_id!r}")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    existing = sorted(dest_dir.glob(f"{file_id}.*")) + sorted(dest_dir.glob(f"{file_id}__*"))
+    if existing:
+        return existing[0]
+    url = f"https://{read_api_host(host_file)}/api/{dataset}/downloads/{file_id}"
+    request = urllib.request.Request(url, headers={"User-Agent": "paper-trail"})
+    with urllib.request.urlopen(request, timeout=120) as response:
+        match = re.search(r'filename="?([^";]+)', response.headers.get("Content-Disposition", ""))
+        name = Path(match.group(1)).name if match else file_id
+        target = dest_dir / f"{file_id}__{name}"
+        partial = target.with_suffix(target.suffix + ".part")
+        with partial.open("wb") as fh:
+            while chunk := response.read(1 << 20):
+                fh.write(chunk)
+        partial.rename(target)
+    return target
 
 
 class LiveTransport:
