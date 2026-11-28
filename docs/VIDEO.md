@@ -1,0 +1,33 @@
+# The two-minute video
+
+The video is the submission and is judged first. It may show whatever explains the product; the tool does not have
+to run live within the two minutes. Recorded on Sunday from about 11:30 on the results of the Final case.
+Everything in angle brackets is filled in from the Final run; nothing else needs to change.
+
+Recording: the cockpit at `http://127.0.0.1:8765/` and the case files at `http://127.0.0.1:8765/ui/`, both served
+by `uv run python -m server --dataset final --readonly` (read-only: nothing can be sent while recording). Browser
+at 1440 px width, zoom 110 %. Spoken text about 290 words, which is two minutes at an unhurried pace.
+
+| Time | On screen | Spoken |
+|---|---|---|
+| 0:00 to 0:12 | The ledger scrolling in the cockpit ("data collected": `<n>` lines), then the title with the logo. | An auditor has a million ledger lines and may ask for the paperwork behind a few of them. Every request costs a unit, and every wrong accusation counts against you. Paper Trail chooses the few, and names a person only when a document proves it. |
+| 0:12 to 0:30 | Cockpit, rules stage: the list of rules with candidates, cleared and open. One signal opened: the ledger line, verbatim. | It loads the whole ledger and the company's own records and runs twenty-nine rules. A rule never names a culprit. It produces candidates, each with its own test for the innocent explanation, each cited to the ledger line. |
+| 0:30 to 0:48 | `/ui/` overview: persons on the two axes. Then "Next request and why" with the calculation open and the stop line. | Two measures, never mixed: suspicion steers the next request, proof decides whom to accuse. The suspicion is a calculation you can redo by hand. The queue ranks requests by expected persons per unit and draws the line where asking stops paying. |
+| 0:48 to 1:18 | Case file of `<person A>`: the evidence chain. Click a statement: the original document opens with the passage marked. Second click: the second document. | The documents are read by code, with file, line and the words themselves. Here `<act, in one clause>`. And here `<tie or contradiction, in one clause>`. An act and a tie on the same person: the innocent explanation is refuted. Every sentence opens its source with the passage marked. |
+| 1:18 to 1:38 | "Checked and cleared": three entries opened one after the other. | Most of what looks like fraud is not. A supplier paid into an employee's account: the interest was declared before the supplier was taken on. Pay after a final pay: a severance agreement, equal to the cent. On the practice case the organisers' API rejected twenty-five of our test questions. Those rejections became this list. |
+| 1:38 to 1:54 | Overview of the Final: persons accused, units used, the curve of persons found against requests. | On the Final: `<n>` people accused, each at proof level three or four, with `<m>` units. `<k>` cases stay open, and the tool says why. The auditor released every request and sent every accusation himself. |
+| 1:54 to 2:00 | Logo and one line. | AI supports. Auditors decide. Paper Trail. |
+
+## Shots to prepare before recording
+
+1. Cockpit with the Final loaded, scrolled to the top.
+2. `/ui/?person=<employee number of person A>&case=<case>`: a case with a clear act and a clear tie, proof level 4.
+3. The source view of the two decisive documents of that case (link "Open the original, passage marked").
+4. "Checked and cleared" with one cleared case of each kind that occurs in the Final.
+5. The overview after the last request.
+
+## If the Final yields little by 11:30
+
+The same script works on the practice case, where five of six people are confirmed by the organisers' API: the
+bank notices that switch two suppliers to the account of a manager's partner are the clearest case to show. Say
+openly that the pictures are from the practice case and give the Final numbers as they stand.
