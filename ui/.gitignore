@@ -1,0 +1,6 @@
+node_modules/
+dist/
+*.tsbuildinfo
+# Run files of real cases may be dropped next to the page for a demo; only the synthetic default is committed.
+public/*.json
+!public/run.json

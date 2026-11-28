@@ -1,0 +1,1097 @@
+{
+ "contract_version": "0",
+ "dataset": {
+  "name": "t",
+  "synthetic": true,
+  "generated_at": "2026-01-01T10:00:00+0100"
+ },
+ "materiality": null,
+ "thresholds": {
+  "accuse_min_probability": 0.9,
+  "accuse_min_proof_level": 3
+ },
+ "persons": [
+  {
+   "person_id": "U1",
+   "name": "Example Person One",
+   "employee_number": "1001",
+   "role": "Clerk",
+   "department": "Finance",
+   "source": {
+    "source_type": "free_file",
+    "id": "staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "2"
+    },
+    "quote": "U1,1001,Example Person One,Clerk,Finance"
+   }
+  },
+  {
+   "person_id": "U2",
+   "name": "Example Person Two",
+   "employee_number": "1002",
+   "role": "Clerk",
+   "department": "Finance",
+   "source": {
+    "source_type": "free_file",
+    "id": "staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "3"
+    },
+    "quote": "U2,1002,Example Person Two,Clerk,Finance"
+   }
+  }
+ ],
+ "users": [
+  {
+   "user_id": "U1",
+   "person_id": "U1",
+   "mapping_source": {
+    "source_type": "free_file",
+    "id": "staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "2"
+    },
+    "quote": "U1,1001,Example Person One,Clerk,Finance"
+   },
+   "keyboard_proof_needed": "The system login record or a signed approval form for the posting time."
+  },
+  {
+   "user_id": "U2",
+   "person_id": "U2",
+   "mapping_source": {
+    "source_type": "free_file",
+    "id": "staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "3"
+    },
+    "quote": "U2,1002,Example Person Two,Clerk,Finance"
+   },
+   "keyboard_proof_needed": "The system login record or a signed approval form for the posting time."
+  }
+ ],
+ "cases": [
+  {
+   "case_id": "C-001",
+   "title": "Vendor Nine (supplier): self approval",
+   "kind": "control_breach",
+   "queue": "fraud_candidate",
+   "summary": "2 open and 0 exonerated signal(s) from 1 rule(s). Named on the ledger lines; may only be doing their job: Example Person One. [self_approval] Same person prepared and approved.",
+   "amount": {
+    "currency": "EUR",
+    "net": 15.0,
+    "vat": 0.0,
+    "gross": 15.0,
+    "expression": "sum of the flagged entries, each counted once (debit side of the entry)",
+    "terms": [
+     {
+      "label": "TX-2026-0000001 (self_approval)",
+      "amount": 10.0,
+      "sign": 1,
+      "source": {
+       "source_type": "ledger",
+       "id": "raw/ledger.csv",
+       "transaction_id": "TX-2026-0000001",
+       "locator": {
+        "unit": "line",
+        "value": "3"
+       },
+       "quote": "TX-2026-0000001,1,line text,U1"
+      }
+     },
+     {
+      "label": "TX-2026-0000002 (self_approval)",
+      "amount": 5.0,
+      "sign": 1,
+      "source": {
+       "source_type": "ledger",
+       "id": "raw/ledger.csv",
+       "transaction_id": "TX-2026-0000002",
+       "locator": {
+        "unit": "line",
+        "value": "4"
+       },
+       "quote": "TX-2026-0000002,1,line text,U1"
+      }
+     }
+    ]
+   },
+   "materiality_ratio": null,
+   "standard_refs": [
+    {
+     "standard": "ISA 240 (override)",
+     "url": null
+    },
+    {
+     "standard": "ISA 315 (duties)",
+     "url": null
+    }
+   ]
+  }
+ ],
+ "signals": [
+  {
+   "signal_id": "S-00001",
+   "case_id": "C-001",
+   "rule": "10_self_approval",
+   "statement": "10_self_approval on TX-2026-0000001",
+   "user_ids": [
+    "U1"
+   ],
+   "sources": [
+    {
+     "source_type": "ledger",
+     "id": "raw/ledger.csv",
+     "transaction_id": "TX-2026-0000001",
+     "locator": {
+      "unit": "line",
+      "value": "3"
+     },
+     "quote": "TX-2026-0000001,1,line text,U1"
+    }
+   ],
+   "exoneration_test": {
+    "name": "A delegation covers the date.",
+    "result": "innocent_explanation_refuted",
+    "reason": "no delegation covers the posting date",
+    "sources": []
+   }
+  },
+  {
+   "signal_id": "S-00002",
+   "case_id": "C-001",
+   "rule": "10_self_approval",
+   "statement": "10_self_approval on TX-2026-0000002",
+   "user_ids": [
+    "U1"
+   ],
+   "sources": [
+    {
+     "source_type": "ledger",
+     "id": "raw/ledger.csv",
+     "transaction_id": "TX-2026-0000002",
+     "locator": {
+      "unit": "line",
+      "value": "4"
+     },
+     "quote": "TX-2026-0000002,1,line text,U1"
+    }
+   ],
+   "exoneration_test": {
+    "name": "A delegation covers the date.",
+    "result": "innocent_explanation_refuted",
+    "reason": "no delegation covers the posting date",
+    "sources": []
+   }
+  }
+ ],
+ "evidence": [
+  {
+   "evidence_id": "E-00001",
+   "case_id": "C-001",
+   "kind": "ledger_line",
+   "statement": "10_self_approval on TX-2026-0000001",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "ledger",
+    "id": "raw/ledger.csv",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "3"
+    },
+    "quote": "TX-2026-0000001,1,line text,U1"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00002",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Journal voucher names Example Person One under 'Prepared by'.",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-1",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "3"
+    },
+    "quote": "Prepared by,Example Person One (U1)"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00003",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Journal voucher names Example Person One under 'Approved by'.",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-1",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "4"
+    },
+    "quote": "Approved by,Example Person One (U1)"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00004",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Journal voucher records the approval route as 'override': the entry was approved outside the workflow. The approval is recorded by Example Person One.",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-1",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "5"
+    },
+    "quote": "Approval route,override"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00005",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Journal voucher names Example Person One under 'Approval recorded by'.",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-1",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "6"
+    },
+    "quote": "Approval recorded by,Example Person One (U1)"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00006",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Journal voucher holds 'None recorded' under 'Reason'.",
+   "points_to_user_id": null,
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-1",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "7"
+    },
+    "quote": "Reason,None recorded"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00007",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Journal voucher names Example Person One both as preparer and as approver.",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-1",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "4"
+    },
+    "quote": "Approved by,Example Person One (U1)"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00008",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Journal voucher: the approval was recorded by Example Person One, who also prepared the entry.",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-1",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "6"
+    },
+    "quote": "Approval recorded by,Example Person One (U1)"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00009",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Change history names Example Person One under 'Changed by'.",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-2",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "4"
+    },
+    "quote": "2026-01-05 10:00,Example Person One (U1),approval,pending,approved as U1"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00010",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Change history: Example Person One (U1) set 'approval' to 'approved as U1'.",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-2",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "4"
+    },
+    "quote": "2026-01-05 10:00,Example Person One (U1),approval,pending,approved as U1"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00011",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Payee setup record holds 'None recorded' under 'Address as keyed'.",
+   "points_to_user_id": null,
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-4",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "5"
+    },
+    "quote": "None recorded"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00012",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Payee setup record names Example Person One under 'Prepared by'.",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-4",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "8"
+    },
+    "quote": "Example Person One (U1)"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00013",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Payee setup record names Example Person One under 'Approved by'.",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-4",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "9"
+    },
+    "quote": "Example Person One (U1)"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00014",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Payee setup record carries the name Example Person Two under 'Members' / 'Name'; the staff records list one employee of exactly this name.",
+   "points_to_user_id": "U2",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-4",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "12"
+    },
+    "quote": "Example Person Two"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00015",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Payee setup record names Example Person One both as preparer and as approver.",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-4",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "9"
+    },
+    "quote": "Example Person One (U1)"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00016",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Change history: Example Person One (U1) set 'approval' to 'approved as U1'. Example Person One also prepared the entry.",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-2",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "4"
+    },
+    "quote": "2026-01-05 10:00,Example Person One (U1),approval,pending,approved as U1"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00017",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Account ACCT-000111222, which received the payment behind TX-2026-0000001, was first paid by TX-2026-0000007 ('First payment' in Payee setup record). The ledger shows that entry as 'Payroll 2026-01 employee 1001' (source Payroll), and the staff records list employee 1001 as Example Person One: the payee's account is an account this employee is paid on.",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-4",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "6"
+    },
+    "quote": "TX-2026-0000007"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00018",
+   "case_id": "C-001",
+   "kind": "requested_document",
+   "statement": "Wire instruction: the payment behind TX-2026-0000001 went to account ACCT-000111222 ('Beneficiary account').",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "requested_document",
+    "id": "d-TX-2026-0000001-3",
+    "transaction_id": "TX-2026-0000001",
+    "locator": {
+     "unit": "line",
+     "value": "3"
+    },
+    "quote": "Beneficiary account,ACCT-000111222"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00019",
+   "case_id": "C-001",
+   "kind": "ledger_line",
+   "statement": "The ledger shows TX-2026-0000007 as 'Payroll 2026-01 employee 1001' (source Payroll).",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "ledger",
+    "id": "raw/ledger.csv",
+    "transaction_id": "TX-2026-0000007",
+    "locator": {
+     "unit": "line",
+     "value": "9"
+    },
+    "quote": "TX-2026-0000007,Payroll,Payroll 2026-01 employee 1001"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  },
+  {
+   "evidence_id": "E-00020",
+   "case_id": "C-001",
+   "kind": "free_document",
+   "statement": "The staff records list Example Person One with employee number 1001.",
+   "points_to_user_id": "U1",
+   "source": {
+    "source_type": "free_file",
+    "id": "staff.csv",
+    "transaction_id": null,
+    "locator": {
+     "unit": "line",
+     "value": "2"
+    },
+    "quote": "U1,1001,Example Person One,Clerk,Finance"
+   },
+   "verification": {
+    "method": "copied_from_text",
+    "usable": true
+   },
+   "auditor_decision": null
+  }
+ ],
+ "person_case_links": [
+  {
+   "person_id": "U1",
+   "case_id": "C-001",
+   "user_id": "U1",
+   "suspicion": {
+    "prior_odds": 0.05,
+    "likelihood_ratios": [
+     {
+      "name": "self_approval",
+      "ratio": 8.0,
+      "signal_id": "S-00001",
+      "evidence_id": null
+     },
+     {
+      "name": "document_control_breach_by_person",
+      "ratio": 6.0,
+      "signal_id": null,
+      "evidence_id": "E-00004"
+     },
+     {
+      "name": "document_links_counterparty_to_person",
+      "ratio": 30.0,
+      "signal_id": null,
+      "evidence_id": "E-00017"
+     }
+    ],
+    "posterior_probability": 0.986301
+   },
+   "proof_level": 4,
+   "proof_evidence_ids": [
+    "E-00004",
+    "E-00007",
+    "E-00008",
+    "E-00015",
+    "E-00016",
+    "E-00002",
+    "E-00003",
+    "E-00005",
+    "E-00009",
+    "E-00012",
+    "E-00013",
+    "E-00017",
+    "E-00018",
+    "E-00019",
+    "E-00020"
+   ],
+   "status": "ready_to_accuse",
+   "cleared_reason": null,
+   "auditor_decision": null,
+   "proof_steps": [
+    {
+     "level": 1,
+     "statement": "A control breach is documented: approval recorded by preparer; approval route override; approval set by preparer; prepared and approved by same person.",
+     "evidence_ids": [
+      "E-00004",
+      "E-00007",
+      "E-00008",
+      "E-00015",
+      "E-00016"
+     ],
+     "signal_ids": []
+    },
+    {
+     "level": 2,
+     "statement": "A document points at the person: the documents name Example Person One under 'Approval recorded by', 'Approved by', 'Changed by', 'Prepared by' and a document ties the counterparty to Example Person One.",
+     "evidence_ids": [
+      "E-00002",
+      "E-00003",
+      "E-00005",
+      "E-00009",
+      "E-00012",
+      "E-00013",
+      "E-00017",
+      "E-00018",
+      "E-00019",
+      "E-00020"
+     ],
+     "signal_ids": []
+    },
+    {
+     "level": 3,
+     "statement": "The innocent explanation is refuted: the full check of the free register finds nothing that covers this person; the approval route is recorded as 'override', so the entry did not pass the normal workflow.",
+     "evidence_ids": [
+      "E-00004",
+      "E-00007",
+      "E-00008",
+      "E-00015",
+      "E-00016"
+     ],
+     "signal_ids": [
+      "S-00001",
+      "S-00002"
+     ]
+    },
+    {
+     "level": 4,
+     "statement": "Two independent sources agree: approval records and the tie between counterparty and person.",
+     "evidence_ids": [
+      "E-00017",
+      "E-00018",
+      "E-00019",
+      "E-00020",
+      "E-00004",
+      "E-00007"
+     ],
+     "signal_ids": []
+    }
+   ]
+  },
+  {
+   "person_id": "U2",
+   "case_id": "C-001",
+   "user_id": "U2",
+   "suspicion": {
+    "prior_odds": 0.05,
+    "likelihood_ratios": [
+     {
+      "name": "self_approval",
+      "ratio": 8.0,
+      "signal_id": "S-00001",
+      "evidence_id": null
+     },
+     {
+      "name": "document_links_counterparty_to_person",
+      "ratio": 30.0,
+      "signal_id": null,
+      "evidence_id": "E-00014"
+     }
+    ],
+    "posterior_probability": 0.923077
+   },
+   "proof_level": 2,
+   "proof_evidence_ids": [
+    "E-00004",
+    "E-00007",
+    "E-00008",
+    "E-00015",
+    "E-00016",
+    "E-00014"
+   ],
+   "status": "candidate",
+   "cleared_reason": null,
+   "auditor_decision": null,
+   "proof_steps": [
+    {
+     "level": 1,
+     "statement": "A control breach is documented: approval recorded by preparer; approval route override; approval set by preparer; prepared and approved by same person.",
+     "evidence_ids": [
+      "E-00004",
+      "E-00007",
+      "E-00008",
+      "E-00015",
+      "E-00016"
+     ],
+     "signal_ids": []
+    },
+    {
+     "level": 2,
+     "statement": "A document points at the person: a document ties the counterparty to Example Person Two.",
+     "evidence_ids": [
+      "E-00014"
+     ],
+     "signal_ids": []
+    }
+   ]
+  }
+ ],
+ "relations": [],
+ "request_ledger": [
+  {
+   "ts": "2026-01-01T10:00:00+0100",
+   "case": "t",
+   "event": "sent",
+   "transaction_id": "TX-2026-0000001",
+   "reason": "r",
+   "expected": null
+  },
+  {
+   "ts": "2026-01-01T10:00:00+0100",
+   "case": "t",
+   "event": "received",
+   "transaction_id": "TX-2026-0000001",
+   "empty": false
+  }
+ ],
+ "request_cap": 5,
+ "next_requests": [],
+ "events": [
+  {
+   "seq": 0,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "signal_found",
+   "person_id": "U1",
+   "case_id": "C-001",
+   "refs": [
+    "S-00001",
+    "S-00002",
+    "E-00001"
+   ],
+   "summary": "2 signal(s) on Vendor Nine name Example Person One (on the ledger lines; may only be doing their job).",
+   "data": {}
+  },
+  {
+   "seq": 1,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "probability_changed",
+   "person_id": "U1",
+   "case_id": "C-001",
+   "refs": [
+    "S-00001"
+   ],
+   "summary": "self_approval (x8): 4.8% to 28.6%.",
+   "data": {
+    "likelihood_ratio": "self_approval",
+    "from": 0.047619,
+    "to": 0.285714
+   }
+  },
+  {
+   "seq": 2,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "request_made",
+   "person_id": null,
+   "case_id": "C-001",
+   "refs": [
+    "TX-2026-0000001"
+   ],
+   "summary": "Requested TX-2026-0000001: r",
+   "data": {
+    "cost": 1
+   }
+  },
+  {
+   "seq": 3,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "document_read",
+   "person_id": null,
+   "case_id": "C-001",
+   "refs": [
+    "TX-2026-0000001",
+    "E-00002",
+    "E-00003",
+    "E-00004",
+    "E-00005",
+    "E-00006",
+    "E-00007",
+    "E-00008",
+    "E-00009",
+    "E-00010",
+    "E-00011",
+    "E-00012",
+    "E-00013",
+    "E-00014",
+    "E-00015",
+    "E-00016",
+    "E-00017",
+    "E-00018",
+    "E-00019",
+    "E-00020"
+   ],
+   "summary": "4 document(s) behind TX-2026-0000001 read by code: 21 fact(s), 16 of them carry a conclusion; 0 document(s) unreadable by code.",
+   "data": {}
+  },
+  {
+   "seq": 4,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "probability_changed",
+   "person_id": "U1",
+   "case_id": "C-001",
+   "refs": [
+    "E-00004"
+   ],
+   "summary": "document_control_breach_by_person (x6): 28.6% to 70.6%.",
+   "data": {
+    "likelihood_ratio": "document_control_breach_by_person",
+    "from": 0.285714,
+    "to": 0.705882
+   }
+  },
+  {
+   "seq": 5,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "probability_changed",
+   "person_id": "U1",
+   "case_id": "C-001",
+   "refs": [
+    "E-00017"
+   ],
+   "summary": "document_links_counterparty_to_person (x30): 70.6% to 98.6%.",
+   "data": {
+    "likelihood_ratio": "document_links_counterparty_to_person",
+    "from": 0.705882,
+    "to": 0.986301
+   }
+  },
+  {
+   "seq": 6,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "U1",
+   "case_id": "C-001",
+   "refs": [
+    "E-00004",
+    "E-00007",
+    "E-00008",
+    "E-00015",
+    "E-00016"
+   ],
+   "summary": "Proof level 0 to 1: A control breach is documented: approval recorded by preparer; approval route override; approval set by preparer; prepared and approved by same person.",
+   "data": {
+    "from": 0,
+    "to": 1
+   }
+  },
+  {
+   "seq": 7,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "U1",
+   "case_id": "C-001",
+   "refs": [
+    "E-00002",
+    "E-00003",
+    "E-00005",
+    "E-00009",
+    "E-00012",
+    "E-00013",
+    "E-00017",
+    "E-00018",
+    "E-00019",
+    "E-00020"
+   ],
+   "summary": "Proof level 1 to 2: A document points at the person: the documents name Example Person One under 'Approval recorded by', 'Approved by', 'Changed by', 'Prepared by' and a document ties the counterparty to Example Person One.",
+   "data": {
+    "from": 1,
+    "to": 2
+   }
+  },
+  {
+   "seq": 8,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "U1",
+   "case_id": "C-001",
+   "refs": [
+    "E-00004",
+    "E-00007",
+    "E-00008",
+    "E-00015",
+    "E-00016",
+    "S-00001",
+    "S-00002"
+   ],
+   "summary": "Proof level 2 to 3: The innocent explanation is refuted: the full check of the free register finds nothing that covers this person; the approval route is recorded as 'override', so the entry did not pass the normal workflow.",
+   "data": {
+    "from": 2,
+    "to": 3
+   }
+  },
+  {
+   "seq": 9,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "U1",
+   "case_id": "C-001",
+   "refs": [
+    "E-00017",
+    "E-00018",
+    "E-00019",
+    "E-00020",
+    "E-00004",
+    "E-00007"
+   ],
+   "summary": "Proof level 3 to 4: Two independent sources agree: approval records and the tie between counterparty and person.",
+   "data": {
+    "from": 3,
+    "to": 4
+   }
+  },
+  {
+   "seq": 10,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "document_read",
+   "person_id": "U2",
+   "case_id": "C-001",
+   "refs": [
+    "TX-2026-0000001"
+   ],
+   "summary": "The documents behind TX-2026-0000001 name Example Person Two, who is not on the ledger lines of this case.",
+   "data": {}
+  },
+  {
+   "seq": 11,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "probability_changed",
+   "person_id": "U2",
+   "case_id": "C-001",
+   "refs": [
+    "S-00001"
+   ],
+   "summary": "self_approval (x8): 4.8% to 28.6%.",
+   "data": {
+    "likelihood_ratio": "self_approval",
+    "from": 0.047619,
+    "to": 0.285714
+   }
+  },
+  {
+   "seq": 12,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "probability_changed",
+   "person_id": "U2",
+   "case_id": "C-001",
+   "refs": [
+    "E-00014"
+   ],
+   "summary": "document_links_counterparty_to_person (x30): 28.6% to 92.3%.",
+   "data": {
+    "likelihood_ratio": "document_links_counterparty_to_person",
+    "from": 0.285714,
+    "to": 0.923077
+   }
+  },
+  {
+   "seq": 13,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "U2",
+   "case_id": "C-001",
+   "refs": [
+    "E-00004",
+    "E-00007",
+    "E-00008",
+    "E-00015",
+    "E-00016"
+   ],
+   "summary": "Proof level 0 to 1: A control breach is documented: approval recorded by preparer; approval route override; approval set by preparer; prepared and approved by same person.",
+   "data": {
+    "from": 0,
+    "to": 1
+   }
+  },
+  {
+   "seq": 14,
+   "ts": "2026-01-01T10:00:00+0100",
+   "type": "proof_level_changed",
+   "person_id": "U2",
+   "case_id": "C-001",
+   "refs": [
+    "E-00014"
+   ],
+   "summary": "Proof level 1 to 2: A document points at the person: a document ties the counterparty to Example Person Two.",
+   "data": {
+    "from": 1,
+    "to": 2
+   }
+  }
+ ]
+}
