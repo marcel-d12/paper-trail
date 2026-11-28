@@ -39,6 +39,7 @@ from __future__ import annotations
 import hmac
 import json
 import secrets
+import shutil
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -89,6 +90,8 @@ class Cockpit:
         *,
         live: bool = False,
         readonly: bool = False,
+        rehearsal: bool = False,
+        answers_dir: Path | None = None,
         client: SampleClient | None = None,
         pin: str | None = None,
         cache_dir: Path | None = None,
@@ -99,22 +102,35 @@ class Cockpit:
         self.dataset = self.dataset_dir.name
         if live and readonly:
             raise ValueError("Choose --live or --readonly, not both.")
+        if rehearsal and (live or readonly):
+            raise ValueError("A rehearsal is a mock run: it cannot be combined with --live or --readonly.")
         self.mode = "readonly" if readonly else "live" if live else "mock"
+        # A rehearsal is mock mode that answers from the documents already on disk for this dataset, starting from an
+        # empty ledger of its own: the whole flow (request, documents, proof, ranking) can be practised offline.
+        self.rehearsal = bool(rehearsal)
+        self.answers_dir = Path(answers_dir) if answers_dir else REPO_ROOT / "cache" / "documents" / "live" / self.dataset_dir.name
         self.config = config or load_config()
         self.session_token = secrets.token_urlsafe(24)
         self.pin = pin if pin is not None else (f"{secrets.randbelow(10 ** 6):06d}" if live else None)
         self.switches = {"cortea": False, "llm": False}  # off at every start
         self.lock = threading.Lock()
         self._files: dict[Path, tuple[float, Any]] = {}
-        self.client = client or self._make_client(cache_dir, ledger_path)
         # Rebuilt files: the real folder for the real ledger, a folder of its own for the mock ledger.
-        self.out_dir = self.dataset_dir if self.mode != "mock" else self.dataset_dir / "mock"
+        self.out_dir = self.dataset_dir if self.mode != "mock" else self.dataset_dir / ("rehearsal" if self.rehearsal else "mock")
+        if self.rehearsal and client is None:
+            if self.out_dir.exists():
+                shutil.rmtree(self.out_dir)          # every rehearsal starts from nothing
+            cache_dir = cache_dir or self.out_dir / "cache"
+            ledger_path = ledger_path or self.out_dir / "requests.jsonl"
+        self.client = client or self._make_client(cache_dir, ledger_path)
         self.refresh_lock = threading.Lock()
         self.budget_lock = threading.Lock()
         self.refresh_info: dict[str, Any] = {"possible": (self.dataset_dir / exporter.INPUTS_FILE).exists(),
                                              "last": None, "seconds": None, "error": None}
         self._signature: tuple | None = None
         self.budget_report: dict | None = None
+        if self.rehearsal:
+            self.refresh(wait=True)      # the queue of a rehearsal is ranked from its own empty ledger, not from the real one
 
     def _make_client(self, cache_dir: Path | None, ledger_path: Path | None) -> SampleClient:
         cap = request_cap(self.dataset, self.config)
@@ -122,9 +138,45 @@ class Cockpit:
             transport: Any = LiveTransport(self.dataset, token=env("CORTEA_TOKEN"))
         elif self.mode == "readonly":
             transport = ClosedTransport()
+        elif self.rehearsal:
+            transport = MockTransport(documents=self._answers_on_disk())
         else:
             transport = MockTransport()
         return SampleClient(transport, case=self.dataset, cap=cap, cache_dir=cache_dir, ledger_path=ledger_path)
+
+    def _answers_on_disk(self) -> dict[str, Any]:
+        """The answers already received for this dataset, per entry: what the rehearsal's mock hands out."""
+        answers: dict[str, Any] = {}
+        for path in sorted(self.answers_dir.glob("*.json")) if self.answers_dir.is_dir() else []:
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8")).get("payload")
+            except (OSError, ValueError):
+                continue
+            if isinstance(payload, dict) and payload.get("documents"):
+                answers[path.stem] = payload
+        # The engine names one entry of a case; we may hold another one (a different invoice of the same supplier, a
+        # different pay run of the same employee). In a rehearsal such an entry is answered with the documents of the
+        # held entry of the same subject, and the answer says so. Subjects that stand for a whole process are left out.
+        signals_file = self.dataset_dir / "signals.json"
+        if answers and signals_file.exists():
+            by_subject: dict[tuple[str, str], list[str]] = {}
+            try:
+                signals = json.loads(signals_file.read_text(encoding="utf-8")).get("signals", [])
+            except (OSError, ValueError):
+                signals = []
+            for signal in signals:
+                if signal.get("subject_type") in (None, "process") or not signal.get("subject") or not signal.get("entry_number"):
+                    continue
+                by_subject.setdefault((signal["subject_type"], signal["subject"]), []).append(signal["entry_number"])
+            for entries in by_subject.values():
+                held = next((e for e in entries if e in answers and "rehearsal_stand_in_for" not in answers[e]), None)
+                if held is None:
+                    continue
+                for entry in entries:
+                    if entry not in answers:
+                        answers[entry] = {**answers[held], "rehearsal_stand_in_for": entry,
+                                          "note": f"rehearsal: the documents of {held}, another entry of the same case"}
+        return answers
 
     # ---- files ------------------------------------------------------------------------
 
@@ -360,7 +412,7 @@ class Cockpit:
         documents = self.documents()
         signals = signals_doc["signals"]
         return {
-            "mode": self.mode, "dataset": self.dataset,
+            "mode": self.mode, "rehearsal": self.rehearsal, "dataset": self.dataset,
             "generated_at": run["dataset"]["generated_at"] if run else None,
             "preliminary": not self.config.get("calibrated", False), "config_note": self.config.get("_note", ""),
             "prior_odds": self.config["prior_odds"],

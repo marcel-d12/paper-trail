@@ -22,13 +22,15 @@ def main(argv: list[str]) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--live", action="store_true", help="use the counted API (needs the PIN printed at start)")
     mode.add_argument("--readonly", action="store_true", help="show the real ledger and documents; every send is refused")
+    mode.add_argument("--rehearsal", action="store_true",
+                      help="practise the whole flow offline: a mock that answers from the documents already on disk, from an empty ledger")
     args = parser.parse_args(argv)
 
     dataset_dir = REPO_ROOT / "data" / args.dataset
     if not dataset_dir.is_dir():
         print(f"No dataset folder {dataset_dir}", file=sys.stderr)
         return 2
-    app = Cockpit(dataset_dir, live=args.live, readonly=args.readonly)
+    app = Cockpit(dataset_dir, live=args.live, readonly=args.readonly, rehearsal=args.rehearsal)
     server = make_server(app, args.port)
     print(f"Paper Trail cockpit: http://127.0.0.1:{args.port}/   dataset: {args.dataset}   mode: {app.mode.upper()}")
     if app.mode == "live":
@@ -36,6 +38,9 @@ def main(argv: list[str]) -> int:
         print("Every confirmed send is a real, counted request. Both interface switches start off.")
     elif app.mode == "readonly":
         print("Read-only mode: the real request ledger and documents are shown; this server cannot send anything.")
+    elif app.rehearsal:
+        print("Rehearsal: nothing leaves this machine. Requests are answered from the documents already on disk "
+              f"({len(app.client.transport.documents)} entries), starting from an empty ledger. An entry we never requested answers empty.")
     else:
         print("Mock mode: nothing leaves this machine. --readonly shows the real state, --live uses the counted API.")
     try:

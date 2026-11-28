@@ -58,6 +58,8 @@
   th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .scroll { overflow-x: auto; }
+  /* The list of rules is long: it scrolls inside its card, so that the request queue stays on the first screen. */
+  #s3 { max-height: 330px; overflow-y: auto; }
   .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
   .kv dt { color: var(--muted); } .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); } .small { font-size: 13px; }
@@ -258,10 +260,11 @@ function render() {
   if (!state) return;
   const s = state, live = s.mode === "live", readonly = s.mode === "readonly";
   $("dataset").textContent = s.dataset;
-  $("badge").textContent = live ? "LIVE" : readonly ? "READ ONLY" : "MOCK";
+  $("badge").textContent = live ? "LIVE" : readonly ? "READ ONLY" : s.rehearsal ? "REHEARSAL" : "MOCK";
   $("badge").className = "badge " + (live ? "live" : readonly ? "ro" : "mock");
   $("badge-note").textContent = live ? "Confirmed sends are real, counted requests."
     : readonly ? "The real request ledger and the real documents. This server cannot send anything."
+    : s.rehearsal ? "Nothing leaves this machine. Requests are answered from the documents already on disk, from an empty ledger."
     : "Nothing leaves this machine. Sends go to a mock with its own ledger.";
   $("prelim").innerHTML = s.preliminary ? '<span class="warn">Likelihood ratios are counted on one practice company where a count exists and are first guesses elsewhere.</span>' : "";
 

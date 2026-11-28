@@ -130,6 +130,28 @@ def test_mock_send_shows_up_in_the_mock_ledger_and_in_the_state(tmp_path, serve)
     assert status == 200 and [e["event"] for e in run["request_ledger"]] == ["sent", "received"]
 
 
+def test_a_rehearsal_answers_from_the_documents_on_disk_and_starts_from_nothing(tmp_path):
+    folder = dataset(tmp_path)
+    answers = tmp_path / "answers"
+    answers.mkdir()
+    (answers / "TX-HELD.json").write_text(json.dumps({"transaction_id": "TX-HELD", "payload": {
+        "status": "ready", "documents": [{"document_id": "d-1", "filename": "voucher.csv", "content_type": "text/csv"}]}}), encoding="utf-8")
+    (folder / "rehearsal").mkdir()
+    (folder / "rehearsal" / "left-over.txt").write_text("from an earlier rehearsal", encoding="utf-8")
+    app = Cockpit(folder, rehearsal=True, answers_dir=answers, config=CONFIG)
+    assert app.mode == "mock" and app.rehearsal and app.state()["rehearsal"] is True
+    assert not (folder / "rehearsal" / "left-over.txt").exists()                  # every rehearsal starts from nothing
+    assert app.client.transport.live is False and app.client.ledger_path == folder / "rehearsal" / "requests.jsonl"
+    held = app.client.request(["TX-HELD"], reason="rehearsal", expected="the stored answer")["TX-HELD"]
+    assert [d["document_id"] for d in held["documents"]] == ["d-1"]               # the answer we hold, not a call
+    empty = app.client.request(["TX-NEVER-ASKED"], reason="rehearsal", expected="nothing")["TX-NEVER-ASKED"]
+    assert empty["documents"] == []                                               # an entry we never requested answers empty
+    with pytest.raises(ValueError):
+        Cockpit(folder, rehearsal=True, live=True, config=CONFIG)
+    with pytest.raises(ValueError):
+        Cockpit(folder, rehearsal=True, readonly=True, config=CONFIG)
+
+
 def test_usage_is_refused_in_mock_mode_and_page_carries_the_token(tmp_path, serve):
     app = mock_app(tmp_path)
     base = serve(app)
