@@ -67,16 +67,22 @@ export function Scatter() {
     const rows = Math.min(columns.length, ROWS);
     columns.forEach(([cx, links], i) => {
       const row = rows <= 1 ? 0 : (i % rows) - (rows - 1) / 2;
-      const top = links[0]!;
-      const name = nameOf(top);
+      // One label names every person of the stack (up to three), so that two persons at the same
+      // position are both readable; a person with several cases here is named once with the count.
+      const inStack = new Map<string, ReplayLink[]>();
+      for (const link of links) inStack.set(link.person_id, [...(inStack.get(link.person_id) ?? []), link]);
+      const named = [...inStack.values()].map((mine) => {
+        const first = mine[0]!;
+        const name = nameOf(first);
+        if (mine.length > 1) return `${name} (${mine.length} cases)`;
+        return (casesPerPerson.get(first.person_id) ?? 0) > 1 ? `${name} · ${first.case_id}` : name;
+      });
       stacks.push({
         key: `${level}:${cx}`,
         cx,
         cy: bandTop(level) + BAND / 2 + row * 15,
         links,
-        label:
-          ((casesPerPerson.get(top.person_id) ?? 0) > 1 ? `${name} · ${top.case_id}` : name) +
-          (links.length > 1 ? ` + ${links.length - 1} more` : ""),
+        label: named.slice(0, 3).join(", ") + (named.length > 3 ? ` + ${named.length - 3} more persons` : ""),
       });
     });
   }
