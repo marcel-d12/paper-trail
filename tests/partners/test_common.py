@@ -110,35 +110,18 @@ def test_urllib_layer_never_follows_a_redirect():
     assert sum(isinstance(h, urllib.request.HTTPRedirectHandler) for h in common.OPENER.handlers) == 1
 
 
-def test_urllib_layer_reports_a_local_redirect_as_an_answer(monkeypatch):
-    """End to end over the loopback interface: the opener hands back the 307 instead of following it."""
-    import http.server
-    import threading
+def test_a_redirect_reaches_the_caller_as_an_answer():
+    """urllib's own dispatch, without a socket: nobody follows the 307, so it surfaces as an HTTP error status."""
+    import email.message
+    import io
 
-    monkeypatch.undo()  # this one test needs real sockets, and it only ever talks to 127.0.0.1
-    monkeypatch.setenv("no_proxy", "127.0.0.1")
-    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
-    hits = []
-
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def do_POST(self):
-            hits.append((self.path, self.headers.get("X-Api-Key")))
-            self.send_response(307)
-            self.send_header("Location", f"http://127.0.0.1:{self.server.server_address[1]}/elsewhere")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-
-        def log_message(self, *args):
-            pass
-
-    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.handle_request, daemon=True).start()
-    try:
-        status, headers, raw = common.urllib_http("POST", f"http://127.0.0.1:{server.server_address[1]}/start", {"X-Api-Key": "k"}, b"{}", 5.0)
-    finally:
-        server.server_close()
-    assert status == 307 and {k.lower(): v for k, v in headers.items()}["location"].endswith("/elsewhere")
-    assert hits == [("/start", "k")]  # the key was not carried to the second address
+    request = urllib.request.Request("https://example.invalid/a", data=b"{}", method="POST", headers={"X-Api-Key": "k"})
+    headers = email.message.Message()
+    headers["Location"] = "https://elsewhere.invalid/b"
+    for code in (302, 307, 308):
+        with pytest.raises(urllib.error.HTTPError) as caught:
+            common.OPENER.error("http", request, io.BytesIO(b""), code, "Redirect", headers)
+        assert caught.value.code == code and caught.value.headers["Location"] == "https://elsewhere.invalid/b"
 
 
 def test_retry_after_reads_seconds_and_dates():

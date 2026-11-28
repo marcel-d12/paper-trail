@@ -9,14 +9,17 @@ code, needs a vision read"). The model copies, code decides:
 * Code keeps a field only if its value stands in its own quote, and if the
   field is confirmed from outside that read: either the value is an amount
   equal to a ledger amount passed in (``matches_ledger``; these amounts are
-  never sent to the model), or the whole quote stands in read 2
+  never sent to the model), or the whole quote stands on one line of read 2
   (``second_independent_read``): a second, differently worded request for a
   plain transcription, answered by another model when the chain has one.
 * Everything else is dropped and listed with the reason. Amounts are parsed
   by code from the printed value; no number the model typed is used.
 
 A ledger match confirms an amount, not the words around it. Evidence that names
-a person should therefore rest on ``second_independent_read``.
+a person should therefore rest on ``second_independent_read``. A field's key is
+the model's label for the value; code vouches for it only where
+``label_before_value`` is true, that is where the label is printed directly
+before the value in the quote.
 
 **``defend(case_facts)``** is the defender pass: the model argues the strongest
 innocent explanation for an accusation and names the document that would
@@ -495,7 +498,8 @@ class GeminiReader:
             else:
                 candidates.append((field, ledger_match(value, ledger)))
 
-        transcript, second_note = None, "no second read was made"
+        transcript: list[str] | None = None   # the lines of read 2, each in its comparison form
+        second_note = "no second read was made"
         if second_read and any(matched is None for _, matched in candidates):
             second = self._generate("transcript", cache_key(content, TRANSCRIPT_PROMPT, TRANSCRIPT_SCHEMA),
                                     document_parts(content, mime, TRANSCRIPT_PROMPT), TRANSCRIPT_SCHEMA,
@@ -505,16 +509,20 @@ class GeminiReader:
             else:
                 reads.append({"read": "transcript", "model": second["model"], "cached": second["cached"]})
                 if second["data"]["readable"]:
-                    transcript = _compact("\n".join(str(line) for line in second["data"]["lines"]))
-                    second_note = "the quote does not stand in the second read"
+                    transcript = [_compact(str(line)) for line in second["data"]["lines"]]
+                    second_note = "the quote does not stand on one line of the second read"
                 else:
                     second_note = "the second read calls the document not readable"
+
+        def on_one_line(text: str) -> bool:
+            """Line by line, never across lines: a row of labels above a row of values is not a pair."""
+            return transcript is not None and len(text) >= MIN_QUOTE and any(text in line for line in transcript)
 
         fields = []
         for field, matched in candidates:
             quote = _compact(field["quote"])
-            in_second = transcript is not None and len(quote) >= MIN_QUOTE and quote in transcript
-            confirmed = [name for name, holds in (("matches_ledger", matched is not None), ("second_independent_read", in_second)) if holds]
+            confirmed = [name for name, holds in (("matches_ledger", matched is not None),
+                                                  ("second_independent_read", on_one_line(quote))) if holds]
             if not confirmed:
                 too_short = transcript is not None and len(quote) < MIN_QUOTE
                 why = "the quote is too short for a second read to confirm" if too_short else second_note
@@ -524,11 +532,12 @@ class GeminiReader:
             amount = matched if matched is not None else readings[0] if len(readings) == 1 else None
             label = _compact(field["key"])
             fields.append({**field, "amount": None if amount is None else format(amount, "f"),
-                           "label_in_quote": bool(label) and label in quote,
+                           # the printed label stands directly before the value: "A: x B: y" pairs A with x only
+                           "label_before_value": bool(label) and label + _compact(field["value"]) in quote,
                            "confirmed_by": confirmed, "verification": {"method": confirmed[0], "usable": True}})
         title = " ".join(str(first["data"].get("title") or "").split())
-        title = title if transcript is not None and _compact(title) and _compact(title) in transcript else ""
-        return {"status": "ok", "document": document, "title": title, "fields": fields, "dropped": dropped, "reads": reads}
+        return {"status": "ok", "document": document, "title": title if on_one_line(_compact(title)) else "",
+                "fields": fields, "dropped": dropped, "reads": reads}
 
     def describe_read(self, path: Path | str) -> list[dict]:
         """The requests a read can cause (the second only if a field needs it), for a dry run. Sends nothing."""
@@ -597,15 +606,19 @@ def _dropped(field: dict, reason: str) -> dict:
 def as_document(result: dict, filename: str | None = None, content_type: str = ""):
     """A read as an ``engine.documents.Document``, so ``engine.facts`` can work on it like on any other.
 
-    Only fields whose label stands on the same printed line as the value are passed on: the facts
-    are driven by labels, and a label from elsewhere on the page is the model's reading, not a quote.
+    Only fields whose printed label stands directly before the value are passed on: the facts are
+    driven by labels, and a label from elsewhere on the page is the model's reading, not a quote.
+
+    The ``Document`` cannot say how a field was confirmed. Evidence built from it must take its
+    ``verification.method`` from the read (``matches_ledger`` or ``second_independent_read``), not
+    the ``copied_from_text`` that holds for documents code has read itself.
     """
     from engine.documents import READ, UNREADABLE, Document, Field
 
     document = result.get("document") or {}
     fields = [Field(key=f["key"], value=f["value"], line=0, kind="pair", unit="page", locator=str(f["page"] or ""),
                     quote=f["quote"], parts=[f["value"]])
-              for f in result.get("fields") or [] if f["label_in_quote"]]
+              for f in result.get("fields") or [] if f["label_before_value"]]
     path = str(document.get("path") or "")
     return Document(path=path, filename=filename or Path(path).name, content_type=content_type or str(document.get("mime_type") or ""),
                     status=READ if fields else UNREADABLE, title=str(result.get("title") or ""), fields=fields)

@@ -325,8 +325,9 @@ class GradiumVoice:
             approved_by_marcel: bool = False) -> dict:
         """Hear the question, let the caller answer it, speak the answer.
 
-        One approval covers both sends: the recording, and the text ``answer`` returns for it.
-        If only the speech fails, the text answer is still returned ("text_only").
+        One approval covers both sends: the recording, and the answer text, which does not exist yet
+        when the go is given. Where each send needs its own go, call ``transcribe`` and ``speak``
+        separately. If only the speech fails, the text answer is still returned ("text_only").
         """
         heard = self.transcribe(question_audio, input_format=input_format, approved_by_marcel=approved_by_marcel)
         if heard["status"] != "ok":

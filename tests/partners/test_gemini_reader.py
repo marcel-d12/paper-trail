@@ -155,16 +155,17 @@ def test_read_keeps_only_what_the_ledger_or_a_second_read_confirms(tmp_path, key
 
     assert kept["Approved by"] == {
         "key": "Approved by", "value": "Jane Doe (U-17)", "quote": "Approved by: Jane Doe (U-17)", "page": 1, "amount": None,
-        "label_in_quote": True, "confirmed_by": ["second_independent_read"],
+        "label_before_value": True, "confirmed_by": ["second_independent_read"],
         "verification": {"method": "second_independent_read", "usable": True}}
     assert kept["Total"]["confirmed_by"] == ["matches_ledger", "second_independent_read"]
     assert kept["Total"]["verification"] == {"method": "matches_ledger", "usable": True}
     assert kept["Total"]["amount"] == "1190.00" and kept["Total"]["page"] == 1   # an image has one page, whatever the model says
     assert kept["Invoice no."]["amount"] is None
-    assert kept["[stamp]"]["label_in_quote"] is False and kept["[stamp]"]["confirmed_by"] == ["second_independent_read"]
+    assert kept["[stamp]"]["label_before_value"] is False and kept["[stamp]"]["confirmed_by"] == ["second_independent_read"]
+    assert kept["Total"]["label_before_value"] and kept["Invoice no."]["label_before_value"]
 
     assert dropped["Bank"]["reason"] == "the value does not stand in its own quote"
-    assert dropped["Supplier"]["reason"] == "no ledger amount matches and the quote does not stand in the second read"
+    assert dropped["Supplier"]["reason"] == "no ledger amount matches and the quote does not stand on one line of the second read"
     assert all(d["verification"] == {"method": "unverified", "usable": False} for d in result["dropped"])
     assert result["reads"] == [{"read": "fields", "model": LITE, "cached": False}, {"read": "transcript", "model": LITE, "cached": False}]
 
@@ -243,6 +244,34 @@ def test_malformed_fields_and_short_quotes_are_dropped(tmp_path, key, scan):
         "no ledger amount matches and the quote is too short for a second read to confirm"]   # "1" stands in any transcript
 
 
+def test_two_pairs_on_one_line_are_not_mixed_up(tmp_path, key, scan):
+    """ "Prepared by: A  Approved by: B": only the label printed directly before a value belongs to it."""
+    line = "Prepared by: John Roe (U-3) Approved by: Jane Doe (U-17)"
+    fields = {"readable": True, "title": "", "fields": [
+        {"key": "Approved by", "value": "John Roe (U-3)", "quote": line, "page": 1},     # the model paired them wrongly
+        {"key": "Prepared by", "value": "John Roe (U-3)", "quote": line, "page": 1},
+        {"key": "Approved by", "value": "Jane Doe (U-17)", "quote": line, "page": 1}]}
+    reader, _, _ = make(tmp_path, said(fields), said({"readable": True, "lines": [line]}))
+    result = reader.read_document(scan, approved_by_marcel=True)
+    assert [(f["key"], f["value"], f["label_before_value"]) for f in result["fields"]] == [
+        ("Approved by", "John Roe (U-3)", False), ("Prepared by", "John Roe (U-3)", True), ("Approved by", "Jane Doe (U-17)", True)]
+    passed_on = [(f.key, f.value) for f in gemini.as_document(result).fields]
+    assert passed_on == [("Prepared by", "John Roe (U-3)"), ("Approved by", "Jane Doe (U-17)")]
+
+
+def test_a_row_of_labels_above_a_row_of_values_confirms_no_pair(tmp_path, key, scan):
+    """The second read is compared line by line: a quote must not be pieced together from two lines."""
+    fields = {"readable": True, "title": "Approved by Jane", "fields": [
+        {"key": "Approved by", "value": "Jane Doe (U-17)", "quote": "Approved by: Jane Doe (U-17)", "page": 1},
+        {"key": "Prepared by", "value": "Jane Doe (U-17)", "quote": "Jane Doe (U-17) John Roe (U-3)", "page": 1}]}
+    table = {"readable": True, "lines": ["Prepared by   Approved by", "Jane Doe (U-17)   John Roe (U-3)"]}
+    reader, _, _ = make(tmp_path, said(fields), said(table))
+    result = reader.read_document(scan, approved_by_marcel=True)
+    assert by_key(result["dropped"])["Approved by"]["reason"].endswith("the quote does not stand on one line of the second read")
+    assert [(f["key"], f["label_before_value"]) for f in result["fields"]] == [("Prepared by", False)]   # a real line, but no printed pair
+    assert gemini.as_document(result).fields == [] and result["title"] == ""   # the heading spans two lines too
+
+
 def test_pdf_pages_are_checked_against_the_file(tmp_path, key):
     from pypdf import PdfWriter
 
@@ -301,6 +330,7 @@ def test_a_read_becomes_a_document_the_engine_can_use(tmp_path, key, scan):
     document = gemini.as_document(result, content_type="image/png")
     assert document.status == READ and document.title == "INVOICE" and document.filename == "scan.png"
     assert [f.key for f in document.fields] == ["Approved by", "Total", "Invoice no."]   # the stamp has no printed label
+    assert "verification.method" in gemini.as_document.__doc__   # the caller must carry the provenance over
     approved = document.get("approved by")
     assert (approved.value, approved.quote, approved.unit, approved.locator, approved.kind) == (
         "Jane Doe (U-17)", "Approved by: Jane Doe (U-17)", "page", "1", "pair")
