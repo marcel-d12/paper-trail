@@ -30,7 +30,8 @@ select r.entry_number as entry_number, r.prep_id as user_id, r.amt as amount,
               ' by journal, prepared by ', r.prep, if(r.appr != '', concat(', approved by ', r.appr), ''), '; ',
               toString((select k from base)), ' of the company''s ', toString((select n from base)),
               ' reclassification journals out of cost accounts end in fixed assets; the typical reclassification between cost accounts is ',
-              toString(round((select m from med), 2)), ' (MAD ', toString(round((select mad from base), 2)), ')') as detail,
+              ifNull(toString(round((select m from med), 2)), 'not measurable: there is none'), ' (MAD ',
+              ifNull(toString(round((select mad from base), 2)), 'none'), ')') as detail,
        toUInt8(c.file != '') as exonerated,
        if(c.file != '', concat('the entry is cited in ', c.file), 'no company record cites this entry') as exoneration
 from reclass r left join cited c on c.entry_number = r.entry_number

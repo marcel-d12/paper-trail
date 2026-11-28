@@ -421,6 +421,10 @@ def run(dataset_dir: Path) -> dict:
             if untested:
                 meta["exoneration_limited"] = "; ".join(untested)
             for row in rows:
+                for text in ("detail", "exoneration", "subject"):   # a NULL from an empty base must not break the run file
+                    if row[text] is None:
+                        row[text] = "" if text == "subject" else "not stated by the rule (a figure it needs is missing in this dataset)"
+                        meta["null_text"] = meta.get("null_text", 0) + 1
                 if untested and not row["exonerated"]:
                     row["exoneration"] = f"{row['exoneration']} (exoneration not fully testable: {'; '.join(untested)})"
                 signals.append({"rule": path.stem, **{c: row[c] for c in COLUMNS}, "line": row["line"],

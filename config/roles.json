@@ -348,7 +348,7 @@
       "optional": true
     },
     "fixed_assets": {
-      "include": "property and equipment|property, plant|fixed asset|\\bequipment\\b|machinery|\\bbuildings?\\b|\\bland\\b|vehicles?|sachanlagen|capital work",
+      "include": "property and equipment|property, plant|fixed asset|\\bequipment\\b|machinery|\\bbuildings?\\b|\\bland\\b|vehicles?|sachanlagen|capital work|(projects|construction|assets) in progress|\\bcip\\b",
       "exclude": "depreciation|accumulated|tax|rent|expense|repairs|maintenance|lease"
     },
     "payroll_expense": {
