@@ -86,7 +86,8 @@
   },
   "export": {
     "max_signals_per_case": 25,
-    "max_cleared_cases": 80
+    "max_cleared_cases": 80,
+    "max_signals_per_rule": 5000
   },
   "damage_weight": {
     "exponent": 0.25,

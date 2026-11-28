@@ -411,6 +411,10 @@ def run(dataset_dir: Path) -> dict:
             bad = {r["subject_type"] for r in rows} - SUBJECT_TYPES
             if bad:
                 raise ValueError(f"unknown subject_type {sorted(bad)}")
+            limit = int(config.get("export", {}).get("max_signals_per_rule", 0) or 0)
+            if limit and len(rows) > limit:     # a rule that flags this much does not discriminate here: keep the largest open ones
+                meta["capped"] = f"{len(rows)} rows returned, the {limit} largest kept (open ones first)"
+                rows = sorted(rows, key=lambda r: (int(r["exonerated"] or 0), -abs(float(r["amount"] or 0)), str(r["entry_number"])))[:limit]
             untested = missing_needs(meta.get("uses", ""), available)  # records the exoneration test would need
             if untested:
                 meta["exoneration_limited"] = "; ".join(untested)
@@ -491,7 +495,8 @@ def summary(result: dict) -> str:
     for rule in result["report"]["rules"]:
         lines.append(f"{rule['rule']:<30} {rule['status']:<13} {rule.get('candidates', ''):>6} candidates "
                      f"{rule.get('exonerated', ''):>6} exonerated {rule.get('open', ''):>6} open "
-                     f"in {rule.get('open_cases', ''):>4} cases  {'RULE FAILED: ' if rule.get('failed') else ''}{rule.get('error', '')}")
+                     f"in {rule.get('open_cases', ''):>4} cases  {'RULE FAILED: ' if rule.get('failed') else ''}{rule.get('error', '')}"
+                     f"{'  CAPPED: ' + rule['capped'] if rule.get('capped') else ''}")
     lines.append(f"dropped (ledger line did not resolve): {result['report'].get('dropped_unresolved', 0)}")
     return "\n".join(lines)
 
