@@ -328,7 +328,7 @@ def referenced_entries(documents: Iterable[Document], pattern: re.Pattern) -> se
 
 def lookup_entries(ledger_path: Path, wanted: set[str], dataset_dir: Path | None = None) -> dict[str, dict]:
     """First line of each wanted entry: physical line, verbatim text and the columns found by tolerant name."""
-    from engine.load import open_text
+    from engine.parse import open_text  # not the loader: this also runs inside the cockpit, which has no database
 
     if not wanted or ledger_path is None or not Path(ledger_path).exists():
         return {}

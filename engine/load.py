@@ -26,6 +26,7 @@ from pathlib import Path
 from engine import db
 from engine.parse import (
     html_text_lines, parse_date, parse_decimal, parse_record_csv, pick_date_format, snake, split_account, unique_names,
+    open_text,
 )
 
 BATCH = 100_000  # rows buffered per table before a flush
@@ -65,12 +66,6 @@ def find_records(folder: Path) -> Path | None:
                 if target.resolve() in dest.parents or dest == target.resolve():
                     zf.extract(member, target)
     return target
-
-
-def open_text(path: Path) -> io.TextIOBase:
-    if path.name.endswith(".gz"):
-        return gzip.open(path, "rt", encoding="utf-8-sig", newline="")
-    return path.open("r", encoding="utf-8-sig", newline="")
 
 
 def read_text(path: Path) -> str:
