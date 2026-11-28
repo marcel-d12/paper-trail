@@ -299,6 +299,15 @@ def _is_none(value: str) -> bool:
     return value.strip().lower() == NONE_RECORDED
 
 
+NO_RECEIPT_WORDS = ("no receipt", "not required", "without receipt", "none", "n/a", "not applicable", "missing", "lost")
+
+
+def is_receipt_reference(value: str | None) -> bool:
+    """Does this cell name a receipt (a reference with a number in it), or does it say that there is none?"""
+    text = norm_text(value)
+    return bool(text) and text != "-" and any(ch.isdigit() for ch in text) and not any(w in text for w in NO_RECEIPT_WORDS)
+
+
 def _days(value: str) -> int | None:
     """A number of days out of a terms value such as '30 days', 'net 30' or '5'; None when it is not one."""
     found = re.fullmatch(r"(?:net\s*)?(\d{1,3})(?:\s*days?)?(?:\s*net)?", value.strip().lower())
@@ -609,7 +618,10 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                             f"{title}: a line claims {r[claimed_col].value} against a receipt of {r[receipt_amount].value}.", RECEIPT,
                             claimed=str(claimed), receipt=str(receipt), receipt_locator=r[receipt_amount].locator,
                             receipt_quote=r[receipt_amount].quote)
-                if receipt_ref and receipt_ref in r and r[receipt_ref].value.strip() not in ("-", ""):
+                # A receipt is claimed twice only if two lines name the same receipt. A line without one says so in this
+                # column ("no receipt required", "none", "n/a"): the same words on two lines are two lines without a
+                # receipt, not one receipt. A reference carries a number.
+                if receipt_ref and receipt_ref in r and is_receipt_reference(r[receipt_ref].value):
                     number_of_receipt = norm_text(r[receipt_ref].value)
                     if number_of_receipt in seen_receipts:
                         add("control", "same_receipt_claimed_twice", r[receipt_ref],

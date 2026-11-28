@@ -1800,3 +1800,21 @@ def test_the_credit_note_row_refutes_only_with_the_same_two_halves_and_stays_a_l
     other = sale(overridden="Example Person Two (U2)", contract=NO_CONTRACT, history=False, extra=credit)
     for user in ("U1", "U2"):
         assert row(proof.assess(user, other, rules=["credit_after_year_end"]), "credit_note")["outcome"] == proof.UNDECIDED, user
+
+
+def test_two_lines_without_a_receipt_are_not_one_receipt_claimed_twice():
+    """On the synthetic companies a claim form writes 'no receipt required' into the receipt column of an allowance line;
+    two such lines made an innocent claimant look proven."""
+    from engine.facts import is_receipt_reference
+    form = ("Record,Expense claim\nEmployee,Example Person One (U1)\n\nLine,Merchant,Claimed,Receipt amount,Receipt no\n"
+            "1,Per diem,40.00,40.00,{first}\n2,Per diem,40.00,40.00,{second}\n")
+    for words in ("no receipt required", "None", "n/a", "-", "not required (allowance 2)"):
+        facts = facts_of({"claim-1.csv": form.format(first=words, second=words)})
+        assert "same_receipt_claimed_twice" not in codes(facts), words
+        result = proof.assess("U1", facts, rules=["expense_claims"], subject_user="U1", person_name="Example Person One")
+        assert result["level"] < 3 and result["explanation"]["outcome"] != proof.REFUTED, words
+    # the same receipt number on two lines is what it always was
+    twice = facts_of({"claim-1.csv": form.format(first="R-78", second="R-78")})
+    assert "same_receipt_claimed_twice" in codes(twice)
+    assert is_receipt_reference("R-78") and is_receipt_reference("2026/0041") and not is_receipt_reference("no receipt required")
+    assert not is_receipt_reference("") and not is_receipt_reference(None) and not is_receipt_reference("receipt lost, see note 3")
