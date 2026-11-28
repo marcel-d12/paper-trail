@@ -1032,7 +1032,8 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
                 holder = holder or next((u for u, row in ctx.staff.items() if norm_text(row.get("name")) in others), None)
                 # the bank's own record of exactly this account says who holds it: the second document of this fact
                 record = holder_of_account(documents, f.value)
-                held_by = record[2].value if record and norm_text(record[2].value) != own else None
+                named = PERSON_VALUE.match(record[2].value) if record else None
+                held_by = record[2].value if record and norm_text(named.group("name") if named else record[2].value) != own else None
                 fact = Fact(type="link" if holder else "control", code="pay_account_held_by_other", label=f.key, value=f.value,
                             statement=f"{document.title or document.filename}: the pay of {ctx.name_of(subject_user)} goes to account {f.value}, "
                                       + (f"which {record[1].title or record[1].filename} holds for '{held_by}', not for the employee."
@@ -1051,8 +1052,8 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
                 # holder belongs to them. Stated only for this conjunction, never for a change to a record by itself.
                 for change in [c for c in facts if c.code in RECORD_ACT_CODES and c.person_id and c.person_id != subject_user]:
                     about = ctx.person((change.detail or {}).get("record"))
-                    if about not in (None, subject_user):
-                        continue                              # the change is on another person's record
+                    if about not in (None, subject_user) or (record and not held_by):
+                        continue                              # another person's record; or the bank itself names the employee as holder
                     acted = Fact(**{**change.as_dict(), "type": "control", "code": "acted_on_record_paid_to_another", "family": CONTROL,
                                     "statement": f"{change.statement.rstrip('.')}; the pay of {ctx.name_of(subject_user)} goes to account "
                                                  f"{f.value}, held by '{held_by or others[0]}', not by the employee.",

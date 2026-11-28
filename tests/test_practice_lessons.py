@@ -1080,6 +1080,7 @@ def test_who_created_a_record_paid_to_another_holder_is_named_and_their_personne
     # a bank or status change on such a record is the same kind of act; a record paid to the employee's own account is none
     changed = ghost(field="payroll_bank_ref", new="ACCT-000111222")
     assert one(changed, "acted_on_record_paid_to_another").detail["act"] == "payroll_record_changed"
+    assert not {"acted_on_record_paid_to_another", "pay_account_held_by_other"} & codes(ghost(holder="Example Person One (U1)"))
     own = ghost(holder="Example Person One")
     assert "employee_record_created_by" in codes(own) and not {"acted_on_record_paid_to_another", "pay_account_held_by_other"} & codes(own)
     assert proof.assess("U2", own, rules=["pay_far_above_peers"], subject_user="U1")["explanation"]["follow_up"] == "none"
