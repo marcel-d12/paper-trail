@@ -1,0 +1,358 @@
+"""The local cockpit: one page that shows the pipeline and holds the only send button.
+
+The server reads files only (load report, signals, run file, request ledger and
+the document cache). It never talks to ClickHouse and never to a language model.
+
+Sending a document request is the one thing here that leaves the machine, so it
+is fenced in:
+
+* the server binds to 127.0.0.1 only;
+* the default is a mock transport with its own ledger and cache; the counted
+  API is used only when the server was started with ``--live``;
+* both interface switches are off at every start;
+* a send needs the per-start session token that only the served page carries,
+  the Cortea switch on, a transaction ID that is in the ranked queue, and in
+  live mode the PIN printed in the server's terminal;
+* only then ``SampleClient.request(..., approved_by_marcel=True)`` is called:
+  the click on "Confirm and send" is Marcel's approval, one transaction ID at a time.
+
+There is no accusation endpoint in this version.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import secrets
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from engine.config import load_config, request_cap
+from engine.env import env
+from sampling.client import HOST_FILE, PLACEHOLDER_SUFFIX, LiveTransport, MockTransport, SampleClient
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PAGE = Path(__file__).resolve().parent / "cockpit.html"
+SEND_PATH = "/api/send/request"
+
+
+class Refused(Exception):
+    """A request the cockpit will not carry out; ``status`` is the HTTP status."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class Cockpit:
+    def __init__(
+        self,
+        dataset_dir: Path,
+        *,
+        live: bool = False,
+        client: SampleClient | None = None,
+        pin: str | None = None,
+        cache_dir: Path | None = None,
+        ledger_path: Path | None = None,
+        config: dict | None = None,
+    ) -> None:
+        self.dataset_dir = Path(dataset_dir)
+        self.dataset = self.dataset_dir.name
+        self.mode = "live" if live else "mock"
+        self.config = config or load_config()
+        self.session_token = secrets.token_urlsafe(24)
+        self.pin = pin if pin is not None else (f"{secrets.randbelow(10 ** 6):06d}" if live else None)
+        self.switches = {"cortea": False, "llm": False}  # off at every start
+        self.lock = threading.Lock()
+        self._files: dict[Path, tuple[float, Any]] = {}
+        self.client = client or self._make_client(cache_dir, ledger_path)
+
+    def _make_client(self, cache_dir: Path | None, ledger_path: Path | None) -> SampleClient:
+        cap = request_cap(self.dataset, self.config)
+        if self.mode == "live":
+            transport: Any = LiveTransport(self.dataset, token=env("CORTEA_TOKEN"))
+        else:
+            transport = MockTransport()
+        return SampleClient(transport, case=self.dataset, cap=cap, cache_dir=cache_dir, ledger_path=ledger_path)
+
+    # ---- files ------------------------------------------------------------------------
+
+    def _json(self, name: str) -> Any | None:
+        path = self.dataset_dir / name
+        if not path.exists():
+            return None
+        mtime = path.stat().st_mtime
+        cached = self._files.get(path)
+        if cached and cached[0] == mtime:
+            return cached[1]
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self._files[path] = (mtime, data)
+        return data
+
+    def ledger_entries(self) -> list[dict]:
+        return [e for e in self.client.ledger() if e.get("case") == self.dataset]
+
+    def run_file(self) -> dict | None:
+        """The run file with the request ledger of the active mode."""
+        run = self._json("run.json")
+        if run is None:
+            return None
+        return {**run, "request_ledger": self.ledger_entries(), "request_cap": self.client.cap}
+
+    def documents(self) -> list[dict]:
+        out = []
+        for path in sorted(self.client.cache_dir.glob("*.json")):
+            stored = json.loads(path.read_text(encoding="utf-8"))
+            payload = stored.get("payload") or {}
+            docs = payload.get("documents") if isinstance(payload, dict) else None
+            out.append({
+                "transaction_id": stored.get("transaction_id"),
+                "status": (payload.get("status") if isinstance(payload, dict) else None) or ("mock" if self.mode == "mock" else "stored"),
+                "note": payload.get("note") if isinstance(payload, dict) else None,
+                "documents": [{k: d.get(k) for k in ("document_id", "filename", "content_type", "bytes", "local_path")}
+                              for d in (docs or []) if isinstance(d, dict)],
+                "unavailable": payload.get("unavailable", []) if isinstance(payload, dict) else [],
+            })
+        return out
+
+    # ---- state for the page -----------------------------------------------------------
+
+    def state(self) -> dict:
+        report = self._json("load_report.json") or {}
+        signals_doc = self._json("signals.json") or {"report": {"rules": []}, "signals": []}
+        run = self._json("run.json")
+        notes = self._json("run_notes.json") or {}
+        counted = self.client.counted_ids()
+        host = HOST_FILE.read_text(encoding="utf-8").strip() if HOST_FILE.exists() else ""
+
+        checks = (report.get("checks") or {})
+        ledger_check = checks.get("ledger") or {}
+        totals = ledger_check.get("totals") or {}
+        tb = checks.get("trial_balances") or {}
+        refs = (checks.get("entry_references") or {}).get("columns") or []
+        row_counts = checks.get("row_counts") or {}
+        data_checks = []
+        if report:
+            data_checks = [
+                {"name": "Row counts match the files", "ok": all(v.get("ok") for v in row_counts.values()),
+                 "detail": f"{len(row_counts)} tables"},
+                {"name": "Debits equal credits", "ok": bool(ledger_check.get("sums_to_zero")),
+                 "detail": f"debit {totals.get('debit')}, credit {totals.get('credit')}"},
+                {"name": "Every entry balances", "ok": (ledger_check.get("unbalanced_entries") or {}).get("count") == 0,
+                 "detail": f"{(ledger_check.get('unbalanced_entries') or {}).get('count')} unbalanced entries"},
+                {"name": "Trial balances agree with the ledger", "ok": tb.get("difference_count") == 0,
+                 "detail": f"{tb.get('files')} files, {tb.get('rows_compared')} rows, {tb.get('difference_count')} differences"},
+                {"name": "Entry references in the records resolve", "ok": all(not c.get("not_found") for c in refs),
+                 "detail": f"{sum(c.get('refs', 0) for c in refs)} references in {len(refs)} tables"},
+                {"name": "Entry numbers without gaps",
+                 "ok": all(s.get("missing_numbers") == 0 for s in (ledger_check.get("sequences") or {}).get("entry_number", [])),
+                 "detail": "sequence check"},
+            ]
+        data = {
+            "loaded": bool(report),
+            "ledger_lines": totals.get("line_count"),
+            "entries": (ledger_check.get("distinct_values") or {}).get("entry_number"),
+            "first_date": totals.get("first_date"), "last_date": totals.get("last_date"),
+            "preparers": (ledger_check.get("distinct_values") or {}).get("preparer_id"),
+            "record_files": (report.get("records") or {}).get("files"),
+            "documents_with_text": len((report.get("records") or {}).get("documents") or {}),
+            "tables": len(report.get("tables") or {}),
+            "checks": data_checks,
+            "not_testable": report.get("not_testable") or [],
+        }
+
+        queue, proof, cases_open, cases_cleared = [], [], 0, 0
+        thresholds = self.config["thresholds"]
+        if run:
+            thresholds = run["thresholds"]
+            cases = {c["case_id"]: c for c in run["cases"]}
+            persons = {p["person_id"]: p for p in run["persons"]}
+            cases_open = sum(c["queue"] == "fraud_candidate" for c in run["cases"])
+            cases_cleared = sum(c["queue"] == "cleared" for c in run["cases"])
+            case_of_entry: dict[str, str] = {}
+            for s in run["signals"]:
+                for src in s["sources"]:
+                    if src.get("transaction_id"):
+                        case_of_entry.setdefault(src["transaction_id"], s["case_id"])
+            links_by_case: dict[str, list[dict]] = {}
+            for link in run["person_case_links"]:
+                links_by_case.setdefault(link["case_id"], []).append(link)
+            for rank, item in enumerate(run["next_requests"], start=1):
+                case_id = case_of_entry.get(item["transaction_id"])
+                open_links = [l for l in links_by_case.get(case_id, []) if l["status"] != "cleared"]
+                best = max(open_links, key=lambda l: l["suspicion"]["posterior_probability"], default=None)
+                queue.append({
+                    "rank": rank, "transaction_id": item["transaction_id"], "case_id": case_id,
+                    "case_title": cases[case_id]["title"] if case_id in cases else "",
+                    "kind": cases[case_id]["kind"] if case_id in cases else "",
+                    "probability": item["expected_gain"], "cost": item["cost"],
+                    "reason": item["reason"], "expected": item["expected"],
+                    "calculation": best["suspicion"] if best else None,
+                    "on_the_lines": [persons[l["person_id"]]["name"] for l in open_links if l["person_id"] in persons],
+                    "flagged_amount": (cases[case_id]["amount"] or {}).get("net") if case_id in cases else None,
+                    "already_sent": item["transaction_id"] in counted,
+                })
+            for link in sorted(run["person_case_links"], key=lambda l: -l["suspicion"]["posterior_probability"]):
+                person = persons.get(link["person_id"], {})
+                proof.append({
+                    "person": person.get("name"), "employee_number": person.get("employee_number"), "role": person.get("role"),
+                    "case_id": link["case_id"], "case_title": cases[link["case_id"]]["title"],
+                    "probability": link["suspicion"]["posterior_probability"], "proof_level": link["proof_level"],
+                    "status": link["status"], "cleared_reason": link["cleared_reason"],
+                })
+
+        documents = self.documents()
+        signals = signals_doc["signals"]
+        return {
+            "mode": self.mode, "dataset": self.dataset,
+            "generated_at": run["dataset"]["generated_at"] if run else None,
+            "preliminary": not self.config.get("calibrated", False), "config_note": self.config.get("_note", ""),
+            "prior_odds": self.config["prior_odds"],
+            "switches": dict(self.switches),
+            "interfaces": {
+                "cortea": {"on": self.switches["cortea"], "mode": self.mode,
+                           "host_configured": bool(host) and not host.endswith(PLACEHOLDER_SUFFIX),
+                           "token_present": bool(env("CORTEA_TOKEN")),
+                           "pin_required": self.mode == "live"},
+                "llm": {"on": self.switches["llm"], "status": "off, not run", "calls": 0},
+                "clickhouse": {"database": report.get("database"), "loaded": bool(report),
+                               "note": "Used by the loader and the rules. This page reads files only."},
+            },
+            "data": data,
+            "rules": [r for r in signals_doc["report"]["rules"] if not r["rule"].startswith("00")],
+            "dropped_unresolved": signals_doc["report"].get("dropped_unresolved", 0),
+            "llm_pre_assessment": {"status": "off, not run", "cases_assessed": 0},
+            "queue": queue[:60], "queue_total": len(queue),
+            "requests": {"cap": self.client.cap, "counted": len(counted), "remaining": self.client.remaining(),
+                         "entries": self.ledger_entries()[-60:]},
+            "documents": documents,
+            "llm_assessment": {"status": "not run", "documents_read": 0},
+            "proof": proof[:60], "proof_total": len(proof), "thresholds": thresholds,
+            "metrics": {
+                "units_used": len(counted), "cap": self.client.cap,
+                "cases_total": notes.get("cases_total", cases_open + cases_cleared),
+                "open_cases": cases_open, "cleared_cases": cases_cleared,
+                "signals_total": len(signals), "signals_open": sum(1 for s in signals if not s["exonerated"]),
+                "persons_named": len({p["person"] for p in proof}),
+                "persons_ready_to_accuse": sum(1 for p in proof if p["status"] == "ready_to_accuse"),
+                "documents_received": sum(len(d["documents"]) for d in documents),
+                "requests_per_open_case": round(len(counted) / cases_open, 3) if cases_open else None,
+                "llm_calls": 0,
+            },
+        }
+
+    # ---- actions ----------------------------------------------------------------------
+
+    def set_switch(self, interface: str, on: bool) -> dict:
+        if interface not in self.switches:
+            raise Refused(400, f"Unknown interface {interface!r}.")
+        self.switches[interface] = bool(on)
+        return dict(self.switches)
+
+    def _check_pin(self, pin: str | None) -> None:
+        if self.mode == "live" and not (pin and self.pin and hmac.compare_digest(str(pin), self.pin)):
+            raise Refused(403, "Live mode needs the PIN printed in the server's terminal.")
+
+    def send_request(self, transaction_id: str, pin: str | None = None) -> dict:
+        """One transaction ID, after every gate has passed. The caller is the click in the cockpit."""
+        if not self.switches["cortea"]:
+            raise Refused(409, "The Cortea interface is switched off.")
+        self._check_pin(pin)
+        run = self._json("run.json") or {}
+        item = next((r for r in run.get("next_requests", []) if r["transaction_id"] == transaction_id), None)
+        if item is None:
+            raise Refused(404, "Only an entry from the ranked queue can be requested.")
+        with self.lock:
+            if transaction_id in self.client.counted_ids():
+                raise Refused(409, "This entry was already requested; the stored answer is used.")
+            try:
+                answer = self.client.request([transaction_id], reason=item["reason"], expected=item["expected"],
+                                             approved_by_marcel=True)
+            except Exception as error:
+                raise Refused(502, f"{type(error).__name__}: {error}") from error
+        payload = answer.get(transaction_id)
+        documents = payload.get("documents") if isinstance(payload, dict) else None
+        return {"transaction_id": transaction_id, "mode": self.mode,
+                "status": (payload or {}).get("status", "mock") if isinstance(payload, dict) else "empty",
+                "documents": len(documents or []), "remaining": self.client.remaining()}
+
+    def usage(self, pin: str | None = None) -> dict:
+        if self.mode != "live":
+            raise Refused(409, "Usage is read from the counted API; this server runs in mock mode.")
+        if not self.switches["cortea"]:
+            raise Refused(409, "The Cortea interface is switched off.")
+        self._check_pin(pin)
+        try:
+            return self.client.transport.usage()
+        except Exception as error:
+            raise Refused(502, f"{type(error).__name__}: {error}") from error
+
+
+def make_handler(app: Cockpit):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "PaperTrailCockpit/0"
+
+        def log_message(self, fmt: str, *args: Any) -> None:  # keep the terminal for the PIN and real events
+            return
+
+        def _send(self, status: int, body: Any, content_type: str = "application/json") -> None:
+            raw = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", content_type + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _local(self) -> bool:
+            """Refuse requests addressed to any name but this machine (DNS rebinding)."""
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            return host in ("127.0.0.1", "localhost")
+
+        def do_GET(self) -> None:
+            if not self._local():
+                return self._send(403, {"error": "Local use only."})
+            path = self.path.split("?", 1)[0]
+            if path == "/":
+                page = PAGE.read_text(encoding="utf-8").replace("__SESSION_TOKEN__", app.session_token)
+                return self._send(200, page.encode("utf-8"), "text/html")
+            if path == "/api/state":
+                return self._send(200, app.state())
+            if path == "/run.json":
+                run = app.run_file()
+                return self._send(200, run) if run else self._send(404, {"error": "No run file yet."})
+            return self._send(404, {"error": "Not found."})
+
+        def do_POST(self) -> None:
+            if not self._local():
+                return self._send(403, {"error": "Local use only."})
+            token = self.headers.get("X-Session-Token") or ""
+            if not hmac.compare_digest(token, app.session_token):
+                return self._send(403, {"error": "Missing or wrong session token; use the cockpit page."})
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length) or b"{}") if length else {}
+                if not isinstance(body, dict):
+                    raise ValueError("body must be a JSON object")
+            except ValueError as error:
+                return self._send(400, {"error": f"Bad request body: {error}"})
+            path = self.path.split("?", 1)[0]
+            try:
+                if path == "/api/switch":
+                    return self._send(200, {"switches": app.set_switch(str(body.get("interface")), bool(body.get("on")))})
+                if path == SEND_PATH:
+                    return self._send(200, app.send_request(str(body.get("transaction_id") or ""), body.get("pin")))
+                if path == "/api/usage":
+                    return self._send(200, app.usage(body.get("pin")))
+            except Refused as refusal:
+                return self._send(refusal.status, {"error": str(refusal)})
+            return self._send(404, {"error": "Not found."})
+
+    return Handler
+
+
+def make_server(app: Cockpit, port: int = 8765) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))

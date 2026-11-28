@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper Trail cockpit</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --ink: #16202b; --muted: #5d6b7a; --line: #d9dee5;
+    --accent: #1f5fbf; --ok: #1d7a46; --bad: #b3261e; --warn: #9a5b00; --warn-bg: #fff3d6; --live-bg: #fde3e1;
+    --bar: #c9d8f0; --bar-fill: #1f5fbf; --chip: #eef1f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161c; --panel: #1b212a; --ink: #e8edf3; --muted: #9aa7b6; --line: #2e3742;
+      --accent: #7fb0ff; --ok: #6fd39a; --bad: #ff8f86; --warn: #ffc55c; --warn-bg: #3a2c0a; --live-bg: #47201d;
+      --bar: #2b3a52; --bar-fill: #7fb0ff; --chip: #262e39;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .2px; }
+  .sub { color: var(--muted); }
+  .badge { font-weight: 800; font-size: 18px; letter-spacing: 2px; padding: 6px 16px; border-radius: 6px; border: 2px solid; }
+  .badge.mock { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .badge.live { color: var(--bad); background: var(--live-bg); border-color: var(--bad); }
+  .motto { margin-left: auto; font-weight: 600; color: var(--muted); }
+  .notice { margin: 12px 20px 0; padding: 10px 14px; border-left: 4px solid var(--accent); background: var(--panel); border-radius: 4px; }
+  .notice b { white-space: nowrap; }
+  main { padding: 14px 20px 40px; display: grid; gap: 14px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; min-width: 0; }
+  section.wide { grid-column: 1 / -1; }
+  section.half { grid-column: span 2; }
+  @media (max-width: 1200px) { main { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 720px) { main { grid-template-columns: minmax(0, 1fr); } section.half { grid-column: 1 / -1; } }
+  h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: baseline; gap: 8px; }
+  h2 .n { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--panel); font-size: 12px; flex: none; }
+  h2 small { font-weight: 400; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .scroll { overflow-x: auto; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); } .small { font-size: 12px; }
+  .ok { color: var(--ok); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; } .warn { color: var(--warn); font-weight: 600; }
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 10px; background: var(--chip); font-size: 12px; white-space: nowrap; }
+  button { font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  @media (prefers-color-scheme: dark) { button.primary { color: #0d1218; } }
+  button.switch { min-width: 64px; font-weight: 700; }
+  button.switch.on { background: var(--ok); border-color: var(--ok); color: #fff; }
+  @media (prefers-color-scheme: dark) { button.switch.on { color: #0d1218; } }
+  .iface { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .iface:last-child { border-bottom: 0; }
+  .iface .name { font-weight: 600; }
+  .iface .detail { grid-column: 1 / -1; }
+  input[type=password], input[type=text] { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); width: 110px; }
+  .bar { position: relative; height: 8px; background: var(--bar); border-radius: 4px; min-width: 90px; margin-top: 3px; }
+  .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--bar-fill); border-radius: 4px; }
+  .bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--bad); }
+  .calc { font-size: 12px; color: var(--muted); }
+  .calc span { white-space: nowrap; }
+  .levels { display: inline-flex; gap: 2px; vertical-align: middle; margin-right: 6px; }
+  .levels i { width: 10px; height: 10px; border: 1px solid var(--muted); border-radius: 2px; display: inline-block; }
+  .levels i.f { background: var(--ink); border-color: var(--ink); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+  .tile { background: var(--chip); border-radius: 6px; padding: 8px 10px; }
+  .tile b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .confirm { background: var(--warn-bg); border: 1px solid var(--warn); border-radius: 6px; padding: 8px 10px; }
+  #flash { margin: 12px 20px 0; padding: 10px 14px; border-radius: 6px; display: none; border: 1px solid var(--line); background: var(--panel); }
+  #flash.err { border-color: var(--bad); } #flash.good { border-color: var(--ok); }
+  .reason { max-width: 520px; } .clip { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Paper Trail</h1>
+  <span class="sub">cockpit · dataset <b id="dataset">…</b></span>
+  <span id="badge" class="badge mock">…</span>
+  <span id="badge-note" class="sub"></span>
+  <span class="motto">AI supports. Auditors decide.</span>
+</header>
+<div class="notice">
+  <b>How to read this page.</b>
+  Rules and statistics produce candidates, never verdicts. A language model may read documents and argue the innocent explanation;
+  whether something is <b>proven</b> is computed by code from quoted documents, and every send needs the auditor's click.
+  <span id="prelim"></span>
+</div>
+<div id="flash"></div>
+<main>
+  <section><h2><span class="n">1</span>Interfaces <small>off at every start</small></h2><div id="s1"></div></section>
+  <section><h2><span class="n">2</span>Data collected</h2><div id="s2"></div></section>
+  <section><h2><span class="n">3</span>Rules <small>free data only</small></h2><div id="s3" class="scroll"></div></section>
+  <section><h2><span class="n">4</span>LLM pre-assessment</h2><div id="s4"></div></section>
+  <section class="wide"><h2><span class="n">5</span>Request queue <small>one entry per open case, ranked by probability; cost is one unit per entry</small></h2><div id="s5" class="scroll"></div></section>
+  <section class="half"><h2><span class="n">6</span>Documents received and LLM assessment</h2><div id="s6" class="scroll"></div></section>
+  <section class="half"><h2><span class="n">8</span>Metrics</h2><div id="s8"></div></section>
+  <section class="wide"><h2><span class="n">7</span>Proof <small>two separate measures per person and case</small></h2><div id="s7" class="scroll"></div></section>
+</main>
+<script>
+"use strict";
+const SESSION = "__SESSION_TOKEN__";
+const ui = { confirming: null, showAllQueue: false, showAllProof: false, pin: "", busy: false, usage: null };
+let state = null, lastJson = "";
+const LEVELS = ["anomaly only", "control breach documented", "a document points at the user ID",
+                "innocent explanation refuted by a document", "two independent sources agree"];
+
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pct = (p) => (p == null ? "–" : (p * 100).toFixed(p < 0.1 ? 1 : 0) + " %");
+const num = (v) => (v == null ? "–" : Number(v).toLocaleString("en-US"));
+const money = (v) => (v == null ? "–" : Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const $ = (id) => document.getElementById(id);
+
+function flash(text, kind) {
+  const el = $("flash");
+  el.textContent = text; el.className = kind || ""; el.style.display = text ? "block" : "none";
+}
+
+async function post(path, body) {
+  const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": SESSION }, body: JSON.stringify(body) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
+  return data;
+}
+
+async function refresh(force) {
+  try {
+    const response = await fetch("/api/state", { cache: "no-store" });
+    const text = await response.text();
+    if (text !== lastJson || force) { lastJson = text; state = JSON.parse(text); render(); }
+  } catch (error) { flash("The cockpit server does not answer: " + error.message, "err"); }
+}
+
+async function toggle(name) {
+  try { await post("/api/switch", { interface: name, on: !state.switches[name] }); flash("", ""); await refresh(true); }
+  catch (error) { flash(error.message, "err"); }
+}
+
+async function send(tid) {
+  if (ui.busy) return;
+  ui.busy = true; render();
+  try {
+    const answer = await post("/api/send/request", { transaction_id: tid, pin: ui.pin });
+    flash(`Requested ${answer.transaction_id} (${answer.mode}): ${answer.documents} document(s), status ${answer.status}. ${answer.remaining} unit(s) left under the cap.`, "good");
+    ui.confirming = null;
+  } catch (error) { flash("Not sent: " + error.message, "err"); }
+  ui.busy = false; await refresh(true);
+}
+
+async function readUsage() {
+  try { ui.usage = await post("/api/usage", { pin: ui.pin }); flash("", ""); render(); }
+  catch (error) { flash(error.message, "err"); }
+}
+
+function bar(p, threshold) {
+  const mark = threshold == null ? "" : `<b style="left:${Math.min(100, threshold * 100)}%" title="accusation threshold"></b>`;
+  return `<div class="bar"><i style="width:${Math.min(100, (p || 0) * 100)}%"></i>${mark}</div>`;
+}
+
+function calc(c) {
+  if (!c) return '<span class="muted small">no person in the staff records</span>';
+  const parts = c.likelihood_ratios.map((r) => `<span>× ${esc(r.name.replace(/_/g, " "))} ${esc(r.ratio)}</span>`).join(" ");
+  return `<div class="calc"><span>prior odds ${esc(c.prior_odds)}</span> ${parts} <span>→ ${pct(c.posterior_probability)}</span></div>`;
+}
+
+function render() {
+  if (!state) return;
+  const s = state, live = s.mode === "live";
+  $("dataset").textContent = s.dataset;
+  $("badge").textContent = live ? "LIVE" : "MOCK";
+  $("badge").className = "badge " + (live ? "live" : "mock");
+  $("badge-note").textContent = live ? "Confirmed sends are real, counted requests." : "Nothing leaves this machine. Sends go to a mock with its own ledger.";
+  $("prelim").innerHTML = s.preliminary ? '<span class="warn">All likelihood ratios are preliminary and uncalibrated.</span>' : "";
+
+  // 1 interfaces
+  const c = s.interfaces.cortea, l = s.interfaces.llm, ch = s.interfaces.clickhouse;
+  $("s1").innerHTML = `
+    <div class="iface"><span class="name">Cortea API <span class="chip">${live ? "live transport" : "mock transport"}</span></span>
+      <button class="switch ${c.on ? "on" : ""}" data-switch="cortea">${c.on ? "ON" : "OFF"}</button>
+      <span class="detail small muted">host ${c.host_configured ? '<span class="ok">✓ configured</span>' : '<span class="bad">✗ not set</span>'} ·
+        token ${c.token_present ? '<span class="ok">✓ present</span>' : '<span class="bad">✗ missing</span>'} ·
+        ${c.on ? "sends are possible after confirmation" : "no send is possible while off"}</span>
+      ${live ? `<span class="detail small">PIN from the server terminal <input type="password" id="pin" autocomplete="off" value="${esc(ui.pin)}">
+        <button data-usage="1" ${c.on ? "" : "disabled"}>Read usage</button>
+        ${ui.usage ? `<span class="chip">metered units ${esc(ui.usage.metered_units)}</span>` : ""}</span>` : ""}
+    </div>
+    <div class="iface"><span class="name">LLM (Gemini)</span>
+      <button class="switch ${l.on ? "on" : ""}" data-switch="llm">${l.on ? "ON" : "OFF"}</button>
+      <span class="detail small muted">${esc(l.status)} · calls made: ${esc(l.calls)} · reading and arguing only, not wired in this version</span>
+    </div>
+    <div class="iface"><span class="name">ClickHouse</span>
+      <span class="${ch.loaded ? "ok" : "bad"}">${ch.loaded ? "✓ loaded" : "✗ no load report"}</span>
+      <span class="detail small muted">${esc(ch.database || "")} · ${esc(ch.note)}</span>
+    </div>`;
+
+  // 2 data
+  const d = s.data;
+  $("s2").innerHTML = d.loaded ? `
+    <dl class="kv">
+      <dt>Ledger lines</dt><dd>${num(d.ledger_lines)}</dd>
+      <dt>Entries</dt><dd>${num(d.entries)}</dd>
+      <dt>Period</dt><dd>${esc(d.first_date)} to ${esc(d.last_date)}</dd>
+      <dt>Preparers</dt><dd>${num(d.preparers)}</dd>
+      <dt>Record files</dt><dd>${num(d.record_files)} (${num(d.documents_with_text)} with text)</dd>
+      <dt>Tables</dt><dd>${num(d.tables)}</dd>
+    </dl>
+    <div style="margin-top:8px">${d.checks.map((k) => `<div class="small"><span class="${k.ok ? "ok" : "bad"}">${k.ok ? "✓ ok" : "✗ differs"}</span> ${esc(k.name)} <span class="muted">(${esc(k.detail)})</span></div>`).join("")}
+    ${d.not_testable.length ? `<div class="small warn">Not testable: ${esc(d.not_testable.join("; "))}</div>` : ""}</div>`
+    : '<span class="bad">No load report. Run the loader first.</span>';
+
+  // 3 rules
+  $("s3").innerHTML = s.rules.length ? `<table><thead><tr><th>Rule</th><th class="num">Cand.</th><th class="num">Exon.</th><th class="num">Open</th><th class="num">Cases</th></tr></thead><tbody>
+    ${s.rules.map((r) => `<tr title="${esc(r.criterion || "")}\nExoneration: ${esc(r.exoneration || "")}">
+      <td>${esc(r.rule.replace(/^\d+_/, "").replace(/_/g, " "))}<div class="small muted">${esc(r.kind || "")}${r.status !== "ok" ? ' · <span class="warn">' + esc(r.status) + "</span>" : ""}</div></td>
+      <td class="num">${num(r.candidates)}</td><td class="num">${num(r.exonerated)}</td><td class="num"><b>${num(r.open)}</b></td><td class="num">${num(r.open_cases)}</td></tr>`).join("")}
+    </tbody></table><div class="small muted" style="margin-top:6px">Every signal cites its ledger line; ${num(s.dropped_unresolved)} dropped because the line did not resolve. Hover a rule for its criterion and exoneration test.</div>`
+    : '<span class="bad">No signals. Run the rules first.</span>';
+
+  // 4 LLM pre-assessment
+  $("s4").innerHTML = `<div><span class="chip">${esc(s.llm_pre_assessment.status)}</span> <span class="muted small">cases assessed: ${esc(s.llm_pre_assessment.cases_assessed)}</span></div>
+    <p class="small muted">When wired and switched on, a model reads each open case and names the innocent explanations and the document that would decide.
+    It returns text and verbatim quotes, never a number: the probabilities in the queue come from the open calculation only.</p>`;
+
+  // 5 queue
+  const rows = ui.showAllQueue ? s.queue : s.queue.slice(0, 15);
+  $("s5").innerHTML = s.queue.length ? `<table><thead><tr><th>#</th><th>Probability</th><th>Entry</th><th>Case and reason</th><th>We expect to learn</th><th class="num">Cost</th><th>Auditor</th></tr></thead><tbody>
+    ${rows.map((q) => `<tr>
+      <td class="num">${q.rank}</td>
+      <td><b>${pct(q.probability)}</b>${bar(q.probability, s.thresholds.accuse_min_probability)}${calc(q.calculation)}</td>
+      <td><code>${esc(q.transaction_id)}</code><div class="small muted">${esc(q.case_id || "")} · ${esc((q.kind || "").replace(/_/g, " "))}</div>${q.flagged_amount != null ? `<div class="small muted">flagged ${money(q.flagged_amount)}</div>` : ""}</td>
+      <td class="reason"><b>${esc(q.case_title)}</b><div class="small clip" title="${esc(q.reason)}">${esc(q.reason)}</div>
+        ${q.on_the_lines.length ? `<div class="small muted">On the ledger lines, may only be doing their job: ${esc(q.on_the_lines.join(", "))}</div>` : ""}</td>
+      <td class="small">${esc(q.expected)}</td>
+      <td class="num">${esc(q.cost)}</td>
+      <td>${q.already_sent ? '<span class="chip">requested</span>'
+          : ui.confirming === q.transaction_id
+            ? `<div class="confirm small">Send <code>${esc(q.transaction_id)}</code>${live ? " to the counted API" : " to the mock"}? ${esc(q.cost)} unit.<br>
+                 <button class="primary" data-send="${esc(q.transaction_id)}" ${ui.busy ? "disabled" : ""}>Yes, send</button> <button data-cancel="1">Cancel</button></div>`
+            : `<button data-confirm="${esc(q.transaction_id)}" ${s.switches.cortea ? "" : 'disabled title="Switch the Cortea interface on first"'}>Confirm and send</button>`}</td>
+    </tr>`).join("")}</tbody></table>
+    <div class="small muted" style="margin-top:6px">${num(s.queue_total)} open case(s) in the queue.
+      ${s.queue.length > 15 ? `<button data-allqueue="1">${ui.showAllQueue ? "Show the top 15" : "Show more"}</button>` : ""}
+      Prior odds ${esc(s.prior_odds)}; probability = odds / (1 + odds). The red mark is the accusation threshold for suspicion.</div>`
+    : '<span class="muted">The queue is empty. Run the rules and the exporter.</span>';
+
+  // 6 documents
+  $("s6").innerHTML = (s.documents.length ? `<table><thead><tr><th>Entry</th><th>Status</th><th>Documents</th></tr></thead><tbody>
+    ${s.documents.map((x) => `<tr><td><code>${esc(x.transaction_id)}</code></td><td>${esc(x.status)}</td>
+      <td>${x.documents.length ? x.documents.map((f) => `<div class="small">${esc(f.filename)} <span class="muted">${esc(f.content_type || "")} ${esc(f.document_id || "")}</span></div>`).join("") : `<span class="muted small">${esc(x.note || "no documents")}</span>`}</td></tr>`).join("")}
+    </tbody></table>` : '<span class="muted">No documents received yet.</span>')
+    + `<p class="small muted">LLM assessment: <span class="chip">${esc(s.llm_assessment.status)}</span> documents read: ${esc(s.llm_assessment.documents_read)}.
+       The model will extract facts as verbatim quotes; code parses amounts and dates out of the quote and sets the proof level.</p>`;
+
+  // 7 proof
+  const t = s.thresholds, people = ui.showAllProof ? s.proof : s.proof.slice(0, 15);
+  $("s7").innerHTML = s.proof.length ? `<div class="small muted" style="margin-bottom:6px">Accuse only above both thresholds: suspicion at least ${pct(t.accuse_min_probability)} and proof level at least ${esc(t.accuse_min_proof_level)}.
+      A person on the ledger lines may only be doing their job; without a requested document the proof level stays 0.</div>
+    <table><thead><tr><th>Person</th><th>Role</th><th>Case</th><th>Suspicion</th><th>Proof level</th><th>Status</th></tr></thead><tbody>
+    ${people.map((p) => `<tr><td><b>${esc(p.person)}</b><div class="small muted">employee ${esc(p.employee_number)}</div></td><td>${esc(p.role || "")}</td>
+      <td class="reason"><span class="small">${esc(p.case_id)} ${esc(p.case_title)}</span></td>
+      <td><b>${pct(p.probability)}</b>${bar(p.probability, t.accuse_min_probability)}</td>
+      <td><span class="levels">${[1, 2, 3, 4].map((i) => `<i class="${p.proof_level >= i ? "f" : ""}"></i>`).join("")}</span>${esc(p.proof_level)} · ${esc(LEVELS[p.proof_level] || "")}</td>
+      <td><span class="chip">${esc(p.status.replace(/_/g, " "))}</span>${p.cleared_reason ? `<div class="small muted">${esc(p.cleared_reason)}</div>` : ""}</td></tr>`).join("")}
+    </tbody></table>
+    <div class="small muted" style="margin-top:6px">${num(s.proof_total)} person-case link(s). ${s.proof.length > 15 ? `<button data-allproof="1">${ui.showAllProof ? "Show the top 15" : "Show more"}</button>` : ""}</div>`
+    : '<span class="muted">No persons yet.</span>';
+
+  // 8 metrics
+  const m = s.metrics;
+  const tile = (label, value) => `<div class="tile"><b>${value}</b><span class="small muted">${label}</span></div>`;
+  $("s8").innerHTML = `<div class="tiles">
+    ${tile("units used of " + num(m.cap), num(m.units_used))}
+    ${tile("units left", num(s.requests.remaining))}
+    ${tile("open cases", num(m.open_cases))}
+    ${tile("cleared cases", num(m.cleared_cases))}
+    ${tile("open signals of " + num(m.signals_total), num(m.signals_open))}
+    ${tile("persons named", num(m.persons_named))}
+    ${tile("ready to accuse", num(m.persons_ready_to_accuse))}
+    ${tile("documents received", num(m.documents_received))}
+    ${tile("requests per open case", m.requests_per_open_case == null ? "–" : esc(m.requests_per_open_case))}
+    ${tile("LLM calls", num(m.llm_calls))}
+  </div>
+  <div class="small muted" style="margin-top:8px">Request ledger (${live ? "live" : "mock"}): ${s.requests.entries.length ? s.requests.entries.slice(-6).map((e) => `<span class="chip">${esc(e.event)} ${esc(e.transaction_id || e.employee_id || "")}</span>`).join(" ") : "empty"}</div>`;
+}
+
+document.addEventListener("click", (event) => {
+  const b = event.target.closest("button"); if (!b) return;
+  if (b.dataset.switch) return void toggle(b.dataset.switch);
+  if (b.dataset.confirm) { ui.confirming = b.dataset.confirm; return render(); }
+  if (b.dataset.cancel) { ui.confirming = null; return render(); }
+  if (b.dataset.send) return void send(b.dataset.send);
+  if (b.dataset.usage) return void readUsage();
+  if (b.dataset.allqueue) { ui.showAllQueue = !ui.showAllQueue; return render(); }
+  if (b.dataset.allproof) { ui.showAllProof = !ui.showAllProof; return render(); }
+});
+document.addEventListener("input", (event) => { if (event.target.id === "pin") ui.pin = event.target.value; });
+
+refresh(true);
+setInterval(() => { if (document.activeElement && document.activeElement.id === "pin") return; refresh(false); }, 3000);
+</script>
+</body>
+</html>
