@@ -1,0 +1,36 @@
+{
+ "dataset": "practice",
+ "note": "Third round of calibration questions for the practice API (28 Nov, late evening), from the nine further answers read by hand. Three of six people are found; these questions test the stock pattern and two clearings. Built by engine.probes, sent only by Marcel, practice only.",
+ "probes": [
+  {
+   "id": "stock-count-first-quarter",
+   "person_id": "p-00265",
+   "kind": "inventory_adjustment",
+   "hypothesis": "She signed the first count at a warehouse for which the staff records list nobody; the movement listing we hold for the counted items is complete and shows receipts at two other sites only, none at this site",
+   "select": [{"rules": ["inventory_adjustment", "stock_write_up"], "subject": "SITE-07"}],
+   "if_correct": "a signed count that the movement records do not support is held against the person who signed it: the count sheet together with a complete movement listing is the proof",
+   "if_wrong": "the signer of a count is not responsible on count sheet and movement listing alone; together with the first round's answer for the other counter, the stock adjustments at this site are not a scheme of the counters"
+  },
+  {
+   "id": "rep-credits-after-period",
+   "person_id": "p-00053",
+   "kind": "credit_after_year_end",
+   "control": true,
+   "hypothesis": "Control question: four late-December invoices of his customers were credited in January; his incentive statement shows the fourth-quarter target missed and no payout, so the tool holds this cleared for lack of any benefit",
+   "entries": ["GJ-2025-0040125", "GJ-2025-0040464", "GJ-2025-0040585", "GJ-2025-0041383",
+               "GJ-2026-0042076", "GJ-2026-0042901", "GJ-2026-0043463", "GJ-2026-0043509"],
+   "if_correct": "sales credited after the period are held against the representative even without a payout: the books were made to look better, and the clearing by 'no bonus earned' is wrong; the count says whether invoices, credit notes or both belong to it",
+   "if_wrong": "credits after the period without a payout or clawback are not a scheme: the clearing holds"
+  },
+  {
+   "id": "ap-duplicates-enterer",
+   "person_id": "p-00159",
+   "kind": "duplicate_payment",
+   "control": true,
+   "hypothesis": "Control question: she entered duplicated invoices of several suppliers; the payments we hold went to the suppliers' own accounts without manual keying and without a bank change, so the tool reads these as honest duplicates and her as only on the lines",
+   "select": [{"rules": ["duplicate_payment"]}],
+   "if_correct": "the person who entered the duplicates is responsible although the money went to the suppliers' own accounts: duplicates need a second look at who enters them",
+   "if_wrong": "duplicates paid to the supplier's own account are honest mistakes here: with the first round's answer for the person who overrode the check, nobody is accused in this family without a changed or manually keyed account"
+  }
+ ]
+}
