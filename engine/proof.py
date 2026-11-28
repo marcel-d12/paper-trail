@@ -41,7 +41,10 @@ BREACH_CODES = {"approval_route_override", "prepared_and_approved_by_same_person
                 # the requester accepted the delivery of their own goods order and the stores log holds no entry:
                 "own_order_accepted_without_stores_log",
                 # an invoice was released for billing over a hold (the release record and the change history tell one act):
-                "billing_release_overridden", "release_hold_lifted"}
+                "billing_release_overridden", "release_hold_lifted",
+                # two contradictions (not acts): the approval stands in one person's name and was recorded by another;
+                # the payee was keyed under an address that is not the registered address of that company
+                "approval_recorded_in_anothers_name", "payee_address_differs_from_registry"}
 RELEASE_CODES = {"billing_release_overridden", "release_hold_lifted"}
 SELF_APPROVAL_CODES = {"prepared_and_approved_by_same_person", "approval_recorded_by_preparer", "approval_set_by_preparer"}
 DECLARED, DECLARED_LATE = "interest_disclosed", "interest_disclosed_late"
@@ -66,7 +69,8 @@ RECEIPT_CODES = {"claim_exceeds_receipt", "same_receipt_claimed_twice", "amount_
 BREACH_SOURCE = {"duplicate_check_overridden": "the override records", "payee_account_entered_by_preparer": "the payee setup record",
                  "payroll_record_changed_after_leave": "the change records", "payment_to_other_account": "the payment records",
                  "own_order_accepted_without_stores_log": "the goods receipt and the stores log",
-                 "billing_release_overridden": "the release records", "release_hold_lifted": "the release records"}
+                 "billing_release_overridden": "the release records", "release_hold_lifted": "the release records",
+                 "payee_address_differs_from_registry": "the payee record against the registry"}
 LEVEL_NAMES = ["anomaly only", "control breach documented", "a document names the person",
                "innocent explanation refuted", "two independent sources agree"]
 
@@ -95,9 +99,10 @@ EXPLANATIONS: list[dict[str, str]] = [
     {"key": "self_approval", "situation": "the same person prepared and approved an entry",
      "innocent": "a written delegation covers the posting date",
      "holds": "the delegation register covers the date, and no document records that this person approved their own entry "
-              "outside the workflow",
+              "outside the workflow; or the approval that carries this person's name was recorded by somebody else",
      "refuted": "no delegation covers the date, a document records an approval route outside the workflow, and a document ties "
-                "the payee to that person (the override alone is an act, not a benefit)",
+                "the payee to that person (the override alone is an act, not a benefit); or the preparer recorded the approval of "
+                "their own entry in another person's name (the document names one approver, the record another hand)",
      "undecided": "no delegation covers the date, with or without an approval outside the workflow, but nothing ties the money to "
                   "the person; or a delegation covers the date while the documents record that the delegate approved their own "
                   "entry with the route 'override'",
@@ -110,8 +115,11 @@ EXPLANATIONS: list[dict[str, str]] = [
      "innocent": "the interest was declared before the counterparty was taken on",
      "holds": "the register of disclosed interests carries a declaration by that employee for that counterparty, filed on or "
               "before the onboarding date",
-     "refuted": "the whole register holds no such declaration, or it was filed after the onboarding date",
-     "undecided": "no register of disclosed interests could be read",
+     "refuted": "the whole register holds no such declaration, or it was filed after the onboarding date, AND the same person acts "
+                "on the documents of the entry (requested, accepted, took the counterparty on, entered the payee's account, "
+                "prepared or approved the payment). The organisers' worked example has both on one person",
+     "undecided": "no register of disclosed interests could be read; or a tie without an act: the registry or an address names an "
+                  "employee who appears on no document of the entry. On the practice case that was not established",
      "follow_up": "none"},
     {"key": "early_payment", "situation": "a supplier is paid early far more often than others",
      "innocent": "the contract terms are short: the supplier is simply paid on time",
@@ -157,7 +165,9 @@ EXPLANATIONS: list[dict[str, str]] = [
     {"key": "payee_not_in_master", "situation": "money went to a payee outside the master data",
      "innocent": "an agreement is on file, or the payee is a disclosed related party",
      "holds": "a contract or agreement is on file, or the register of disclosed interests names the payee",
-     "refuted": "the payee's account, address or owner ties it to an employee (or to that employee's household) who is not the named payee",
+     "refuted": "the payee's account, address or owner ties it to an employee (or to that employee's household) who is not the "
+                "named payee; or the payee was keyed under an address that is not the registered address of that company, and the "
+                "payee setup record names who entered the account",
      "undecided": "no agreement is on file and nothing ties the payee to an employee yet; the personnel file of the person who "
                   "entered the payee's account (home address, accounts, household) would decide, and it comes with that person's "
                   "own payroll or expense entries",
@@ -286,7 +296,19 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     my_breaches = [f for f in breaches if is_mine(f) or (code(f) == "payment_to_other_account" and _get(f, "person_id") is None
                                                          and _get(f, "document_id") in keyed_in)]
     acting = [f for f in mine if _get(f, "type") == "person_in_role" and _get(f, "family") == "acting"]
-    identity = [] if is_subject else [f for f in mine if _get(f, "family") == "identity"]
+    ties = [] if is_subject else [f for f in mine if _get(f, "family") == "identity"]
+    # An owner entry that merely carries an employee's name ties that employee to the counterparty only when something
+    # else says it is the same person and that they have to do with the entry: they act on its documents, or their own
+    # declaration in the register names the counterparty. On the practice case an employee whose name stood in a
+    # registry extract, undeclared, and who appeared on no document of the order was not responsible.
+    by_name = [f for f in ties if code(f) == "person_named_as_owner"]
+    acts = bool(acting or my_breaches)        # the person does something on the documents of this case (requests, accepts, prepares ...)
+    corroborated = bool(acts or with_code({DECLARED, DECLARED_LATE, "related_party_disclosed"}, mine))
+    identity = [f for f in ties if f not in by_name] + (by_name if corroborated or len(by_name) < len(ties) else [])
+    name_only = [] if identity else by_name
+    # The approval of this entry carries this person's name but was recorded by somebody else: they did not approve it.
+    in_my_name = [f for f in facts if code(f) == "approval_recorded_in_anothers_name" and not is_mine(f)
+                  and (_get(f, "detail") or {}).get("approver") == user_id]
     named_subject = [f for f in mine if _get(f, "type") in ("person_named", "person_in_role")] if is_subject else []
 
     # ---- the innocent explanations that apply to this person in this case, each with its outcome ---------------
@@ -306,10 +328,34 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     about_entry = lambda f: bool((_get(f, "detail") or {}).get("about"))
     mine_or_nobody = lambda fs: [f for f in fs if _get(f, "person_id") in (None, user_id)]
 
-    if "self_approval" in rules or with_code(SELF_APPROVAL_CODES, my_breaches):
+    if in_my_name and not my_breaches:
+        decide("self_approval", HOLDS, f"the approval that carries the name of {who} was recorded by "
+               f"{_opt(in_my_name[0], 'person_name') or 'somebody else'}, not by {who}: {who} did not approve this entry",
+               in_my_name[:1], "approval records")
+    forged = with_code({"approval_recorded_in_anothers_name"}, my_breaches)
+    if in_my_name and not my_breaches:
+        pass
+    elif "self_approval" in rules or with_code(SELF_APPROVAL_CODES, my_breaches) or forged:
         override = with_code({"approval_route_override"}, my_breaches)
         check = free.get("self_approval")
-        if check == HOLDS and override:
+        if forged:
+            # An approval recorded in another person's name is not an act in one's role: the named approver did not
+            # approve. It is told and blocks every clearing; whether it is enough without a tie is not known yet.
+            whose = (_get(forged[0], "detail") or {}).get("approver_name") or "another person"
+            entered = with_code({"payee_account_entered_by_preparer"}, mine) or with_code({"payee_account_entered_by"}, mine)
+            told = (f"{who} recorded the approval of this entry in the name of {whose}"
+                    + (f" and entered the payee's account themselves" if entered else ""))
+            own_entry = with_code({"approval_recorded_by_preparer", "approval_set_by_preparer"}, my_breaches)
+            if own_entry or identity:
+                # Not an act in the role but a contradiction: the document names one approver, the record another hand.
+                # The practice API confirmed the one person for whom this was on file (7 of 8 entries).
+                decide("self_approval", REFUTED, told + (f", an entry {who} had prepared: the named approver did not approve it"
+                                                         if own_entry else f"; and a document ties the payee to {who}"),
+                       forged + own_entry[:1] + entered[:1] + identity[:1], "approval records")
+            else:
+                decide("self_approval", UNDECIDED, told + f", which {who} did not prepare. Whether {who} acted for the named approver "
+                       "is not on file", forged + entered[:1], blocks=True, follow_up="none")
+        elif check == HOLDS and override:
             # A delegation makes an approval by the delegate legitimate. It does not obviously cover a payment the delegate
             # prepared and then approved outside the workflow. Say exactly what is documented and leave it open.
             entered = with_code({"payee_account_entered_by_preparer"}, mine) or with_code({"payee_account_entered_by"}, mine)
@@ -337,16 +383,26 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
             decide("self_approval", UNDECIDED, "no written delegation covers the posting date, but no document shows an approval "
                    "outside the workflow" if check == REFUTED else "the delegation check could not be made on the free data")
 
+    if name_only:
+        decide("interest", UNDECIDED, f"{said(name_only, 1)} No declaration by {who} is on file, but {who} appears on no document "
+               "of the entry (not as requester, acceptor, preparer or approver): a name in a registry is not a tie by itself. On the "
+               "practice case such a person was not responsible", name_only[:1] + with_code(NOT_DECLARED, mine)[:1])
     if identity:
         declared, late = with_code({DECLARED}, mine), with_code({DECLARED_LATE}, mine)
         nothing = with_code(NOT_DECLARED, mine)
         if declared and not late:
             decide("interest", HOLDS, _get(declared[0], "statement"), declared, "the register")
+        elif (late or nothing) and acts:
+            # the conjunction of the organisers' worked example: the same person is tied to the counterparty AND acts on its entries
+            decide("interest", REFUTED, ("the interest was declared only after the counterparty was taken on" if late else
+                                         "no interest was declared although the counterparty is tied to the person")
+                   + f", and {who} acts on the documents of this entry", late + nothing + acting[:2], "the register")
         elif late or nothing:
-            decide("interest", REFUTED, "the interest was declared only after the counterparty was taken on" if late else
-                   "no interest was declared although the counterparty is tied to the person", late + nothing, "the register")
+            decide("interest", UNDECIDED, f"a document ties the counterparty to {who} and no declaration stands in the register in "
+                   f"time, but {who} appears on no document of the entry (not as requester, acceptor, preparer or approver): a tie "
+                   "without an act. On the practice case that was not established", identity[:1] + late[:1] + nothing[:1])
         else:
-            decide("interest", UNDECIDED, EXPLANATION_BY_KEY["interest"]["undecided"])
+            decide("interest", UNDECIDED, "no register of disclosed interests could be read")
 
     if rules & EARLY_PAYMENT_RULES:
         on_terms = with_code({"paid_on_contract_terms"})
@@ -460,9 +516,15 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         if covered or free.get("payee_not_in_master") == HOLDS:
             decide("payee_not_in_master", HOLDS, _get(covered[0], "statement") if covered else "the payee is named in one of the company's own records",
                    covered, "the register")
+        elif identity and acts:
+            decide("payee_not_in_master", REFUTED, f"the payee's account or address ties it to {who}, who is not the named payee "
+                   f"and who acts on the documents of this entry", identity + acting[:2], "the tie between counterparty and person")
         elif identity:
-            decide("payee_not_in_master", REFUTED, f"the payee's account or address ties it to {who}, who is not the named payee",
-                   identity, "the tie between counterparty and person")
+            decide("payee_not_in_master", UNDECIDED, f"the payee's account or address ties it to {who}, who appears on no document "
+                   "of the entry: a tie without an act", identity[:1])
+        elif with_code({"payee_address_differs_from_registry"}, my_breaches):
+            wrong = with_code({"payee_address_differs_from_registry"}, my_breaches)
+            decide("payee_not_in_master", REFUTED, said(wrong, 1), wrong, "the payee record against the registry")
         elif with_code({"personnel_file_read"}, mine):
             # the document that could decide it is on file and was compared (address, accounts, household): no match
             on_file = with_code({"personnel_file_read"}, mine)
@@ -572,7 +634,7 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     if breaches:
         level = 1
         step(1, "A control breach is documented: " + "; ".join(sorted({code(f).replace("_", " ") for f in breaches})) + ".", breaches)
-    if acting or identity or named_subject:
+    if acting or identity or named_subject or name_only:
         level = 2
         roles = sorted({_get(f, "label") for f in acting})
         parts = []
@@ -583,7 +645,9 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         if named_subject and not roles:
             labels = sorted({_get(f, "label") for f in named_subject})
             parts.append(f"the documents name {who}, the subject of this case, under " + ", ".join(f"'{r}'" for r in labels[:4]))
-        step(2, "A document points at the person: " + " and ".join(parts) + ".", acting + identity + named_subject[:6])
+        if name_only:
+            parts.append(f"an owner entry carries the name of {who}, who appears on no other document of the entry")
+        step(2, "A document points at the person: " + " and ".join(parts) + ".", acting + identity + named_subject[:6] + name_only[:1])
 
     claimed_too_much = any(d["key"] == "expense_claims" for d in refuted)   # only ever refuted for the claimant
     pointed_at = bool(my_breaches or identity or (refuted and (is_subject or claimed_too_much)))
@@ -597,7 +661,7 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     resting_on = lambda used: {(_get(f, "document_id"), _get(f, "code")) for f in used}
     sources: dict[str, set] = {}
     if my_breaches:
-        approval = with_code(SELF_APPROVAL_CODES | {"approval_route_override"}, my_breaches)
+        approval = with_code(SELF_APPROVAL_CODES | {"approval_route_override", "approval_recorded_in_anothers_name"}, my_breaches)
         if approval:
             sources["approval records"] = resting_on(approval)
         for f in my_breaches:
@@ -632,7 +696,7 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         ratios.append((RATIO_INNOCENT, holding[0]["used"][0] if holding[0]["used"] else None))
     if capped and outcome != HOLDS:
         ratios.append((RATIO_ROUTINE, acting[0]))
-    if not (acting or identity or my_breaches or named_subject or outcome == HOLDS):
+    if not (acting or identity or my_breaches or named_subject or name_only or outcome == HOLDS):
         ratios.append((RATIO_NOT_NAMED, None))
 
     note = None
@@ -642,6 +706,9 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         where = "; ".join(dict.fromkeys(f"'{_get(f, 'label')}' in {_opt(f, 'document_title') or 'a document'}" for f in acting[:3]))
         note = (f"{who} is named only in a routine role: on the lines, and may only be doing their job. Level 2 means no more "
                 f"than that a document names them ({where}). Capped at level 2.")
+        if in_my_name:
+            note += (f" The approval that carries their name was recorded by {_opt(in_my_name[0], 'person_name') or 'somebody else'}: "
+                     f"{who} may never have seen the entry.")
         open_rows = list(dict.fromkeys(d["why"].rstrip(".") for d in decided if d["outcome"] == UNDECIDED))
         if open_rows:
             note += " The case itself is undecided: " + "; ".join(open_rows) + "."

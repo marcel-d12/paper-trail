@@ -400,6 +400,12 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
     if prepared and recorded and prepared[0] == recorded[0]:
         add("control", "approval_recorded_by_preparer", recorded[1],
             f"{title}: the approval was recorded by {ctx.name_of(recorded[0])}, who also prepared the entry.", CONTROL, recorded[0])
+    if approved and recorded and approved[0] != recorded[0]:
+        # the document names one person as approver and another as the one who recorded that approval
+        add("control", "approval_recorded_in_anothers_name", recorded[1],
+            f"{title} names {ctx.name_of(approved[0])} as approver, but the approval was recorded by {ctx.name_of(recorded[0])}"
+            f"{', who prepared the entry' if prepared and prepared[0] == recorded[0] else ''}.", CONTROL, recorded[0],
+            approver=approved[0], approver_name=ctx.name_of(approved[0]))
 
     # ---- tables: change history, empty tables, registers
     for number, rows in document.tables().items():
@@ -580,6 +586,12 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
             if "approv" in what.value.lower() and new.value.lower().startswith("approv"):
                 add("control", "approval_set_by", new,
                     f"{title}: {who.value} set '{what.value}' to '{new.value}'.", CONTROL, user, changed_at=changed_at)
+                as_whom = next((ctx.person(t) for t in re.findall(r"[A-Za-z0-9-]+", new.value) if ctx.person(t)), None)
+                if user and as_whom and as_whom != user:      # "approved as <another person's ID>", set by somebody else
+                    add("control", "approval_recorded_in_anothers_name", new,
+                        f"{title}: {who.value} set '{what.value}' to '{new.value}': an approval in the name of "
+                        f"{ctx.name_of(as_whom)}, recorded by somebody else.", CONTROL, user, changed_at=changed_at,
+                        approver=as_whom, approver_name=ctx.name_of(as_whom))
             elif any(w in what.value.lower() for w in ("hold", "release")) and new.value.lower().startswith("releas"):
                 old_value = next((v.value for k, v in cells.items() if k.startswith("old")), None)
                 add("control", "release_hold_lifted", new,
@@ -775,6 +787,7 @@ def answer_facts(documents: Iterable[tuple[str, Document]], transaction_id: str,
     facts.extend(claim_receipt_checks(documents, transaction_id, ctx))
     facts.extend(sales_checks(documents, facts, transaction_id, ctx))
     facts.extend(agreement_check(documents, facts, transaction_id, ctx))
+    facts.extend(payee_address_check(documents, transaction_id, ctx))
     facts.extend(unconfirmed_facts(everything, transaction_id, ctx))
     return facts
 
@@ -1356,7 +1369,14 @@ def sales_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
             if credited is not None and credited > 0:
                 clawback = statement.detail.get("clawback_due")
                 due = f"; clawback due {money(Decimal(clawback))}" if clawback is not None else ""
-                if margin - credited >= 0:
+                if margin < 0:
+                    # the target was missed with those invoices in it: no incentive rested on them
+                    out.append(Fact(**{**statement.as_dict(), "code": "target_met_without_credited_invoices",
+                                       "statement": f"{statement.document_title} of {who}, {period}: target {target}, booked {booked}: "
+                                                    f"the target was missed by {money(-margin)} even with the {money(credited)} that was "
+                                                    f"credited after the period, so no incentive rested on those invoices{due}.",
+                                       "detail": {**statement.detail, "target_missed": True}}))
+                elif margin - credited >= 0:
                     out.append(Fact(**{**statement.as_dict(), "code": "target_met_without_credited_invoices",
                                        "statement": f"{statement.document_title} of {who}, {period}: target {target}, booked {booked}; "
                                                     f"{money(credited)} was credited after the period. The target stays met by "
@@ -1398,6 +1418,48 @@ def sales_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
                              + ("; the ledger lines of the entry show no goods booked back into stock." if returned and entry.get("lines")
                                 else "; the ledger lines of the entry are not on file to check it." if returned else "."),
                              REGISTER, None, reason=reason.value, returned=returned))
+    return out
+
+
+def payee_address_check(documents: list[tuple[str, Document]], transaction_id: str, ctx: Context) -> list[Fact]:
+    """The address a payee was keyed under against the registered address of that company: two documents about one thing.
+
+    A payee record whose address is not the company's own is a contradiction, and the payee setup record says who
+    entered the account. On the practice case this stood on the one payee whose preparer the API confirmed and on none
+    of thirteen others. Said only when both addresses are on file; compared letter by letter, punctuation aside.
+    """
+    plain = lambda text: " ".join(re.sub(r"[^a-z0-9]+", " ", norm_text(text)).split())
+    registered = [(document_id, document, f) for document_id, document in documents if document.status == READ
+                  and any(w in norm_text(f"{document.title} {document.filename}") for w in ("registry", "register of companies"))
+                  for f in [labelled(document, "registered address")] if f is not None and len(plain(f.value)) > 8]
+    if len({plain(f.value) for _, _, f in registered}) != 1:
+        return []                                             # no registry address, or several companies: nothing to compare with
+    registry_id, registry, official = registered[0]
+    out: list[Fact] = []
+    for document_id, document in documents:
+        if document.status != READ or document_id == registry_id:
+            continue
+        keyed = document.get("address as keyed")
+        if keyed is None or _is_none(keyed.value) or len(plain(keyed.value)) <= 8:
+            continue
+        title = document.title or document.filename
+        payee = document.get("payee name as keyed")
+        who = _person_under(document, ctx, *[norm_key(f.key) for f in document.pairs() if "account entered" in norm_key(f.key)])
+        cited = [_cited(transaction_id, registry_id, registry, official,
+                        f"{registry.title or registry.filename}: the registered address is '{official.value}'.")]
+        if plain(keyed.value) == plain(official.value):
+            fact = _fact(ctx, transaction_id, document_id, document, keyed, "register", "payee_address_matches_registry",
+                         f"{title}: the address as keyed{' for ' + payee.value if payee else ''} is the registered address of the company "
+                         f"('{keyed.value}').", REGISTER, None)
+        else:
+            fact = _fact(ctx, transaction_id, document_id, document, keyed, "control", "payee_address_differs_from_registry",
+                         f"{title}: the address as keyed{' for ' + payee.value if payee else ''} is '{keyed.value}', while "
+                         f"{registry.title or registry.filename} gives the registered address '{official.value}': the payee record "
+                         "carries an address that is not the company's"
+                         f"{', and the account was entered by ' + ctx.name_of(who[0]) if who else ''}.", CONTROL, who[0] if who else None,
+                         keyed=keyed.value, registered=official.value)
+        fact.support = cited
+        out.append(fact)
     return out
 
 

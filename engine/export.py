@@ -57,7 +57,7 @@ def ratio_name(rule: str) -> str:
 # name a 'process', so such a case holds only the answers to its own flagged entries.
 SUBJECTS_A_MEMO_NAMES = ("supplier", "payee", "customer", "employee", "site")
 # Facts that name the person whose personnel file could show a tie to the counterparty of the case.
-TIE_SEEKING_CODES = {"payee_account_entered_by", "own_order_accepted_without_stores_log"}
+TIE_SEEKING_CODES = {"payee_account_entered_by", "own_order_accepted_without_stores_log", "approval_recorded_in_anothers_name"}
 
 
 def names_subject(subject: str, text: str) -> bool:
@@ -627,7 +627,8 @@ def build_run(
         used = sorted({i for r in views for st in r["steps"] for i in st["fact_indexes"]}
                       | {i for r in views for row in r["explanation"]["rows"] for i in row["fact_indexes"]}
                       | {r2["fact_index"] for r in assessments.values() for r2 in r["ratios"] if r2["fact_index"] is not None}
-                      | {i for i, f in enumerate(facts) if f["type"] in ("control", "weakness", "link", "register")})
+                      | {i for i, f in enumerate(facts) if f["type"] in ("control", "weakness", "link", "register")
+                         or f["code"] == "person_named_as_owner"})
         ids_of_fact = {i: fact_evidence(case_id, facts[i]) for i in used}
         documents_held = sum(len(answer["documents"]) for answer in held)
         unreadable = sum(1 for answer in held for d in answer["documents"] if d["read_status"] != "read")
@@ -811,23 +812,31 @@ def build_run(
             touched = [l for l in links if l["person_id"] == person_id and overlap(l) and l["status"] != "accused"]
             by_family: dict[str, list[str]] = defaultdict(list)
             counted_before: set[str] = set()                  # families one of whose cited cases was already answered, without a result
+            taken_back: set[str] = set()                      # families in which our own table had called such a case proven
             for link in touched:
                 info = case_info[link["case_id"]]
-                if info["outcome"] not in (priority.CONFIRMED, priority.CLEARED):     # a case the documents settled is not counted twice
-                    by_family[info["family"]].append(link["case_id"])
-                    if info["outcome"] == priority.INCONCLUSIVE:
-                        counted_before.add(info["family"])
+                was = info["outcome"]
                 link["accusation"] = record
                 if link["status"] != "cleared":
                     link["status"], link["cleared_reason"] = "cleared", reason
                     add_event("person_cleared", person_id, link["case_id"], [], f"Cleared: {reason}"[:600], {"reason": reason})
-                if info["outcome"] != priority.CONFIRMED and all(l["status"] == "cleared" for l in info["links"]):
+                nobody_left = all(l["status"] == "cleared" for l in info["links"])
+                if was == priority.CLEARED or (was == priority.CONFIRMED and not nobody_left):
+                    continue                                          # the documents settled this case: it is not counted twice
+                by_family[info["family"]].append(link["case_id"])
+                if was == priority.INCONCLUSIVE:
+                    counted_before.add(info["family"])
+                if was == priority.CONFIRMED:                         # our table called it proven; the label says otherwise
+                    counted_before.add(info["family"])
+                    taken_back.add(info["family"])
+                if nobody_left:
                     info["outcome"] = priority.CLEARED                # nobody is left on the case: it is answered
                     cases[info["case_index"]]["queue"] = "cleared"
             for family, cleared_cases in by_family.items():
                 moved = []
                 if family in beliefs:
-                    ratio = priority.observe(beliefs[family], priority.CLEARED, counted_before=family in counted_before)
+                    ratio = priority.observe(beliefs[family], priority.CLEARED, counted_before=family in counted_before,
+                                             corrects_confirmation=family in taken_back)
                     cleared_by[family]["practice_api"] += 1
                     moved.append({"name": priority.evidence_ratio_name(beliefs[family]), "ratio": round(ratio, 6), "signal_id": None,
                                   "evidence_id": None})

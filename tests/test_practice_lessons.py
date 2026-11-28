@@ -569,6 +569,88 @@ def test_the_override_under_a_delegation_is_offered_as_a_calibration_probe_on_th
     assert notes["probe_drafts"] == []
 
 
+# ---- what the practice API confirmed: an approval in another person's name, and a payee keyed under a wrong address ----
+
+FORGED = """Record,Journal voucher
+Journal entry,TX-2026-0000001
+Prepared by,Example Person One (U1)
+Approved by,Example Person Two (U2)
+Approval route,override
+Approval recorded by,Example Person One (U1)
+"""
+FORGED_HISTORY = """Record,Change history about a ledger entry
+
+Changed at,Changed by,Record,Record type,Field,Old value,New value
+2026-01-17 10:09,Example Person One (U1),TX-2026-0000001,manual_journals,approval,pending,approved as U2
+"""
+PAYEE_KEYED = ("Record,Payee setup record\nAccount,ACCT-000111222\nPayee name as keyed,Payee Seven\nAddress as keyed,{address}\n"
+               "Account entered on that payment by,Example Person One (U1)\n")
+PAYEE_REGISTRY = "Record,Company registry extract\nEntity,Payee Seven\nRegistered address,214 Larch Street; Harlow Bay\n"
+
+
+def test_an_approval_recorded_by_the_preparer_in_another_persons_name_is_a_contradiction_and_refutes():
+    facts = facts_of({"journal_voucher-1.csv": FORGED, "entry_change_history-1.csv": FORGED_HISTORY})
+    forged = [f for f in facts if f.code == "approval_recorded_in_anothers_name"]
+    assert len(forged) == 2 and all(f.person_id == "U1" and f.detail["approver"] == "U2" for f in forged)       # voucher and change history
+    assert "names Example Person Two as approver, but the approval was recorded by Example Person One" in forged[0].statement
+    preparer = proof.assess("U1", facts, rules=["payee_not_in_master"], person_name="Example Person One")
+    assert row(preparer, "self_approval")["outcome"] == proof.REFUTED and preparer["level"] == 3
+    assert "the named approver did not approve it" in preparer["steps"][-1]["statement"]
+    # the person whose name stands on the approval is the trap: the same record clears them
+    named = proof.assess("U2", facts, rules=["payee_not_in_master"], person_name="Example Person Two")
+    assert named["explanation"]["outcome"] == proof.HOLDS and "did not approve this entry" in named["note"]
+    assert proof.RATIO_INNOCENT in ratio_names(named) and named["level"] == 2
+    # the innocent contrast: approving one's own entry by override, recorded as oneself, under a delegation
+    own = proof.assess("U1", facts_of({"journal_voucher-1.csv": VOUCHER}), rules=["self_approval"],
+                       free_checks={"self_approval": proof.HOLDS}, person_name="Example Person One")
+    assert "approval_recorded_in_anothers_name" not in codes(facts_of({"journal_voucher-1.csv": VOUCHER}))
+    assert row(own, "self_approval")["outcome"] == proof.UNDECIDED and own["level"] == 2
+
+
+def test_a_payee_keyed_under_an_address_that_is_not_the_companys_refutes_for_whoever_entered_the_account():
+    wrong = facts_of({"payee_setup-1.csv": PAYEE_KEYED.format(address="9681 Rowan Avenue; Wexcombe"), "registry_extract-1.csv": PAYEE_REGISTRY})
+    differs = one(wrong, "payee_address_differs_from_registry")
+    assert differs.person_id == "U1" and differs.quote.endswith("9681 Rowan Avenue; Wexcombe")
+    assert differs.support[0]["quote"].endswith("214 Larch Street; Harlow Bay") and differs.support[0]["id"] == "d-2"    # both documents quoted
+    result = proof.assess("U1", wrong, rules=["payee_not_in_master"], person_name="Example Person One")
+    assert row(result, "payee_not_in_master")["outcome"] == proof.REFUTED and result["level"] == 3
+    # both contradictions together are two sources on different documents
+    both = facts_of({"journal_voucher-1.csv": FORGED, "entry_change_history-1.csv": FORGED_HISTORY,
+                     "payee_setup-1.csv": PAYEE_KEYED.format(address="9681 Rowan Avenue; Wexcombe"), "registry_extract-1.csv": PAYEE_REGISTRY})
+    assert proof.assess("U1", both, rules=["payee_not_in_master"], person_name="Example Person One")["level"] == 4
+    # the same address, punctuation aside, is no contradiction: setting up and paying a payee is an act, and stays at level 2
+    right = facts_of({"payee_setup-1.csv": PAYEE_KEYED.format(address='"214 Larch Street, Harlow Bay"'), "registry_extract-1.csv": PAYEE_REGISTRY})
+    assert "payee_address_matches_registry" in codes(right) and "payee_address_differs_from_registry" not in codes(right)
+    same = proof.assess("U1", right, rules=["payee_not_in_master"], person_name="Example Person One")
+    assert row(same, "payee_not_in_master")["outcome"] == proof.UNDECIDED and same["level"] == 2
+    # no registry extract on file: nothing to compare with, nothing said
+    assert not [f for f in facts_of({"payee_setup-1.csv": PAYEE_KEYED.format(address="9681 Rowan Avenue; Wexcombe")})
+                if f.code.startswith("payee_address")]
+
+
+def test_a_missed_target_means_no_incentive_rested_on_the_credited_invoices():
+    facts = facts_of({"credit_note-1.csv": CREDIT.format(reason="service credit agreed"),
+                      "incentive_statement-1.csv": INCENTIVE.format(period="2025-Q4", booked="900.00", credited="50.00", clawback="0.00")})
+    fact = one(facts, "target_met_without_credited_invoices")
+    assert fact.detail["target_missed"] is True and "missed by 100.00 even with the 50.00" in fact.statement
+    assert "target_met_only_with_credited_invoices" not in codes(facts)
+    assert row(proof.assess("U2", facts, rules=["credit_after_year_end"]), "credit_note")["outcome"] == proof.HOLDS
+
+
+def test_every_table_of_a_csv_record_is_read_not_only_the_first():
+    text = ("Record,Change history about a ledger entry\nJournal entry,TX-2026-0000001\n\n"
+            "Changed at,Changed by,Record,Record type,Field,Old value,New value\n"
+            "2026-01-05 14:10,Example Person Two (U2),U1,people,payroll_bank_ref,-,ACCT-000111222\n\n"
+            "HR actions on the employee record\nHR action,Effective on,Reference\nrehire,2026-01-15,HR-9\n")
+    document = read_bytes(text.encode(), "entry_change_history-1.csv")
+    assert [(f.table, f.row, f.key, f.value) for f in document.fields if f.table == 2] == [
+        (2, 1, "HR action", "rehire"), (2, 1, "Effective on", "2026-01-15"), (2, 1, "Reference", "HR-9")]
+    second = next(f for f in document.fields if f.table == 2)
+    assert second.section == "HR actions on the employee record" and second.line == 9 and second.quote == "rehire,2026-01-15,HR-9"
+    assert len(document.tables()[1]) == 1 and len(document.tables()[2]) == 1                    # the first table is unchanged
+    assert "rehire_recorded" in codes(facts_of({"entry_change_history-1.csv": text}))
+
+
 # ---- 9: stock count sheets --------------------------------------------------------------------------------------------
 
 COUNT = """Record,Stock count sheet

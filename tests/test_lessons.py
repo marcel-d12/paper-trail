@@ -302,8 +302,9 @@ def test_a_sent_accusation_makes_the_link_accused_and_only_the_practice_api_conf
     assert validate(wrong) == [] and link["status"] == "cleared" and link["cleared_reason"].startswith("practice API: not established")
     assert link["accusation"]["practice_api"]["correct"] is False and not any(e["type"] == "person_accused" for e in wrong["events"])
     assert notes["not_established"][0]["name"] == "Example Person One" and notes["accusations"] == [] and notes["accusation_drafts"] == []
-    other = next(l for l in wrong["person_case_links"] if l["person_id"] == "U2")
-    assert other["status"] == "candidate" and wrong["cases"][0]["queue"] == "fraud_candidate"   # somebody else is still named on the case
+    # (the owner whose name stands in the payee record appears on no document of the entry: a tie without an act, no link)
+    assert not [l for l in wrong["person_case_links"] if l["person_id"] == "U2"]
+    assert wrong["cases"][0]["queue"] == "cleared" and wrong["next_requests"] == []       # nobody is left on the case
     # an answer without a verdict (rate limit, no 'correct') is no label: nothing is cleared, nothing confirmed
     limited = [dict(e) for e in accusation("practice")]
     limited[1]["answer"] = {"http_status": 429, "code": "LIMITED", "message": "retry in 57 seconds"}

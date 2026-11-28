@@ -386,6 +386,29 @@ def read_csv(text: str) -> tuple[str, list[Field]]:
             if cell.strip():
                 fields.append(Field(key=label or "column", value=squash(cell), line=line, kind="cell", unit="line",
                                     locator=str(line), quote=line_text(line), table=1, row=number, parts=[squash(cell)]))
+    # A record may carry further tables below the first: a line of its own as heading, then a header row and rows.
+    # (The change history has "HR actions on the employee record" this way.) Rows that do not fit the first header
+    # arrive here in file order; a row that fits the header above it is a row of that table.
+    table, row_number, section, further = 1, 0, "", None
+    for position, (line, cells) in enumerate(record.footer):
+        filled = [c for c in cells if c.strip()]
+        following = record.footer[position + 1][1] if position + 1 < len(record.footer) else None
+        if len(filled) == 1 and not (further and len(cells) == len(further)):
+            section, further = squash(filled[0]), None
+            fields.append(Field(key="heading", value=section, line=line, kind="heading", unit="line", locator=str(line),
+                                quote=line_text(line), section=section, parts=[section]))
+        elif further is not None and len(cells) == len(further):
+            row_number += 1
+            for label, cell in zip(further, cells):
+                if cell.strip():
+                    fields.append(Field(key=label or "column", value=squash(cell), line=line, kind="cell", unit="line",
+                                        locator=str(line), quote=line_text(line), section=section, table=table, row=row_number,
+                                        parts=[squash(cell)]))
+        elif following is not None and len(following) == len(cells) and len(cells) >= 2:
+            further, table, row_number = [squash(c) for c in cells], table + 1, 0        # the header row of a further table
+        elif len(cells) == 2 and all(c.strip() for c in cells):
+            fields.append(Field(key=squash(cells[0]), value=squash(cells[1]), line=line, kind="pair", unit="line",
+                                locator=str(line), quote=line_text(line), section=section, parts=[squash(cells[1])]))
     return title, fields
 
 

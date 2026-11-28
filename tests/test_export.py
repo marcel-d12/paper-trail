@@ -149,7 +149,14 @@ def test_a_half_proven_case_is_asked_again_first_and_a_routine_name_stays_at_two
 
 def test_a_person_the_ledger_never_named_gets_a_link_from_the_documents():
     signals = [signal("20_fast_payment", ONE, "U1", "Vendor Nine", exoneration="faster than the supplier norm", amount=50.0, line=3)]
+    # a name in the registry alone ties nobody: an owner who appears on no document of the entry gets no link
     held = answer(ONE, {"registry.html": REGISTRY, "register.csv": EMPTY_REGISTER})
+    run, notes = run_with_documents(signals, [held], sent(ONE))
+    assert validate(run) == [] and not [l for l in run["person_case_links"] if l["person_id"] == "U2"]
+    assert notes["accusation_drafts"] == []
+    # the same owner who also requested the order: tied to the supplier and acting on its entries
+    held = answer(ONE, {"registry.html": REGISTRY, "register.csv": EMPTY_REGISTER,
+                        "order.csv": "Record,Purchase order\nRequested by,Example Person Two (U2)\n"})
     run, notes = run_with_documents(signals, [held], sent(ONE))
     assert validate(run) == []
     owner = next(l for l in run["person_case_links"] if l["person_id"] == "U2")

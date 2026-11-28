@@ -229,6 +229,14 @@ def test_a_declared_interest_blocks_level_three_and_an_undeclared_one_reaches_it
     declared = answer_facts([("d-1", registry), ("d-2", doc(FILLED_REGISTER, "register.csv"))], "TX-2026-0000001", ctx())
     innocent = proof.assess("U2", declared)
     assert innocent["level"] == 2 and proof.RATIO_INNOCENT in [r["name"] for r in innocent["ratios"]]
+    # A tie without an act: the registry carries the employee's name, nothing is declared, and the employee appears on no
+    # document of the entry. The practice API did not establish such a person: level 2 at most, nothing refuted.
     undeclared = answer_facts([("d-1", registry), ("d-2", doc(EMPTY_REGISTER, "register.csv"))], "TX-2026-0000001", ctx())
-    owner = proof.assess("U2", undeclared)
+    bystander = proof.assess("U2", undeclared)
+    assert bystander["level"] == 2 and bystander["explanation"]["outcome"] == proof.UNDECIDED and bystander["ratios"] == []
+    assert "appears on no document of the entry" in bystander["note"]
+    # The organisers' worked example has both on one person: tied to the counterparty AND acting on its entries.
+    order = doc("Record,Purchase order\nRequested by,Example Person Two (U2)\n", "order.csv")
+    acting = answer_facts([("d-1", registry), ("d-2", doc(EMPTY_REGISTER, "register.csv")), ("d-3", order)], "TX-2026-0000001", ctx())
+    owner = proof.assess("U2", acting)
     assert owner["level"] == 4 and [s["level"] for s in owner["steps"]] == [2, 3, 4]   # no breach is documented, so no step 1

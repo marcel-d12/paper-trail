@@ -184,19 +184,29 @@ def test_a_declaration_in_the_free_register_before_onboarding_clears_the_partner
 
 
 def test_a_late_or_missing_declaration_refutes_and_an_unreadable_register_decides_nothing(tmp_path):
-    late = facts_of({"registry.html": REGISTRY, "master.csv": VENDOR_MASTER}, disclosures=register(tmp_path, DECLARED_LATE))
+    # The tie refutes only for a person who also acts on the entry (here: the owner requested the order).
+    order = {"order.csv": "Record,Purchase order\nRequested by,Example Person Two (U2)\n"}
+    late = facts_of({"registry.html": REGISTRY, "master.csv": VENDOR_MASTER, **order}, disclosures=register(tmp_path, DECLARED_LATE))
     assert "interest_disclosed_late" in codes(late) and "after the onboarding date" in next(f for f in late if f.code == "interest_disclosed_late").statement
     too_late = proof.assess("U2", late, rules=["fast_payment"])
     assert outcome(too_late, "interest") == proof.REFUTED and too_late["level"] == 4      # the registry and the register
 
-    nothing = facts_of({"registry.html": REGISTRY, "master.csv": VENDOR_MASTER}, disclosures=register(tmp_path, SOMEBODY_ELSE))
+    nothing = facts_of({"registry.html": REGISTRY, "master.csv": VENDOR_MASTER, **order}, disclosures=register(tmp_path, SOMEBODY_ELSE))
     searched = next(f for f in nothing if f.code == "no_disclosure_in_register")
     assert searched.quote == "Filed on,Employee,Supplier,Supplier ID,Nature" and searched.locator == "5"
     assert "searched in full (1 entry)" in searched.statement and searched.person_id == "U2"
     undeclared = proof.assess("U2", nothing, rules=["fast_payment"])
     assert undeclared["level"] == 4 and [s["level"] for s in undeclared["steps"]] == [2, 3, 4]
 
-    no_register = proof.assess("U2", facts_of({"registry.html": REGISTRY, "master.csv": VENDOR_MASTER}), rules=["fast_payment"])
+    # A tie without an act: the same owner, undeclared, on no document of the order. Not established on the practice case.
+    apart = facts_of({"registry.html": REGISTRY, "master.csv": VENDOR_MASTER}, disclosures=register(tmp_path, SOMEBODY_ELSE))
+    only_tied = proof.assess("U2", apart, rules=["fast_payment"])
+    assert outcome(only_tied, "interest") == proof.UNDECIDED and only_tied["level"] == 2 and names(only_tied) == []
+    late_only = proof.assess("U2", facts_of({"registry.html": REGISTRY, "master.csv": VENDOR_MASTER},
+                                            disclosures=register(tmp_path, DECLARED_LATE)), rules=["fast_payment"])
+    assert outcome(late_only, "interest") == proof.UNDECIDED and "a tie without an act" in late_only["note"] and late_only["level"] == 2
+
+    no_register = proof.assess("U2", facts_of({"registry.html": REGISTRY, "master.csv": VENDOR_MASTER, **order}), rules=["fast_payment"])
     assert outcome(no_register, "interest") == proof.UNDECIDED and no_register["level"] == 2
     assert no_register["explanation"]["follow_up"] == "none"
 
