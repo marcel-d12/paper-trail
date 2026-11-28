@@ -93,27 +93,33 @@ def test_id_logged_before_sending(tmp_path):
         client.request(["A"], reason="retry")
 
 
-def test_accusation_needs_held_documents_and_approval(tmp_path):
-    client, transport = make(tmp_path, transport=FakeLive())
-    kw = dict(name="Jane Doe", employee_number="E1", document_refs=["DOC-1"], cited_transaction_ids=["A"])
-    with pytest.raises(UnsupportedAccusation):
+REASON = "The approval form names this person as the only approver of the payment to their own company."
+
+
+def test_accusation_needs_received_documents_and_approval(tmp_path):
+    transport = FakeLive(documents={"A": {"documents": [{"document_id": "d-1"}]}})
+    client, _ = make(tmp_path, transport=transport)
+    kw = dict(name="Jane Doe", employee_id="E1", transaction_ids=["A"], document_ids=["d-1"], reasoning=REASON)
+    with pytest.raises(UnsupportedAccusation, match="never received"):
         client.accuse(**kw, approved_by_marcel=True)
     client.request(["A"], reason="evidence", approved_by_marcel=True)
+    with pytest.raises(UnsupportedAccusation, match="50 to 4000"):
+        client.accuse(**{**kw, "reasoning": "too short"}, approved_by_marcel=True)
     with pytest.raises(ApprovalRequired):
         client.accuse(**kw)
     client.accuse(**kw, approved_by_marcel=True)
     with pytest.raises(RuntimeError, match="already accused"):
         client.accuse(**kw, approved_by_marcel=True)
-    assert len(transport.sent_accusations) == 1
+    assert transport.sent_accusations == [kw]
 
 
 def test_live_transport_refuses_placeholder_host(tmp_path):
     host_file = tmp_path / "host.txt"
     host_file.write_text("not-set.invalid\n")
     with pytest.raises(NotConfigured):
-        LiveTransport(host_file)
+        LiveTransport("practice", token="t", host_file=host_file)
     host_file.write_text("api.example.org\n")
-    assert LiveTransport(host_file).host == "api.example.org"
+    assert LiveTransport("practice", token="t", host_file=host_file).host == "api.example.org"
 
 
 def test_empty_answer_is_stored_and_not_resent(tmp_path):
@@ -127,7 +133,7 @@ def test_empty_answer_is_stored_and_not_resent(tmp_path):
     assert client.request(["A", "B"], reason="y") == {"A": None, "B": None}
     assert transport.sent_ids == ["A", "B"]
     with pytest.raises(UnsupportedAccusation):
-        client.accuse(name="J", employee_number="E", document_refs=["D"], cited_transaction_ids=["A"])
+        client.accuse(name="J", employee_id="E", transaction_ids=["A"], document_ids=["D"], reasoning=REASON)
 
 
 class FlakyLive(FakeLive):
@@ -203,3 +209,107 @@ def test_answered_id_is_not_pending_when_the_cache_is_gone(tmp_path):
     assert fresh.pending_ids() == []
     with pytest.raises(RuntimeError, match="Nothing to void"):
         fresh.void_pending(leaderboard_count=0, reason="x")
+
+
+# ---- LiveTransport against a scripted HTTP layer: nothing here touches the network ----
+
+import hashlib
+import json
+
+
+class FakeApi:
+    def __init__(self):
+        self.calls = []
+        self.script = []  # optional (status, headers, body) answers served first
+        self.files = {"/api/practice/documents/d-1": b"%PDF-fake"}
+
+    def __call__(self, method, path, headers, body):
+        self.calls.append((method, path, dict(headers), json.loads(body) if body else None))
+        if self.script:
+            return self.script.pop(0)
+        if method == "GET" and path in self.files:
+            data = self.files[path]
+            return 200, {"X-Content-SHA256": hashlib.sha256(data).hexdigest()}, data
+        if path.endswith("/pbc"):
+            tid = json.loads(body)["transaction_ids"][0]
+            if tid == "NONE":
+                return 422, {}, json.dumps({"code": "CLARIFICATION_REQUIRED", "reason": "no_evidence", "message": "m", "retryable": False}).encode()
+            if tid == "BAD":
+                return 422, {}, json.dumps({"code": "UNKNOWN_TRANSACTION", "message": "m", "retryable": False}).encode()
+            if tid == "DOWN":
+                return 401, {}, json.dumps({"code": "UNAUTHORIZED", "message": "m", "retryable": False}).encode()
+            doc = {"document_id": "d-1", "filename": "po 1.pdf", "content_type": "application/pdf", "bytes": 9, "sha256": None,
+                   "download_path": "/api/practice/documents/d-1"}
+            return 200, {}, json.dumps({"status": "ready", "documents": [doc], "unavailable": [], "usage": {"metered_units": 1}}).encode()
+        if path.endswith("/usage"):
+            return 200, {}, json.dumps({"metered_units": 7}).encode()
+        if path.endswith("/accuse"):
+            return 200, {}, json.dumps({"correct": True}).encode()
+        return 404, {}, b"{}"
+
+
+def live(tmp_path, api):
+    host_file = tmp_path / "host.txt"
+    host_file.write_text("api.example.org\n")
+    waits = []
+    transport = LiveTransport("practice", token="secret", host_file=host_file, files_dir=tmp_path / "files", http=api, sleep=waits.append)
+    client = SampleClient(transport, case="practice", cap=9, cache_dir=tmp_path / "cache", ledger_path=tmp_path / "ledger.jsonl")
+    return client, transport, waits
+
+
+def test_live_request_sends_one_id_per_call_with_key_and_stores_the_file(tmp_path):
+    api = FakeApi()
+    client, _, _ = live(tmp_path, api)
+    with pytest.raises(ApprovalRequired):
+        client.request(["A"], reason="x")
+    assert api.calls == []
+    answer = client.request(["A", "NONE", "BAD"], reason="x", approved_by_marcel=True)
+    posts = [c for c in api.calls if c[0] == "POST"]
+    assert [c[3] for c in posts] == [{"transaction_ids": [t]} for t in ("A", "NONE", "BAD")]
+    assert all(c[2]["Authorization"] == "Bearer secret" and c[2]["Idempotency-Key"].endswith(c[3]["transaction_ids"][0]) for c in posts)
+    document = answer["A"]["documents"][0]
+    assert open(document["local_path"], "rb").read() == b"%PDF-fake" and answer["A"]["charged"] is True
+    assert answer["NONE"]["status"] == "no_evidence" and answer["NONE"]["charged"] is False
+    assert answer["BAD"]["status"] == "unknown_transaction"
+    assert client.received_document_ids() == {"d-1"}
+    before = len(api.calls)
+    client.request(["A", "NONE"], reason="again", approved_by_marcel=True)
+    assert len(api.calls) == before  # nothing is asked twice
+
+
+def test_live_retry_honours_retry_after_with_the_same_key(tmp_path):
+    api = FakeApi()
+    api.script = [(429, {"Retry-After": "3"}, b"{}"), (503, {}, b"{}")]
+    client, _, waits = live(tmp_path, api)
+    client.request(["A"], reason="x", approved_by_marcel=True)
+    keys = [c[2]["Idempotency-Key"] for c in api.calls if c[0] == "POST"]
+    assert len(keys) == 3 and len(set(keys)) == 1 and waits == [3.0, 2.0]
+
+
+def test_live_failure_midway_keeps_earlier_answers_and_leaves_the_rest_pending(tmp_path):
+    api = FakeApi()
+    client, transport, _ = live(tmp_path, api)
+    with pytest.raises(RuntimeError, match="HTTP 401"):
+        client.request(["A", "DOWN", "C"], reason="x", approved_by_marcel=True)
+    assert client.has_response("A") and client.pending_ids() == ["DOWN", "C"]
+    assert transport.usage()["metered_units"] == 7
+
+
+def test_live_checksum_mismatch_is_reported_not_stored(tmp_path):
+    api = FakeApi()
+    client, _, _ = live(tmp_path, api)
+    real = api.files["/api/practice/documents/d-1"]
+    api.files = {}
+    api.script = []
+    original = api.__call__
+
+    def tampered(method, path, headers, body):
+        if method == "GET":
+            api.calls.append((method, path, dict(headers), None))
+            return 200, {"X-Content-SHA256": "0" * 64}, real
+        return FakeApi.__call__(api, method, path, headers, body)
+
+    client.transport._http = tampered
+    answer = client.request(["A"], reason="x", approved_by_marcel=True)
+    assert answer["A"]["documents"][0]["local_path"] is None
+    assert answer["A"]["documents"][0]["download_error"] == "checksum mismatch"

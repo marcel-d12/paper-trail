@@ -9,15 +9,18 @@ every accusation is scored. This client therefore:
 * refuses any live call that Marcel has not approved explicitly,
 * routes accusations through the same gate.
 
-Development and tests use ``MockTransport``. ``LiveTransport`` is a stub until
-the API reference is known; nothing about endpoints or payloads is guessed here.
+Development and tests use ``MockTransport``. ``LiveTransport`` follows the
+official OpenAPI description (saved in ``data/reference/openapi.json``).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -112,19 +115,138 @@ def download_free(dataset: str, file_id: str, dest_dir: Path, host_file: Path = 
     return target
 
 
+class ApiError(RuntimeError):
+    """The API answered with an error we do not handle by retrying."""
+
+    def __init__(self, status: int, body: dict[str, Any]) -> None:
+        super().__init__(f"HTTP {status}: {body.get('code')} {body.get('reason', '')} {body.get('message', '')}".strip())
+        self.status = status
+        self.body = body
+
+
+def _urllib_http(host: str):
+    def http(method: str, path: str, headers: dict[str, str], body: bytes | None) -> tuple[int, dict[str, str], bytes]:
+        request = urllib.request.Request(f"https://{host}{path}", data=body, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return response.status, dict(response.headers.items()), response.read()
+        except urllib.error.HTTPError as error:
+            return error.code, dict(error.headers.items()), error.read()
+
+    return http
+
+
 class LiveTransport:
-    """Stub. Implement against the official API reference, not against guesses."""
+    """The counted API, as described in its OpenAPI document.
+
+    One transaction ID per HTTP request: the answer lists documents for the
+    whole request, so only single-ID requests tell us which document belongs
+    to which ledger entry. The price is per ID either way. Every POST carries
+    a deterministic ``Idempotency-Key``, so a retry replays the stored answer
+    and is not charged again.
+    """
 
     live = True
+    max_attempts = 4
 
-    def __init__(self, host_file: Path = HOST_FILE) -> None:
+    def __init__(
+        self,
+        dataset: str,
+        *,
+        token: str | None = None,
+        host_file: Path = HOST_FILE,
+        files_dir: Path | None = None,
+        http=None,
+        sleep=time.sleep,
+    ) -> None:
+        if dataset not in ("practice", "final"):
+            raise ValueError(f"Unknown dataset {dataset!r}")
+        self.dataset = dataset
         self.host = read_api_host(host_file)
+        self.token = token or os.environ.get("CORTEA_TOKEN")
+        if not self.token:
+            raise NotConfigured("CORTEA_TOKEN is not set (see ~/.config/bbh/keys.env).")
+        self.files_dir = files_dir or REPO_ROOT / "cache" / "documents" / "live" / dataset / "files"
+        self._http = http or _urllib_http(self.host)
+        self._sleep = sleep
+
+    def _call(self, method: str, path: str, payload: dict[str, Any] | None = None, key: str | None = None):
+        headers = {"Authorization": f"Bearer {self.token}", "User-Agent": "paper-trail"}
+        body = None
+        if payload is not None:
+            body = json.dumps(payload).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        if key:
+            headers["Idempotency-Key"] = key
+        for attempt in range(self.max_attempts):
+            status, response_headers, raw = self._http(method, path, headers, body)
+            retry_after = {k.lower(): v for k, v in response_headers.items()}.get("retry-after")
+            if status in (429, 503) and attempt + 1 < self.max_attempts and (method == "GET" or key):
+                self._sleep(min(float(retry_after or 2), 60.0))
+                continue
+            return status, response_headers, raw
+        raise AssertionError("unreachable")
+
+    def _json(self, method: str, path: str, payload: dict[str, Any] | None = None, key: str | None = None):
+        status, _, raw = self._call(method, path, payload, key)
+        try:
+            body = json.loads(raw.decode("utf-8")) if raw else {}
+        except ValueError:
+            body = {"code": "NOT_JSON", "message": raw[:200].decode("utf-8", "replace")}
+        return status, body
+
+    def _download(self, document: dict[str, Any]) -> dict[str, Any]:
+        """Store one granted document on disk and verify its checksum."""
+        self.files_dir.mkdir(parents=True, exist_ok=True)
+        name = re.sub(r"[^A-Za-z0-9._-]", "_", f"{document['document_id']}__{document['filename']}")
+        target = self.files_dir / name
+        if not target.exists():
+            status, headers, raw = self._call("GET", document["download_path"])
+            if status != 200:
+                return {**document, "local_path": None, "download_error": f"HTTP {status}"}
+            expected = {k.lower(): v for k, v in headers.items()}.get("x-content-sha256") or document.get("sha256")
+            actual = hashlib.sha256(raw).hexdigest()
+            if expected and expected.lower() != actual:
+                return {**document, "local_path": None, "download_error": "checksum mismatch"}
+            target.write_bytes(raw)
+        return {**document, "local_path": str(target), "local_sha256": hashlib.sha256(target.read_bytes()).hexdigest()}
 
     def fetch_documents(self, transaction_ids: list[str]) -> dict[str, Any]:
-        raise NotConfigured("LiveTransport.fetch_documents: API reference not implemented yet.")
+        out: dict[str, Any] = {}
+        for tid in transaction_ids:
+            status, body = self._json(
+                "POST", f"/api/{self.dataset}/pbc", {"transaction_ids": [tid]}, key=f"paper-trail-{self.dataset}-{tid}"
+            )
+            if status == 200:
+                body["documents"] = [self._download(d) for d in body.get("documents", [])]
+                out[tid] = {"status": "ready", "charged": True, **body}
+            elif status == 422 and body.get("reason") == "no_evidence":
+                out[tid] = {"status": "no_evidence", "charged": False, "documents": [], "error": body}
+            elif status == 422 and body.get("code") == "UNKNOWN_TRANSACTION":
+                out[tid] = {"status": "unknown_transaction", "charged": False, "documents": [], "error": body}
+            else:
+                # Earlier IDs of this call are already answered; hand them back so they get stored.
+                error = ApiError(status, body)
+                error.partial = out
+                raise error
+        return out
 
     def send_accusation(self, accusation: dict[str, Any]) -> dict[str, Any]:
-        raise NotConfigured("LiveTransport.send_accusation: API reference not implemented yet.")
+        status, body = self._json("POST", f"/api/{self.dataset}/accuse", accusation)
+        return {"http_status": status, **body}
+
+    def usage(self) -> dict[str, Any]:
+        """The team's running totals; ``metered_units`` is the leaderboard number. Not metered."""
+        status, body = self._json("GET", f"/api/{self.dataset}/usage")
+        if status != 200:
+            raise ApiError(status, body)
+        return body
+
+    def list_accusations(self) -> Any:
+        status, body = self._json("GET", f"/api/{self.dataset}/accuse")
+        if status != 200:
+            raise ApiError(status, body)
+        return body
 
 
 class SampleClient:
@@ -269,14 +391,26 @@ class SampleClient:
                 )
             for tid in new:  # logged before sending: a crash must never undercount
                 self._append({"event": "sent", "transaction_id": tid, "reason": reason, "expected": expected})
-            responses = self.transport.fetch_documents(new)
+            failure: Exception | None = None
+            try:
+                responses = self.transport.fetch_documents(new)
+            except Exception as error:  # keep what was answered before the failure
+                responses = getattr(error, "partial", None)
+                if not responses:
+                    raise
+                failure = error
             for tid in new:
+                if failure is not None and tid not in responses:
+                    continue
                 payload = responses.get(tid)
                 self._cache_file(tid).write_text(
                     json.dumps({"transaction_id": tid, "payload": payload}, ensure_ascii=False, indent=1),
                     encoding="utf-8",
                 )
-                self._append({"event": "received", "transaction_id": tid, "empty": not payload})
+                documents = payload.get("documents") if isinstance(payload, dict) else None
+                self._append({"event": "received", "transaction_id": tid, "empty": not payload or documents == []})
+            if failure is not None:
+                raise failure
         return {tid: self.cached(tid) for tid in dict.fromkeys(transaction_ids)}
 
     def void_pending(
@@ -329,41 +463,54 @@ class SampleClient:
 
     # ---- accusations ------------------------------------------------------
 
+    def received_document_ids(self) -> set[str]:
+        """Every document ID in a stored answer of this case: the only ones an accusation may cite."""
+        ids: set[str] = set()
+        for path in sorted(self.cache_dir.glob("*.json")):
+            payload = json.loads(path.read_text(encoding="utf-8"))["payload"]
+            if isinstance(payload, dict):
+                ids.update(d["document_id"] for d in payload.get("documents") or [] if isinstance(d, dict) and "document_id" in d)
+        return ids
+
     def accuse(
         self,
         *,
         name: str,
-        employee_number: str,
-        document_refs: list[str],
-        cited_transaction_ids: list[str],
+        employee_id: str,
+        transaction_ids: list[str],
+        document_ids: list[str],
+        reasoning: str,
         approved_by_marcel: bool = False,
         replace: bool = False,
     ) -> dict[str, Any]:
         """Send one accusation. Scored, possibly final: same gate as document requests.
 
-        ``cited_transaction_ids`` must all be in the cache: an accusation may only
-        rest on documents we actually hold.
+        Field names and limits are the API's. ``document_ids`` must all come
+        from answers we hold: an accusation may only rest on documents we received.
         """
-        if not document_refs or not cited_transaction_ids:
-            raise UnsupportedAccusation("An accusation needs at least one cited document.")
-        missing = [t for t in cited_transaction_ids if not self.cached(t)]
+        if not 1 <= len(transaction_ids) <= 100 or not 1 <= len(document_ids) <= 20:
+            raise UnsupportedAccusation("An accusation needs 1 to 100 ledger entries and 1 to 20 cited documents.")
+        if not 50 <= len(reasoning) <= 4000:
+            raise UnsupportedAccusation("The reasoning must have 50 to 4000 characters.")
+        missing = sorted(set(document_ids) - self.received_document_ids())
         if missing:
-            raise UnsupportedAccusation(f"Cited but never requested: {missing}")
+            raise UnsupportedAccusation(f"Cited but never received: {missing}")
         earlier = [
             e for e in self.ledger()
-            if e["event"] == "accusation_sent" and e["case"] == self.case and e["employee_number"] == employee_number
+            if e["event"] == "accusation_sent" and e["case"] == self.case and e["employee_id"] == employee_id
         ]
         if earlier and not replace:
-            raise RuntimeError(f"Employee {employee_number} was already accused; pass replace=True to send again.")
+            raise RuntimeError(f"Employee {employee_id} was already accused; pass replace=True to send again.")
         if self.transport.live and not approved_by_marcel:
             raise ApprovalRequired("Accusations are scored. Call again with approved_by_marcel=True after Marcel's go.")
         accusation = {
             "name": name,
-            "employee_number": employee_number,
-            "document_refs": document_refs,
-            "cited_transaction_ids": cited_transaction_ids,
+            "employee_id": employee_id,
+            "transaction_ids": transaction_ids,
+            "document_ids": document_ids,
+            "reasoning": reasoning,
         }
         self._append({"event": "accusation_sent", **accusation})
         answer = self.transport.send_accusation(accusation)
-        self._append({"event": "accusation_answer", "employee_number": employee_number, "answer": answer})
+        self._append({"event": "accusation_answer", "employee_id": employee_id, "answer": answer})
         return answer

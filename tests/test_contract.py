@@ -63,11 +63,11 @@ def test_client_ledger_lines_match_the_contract(tmp_path):
                 raise ConnectionError
             return super().fetch_documents(transaction_ids)
 
-    transport = Flaky(documents={"T1": {"documents": ["invoice"]}})
+    transport = Flaky(documents={"T1": {"documents": [{"document_id": "d-1"}]}})
     client = SampleClient(transport, case="t", cap=9, cache_dir=tmp_path / "c", ledger_path=tmp_path / "l.jsonl")
     client.request(["T1"], reason="r", expected="e")
     client.note_outcome("T1", "as expected")
-    client.accuse(name="N", employee_number="E", document_refs=["D"], cited_transaction_ids=["T1"])
+    client.accuse(name="N", employee_id="E", transaction_ids=["T1"], document_ids=["d-1"], reasoning="r" * 60)
     transport.fail = True
     try:
         client.request(["T2"], reason="r")

@@ -940,20 +940,23 @@
             "name": {
               "type": "string"
             },
-            "employee_number": {
+            "employee_id": {
               "type": "string"
             },
-            "document_refs": {
+            "transaction_ids": {
               "type": "array",
               "items": {
                 "type": "string"
               }
             },
-            "cited_transaction_ids": {
+            "document_ids": {
               "type": "array",
               "items": {
                 "type": "string"
               }
+            },
+            "reasoning": {
+              "type": "string"
             }
           },
           "required": [
@@ -961,9 +964,10 @@
             "case",
             "event",
             "name",
-            "employee_number",
-            "document_refs",
-            "cited_transaction_ids"
+            "employee_id",
+            "transaction_ids",
+            "document_ids",
+            "reasoning"
           ],
           "additionalProperties": false
         },
@@ -979,17 +983,17 @@
             "event": {
               "const": "accusation_answer"
             },
-            "employee_number": {
+            "answer": {},
+            "employee_id": {
               "type": "string"
-            },
-            "answer": {}
+            }
           },
           "required": [
             "ts",
             "case",
             "event",
-            "employee_number",
-            "answer"
+            "answer",
+            "employee_id"
           ],
           "additionalProperties": false
         }

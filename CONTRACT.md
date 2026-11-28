@@ -25,3 +25,5 @@ Rules the shape enforces:
 ## Changes
 
 - v0 (Sat 28 Nov): first version, written before any real data was seen. Nothing in it is dataset-specific.
+- v0, Sat 28 Nov 12:30: `accusation_sent` / `accusation_answer` in the request ledger now use the API's own field
+  names (`employee_id`, `transaction_ids`, `document_ids`, `reasoning`).
