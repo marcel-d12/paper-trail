@@ -44,16 +44,18 @@ left join (select title, any(role) as role, any(approval_limit) as approval_limi
 -- setup: delegations with the person IDs pulled out of "Name (id)".
 drop table if exists delegation_windows;
 create table delegation_windows engine = MergeTree order by to_id as
-select extract(from_person, '\\(([^)]+)\\)') as from_id, extract(to_person, '\\(([^)]+)\\)') as to_id,
-       toDate(valid_from) as valid_from, toDate(valid_to) as valid_to, scope, _file as file, _line as line
-from std_delegations;
+select extract(d.from_person, '\\(([^)]+)\\)') as from_id, extract(d.to_person, '\\(([^)]+)\\)') as to_id,
+       assumeNotNull(toDateOrNull(d.valid_from)) as valid_from, assumeNotNull(toDateOrNull(d.valid_to)) as valid_to,
+       d.scope as scope, d._file as file, d._line as line
+from std_delegations d
+where toDateOrNull(d.valid_from) is not null and toDateOrNull(d.valid_to) is not null;
 
 -- setup: figures stated in the company's own policy records: a label line followed by an amount line.
 drop table if exists policy_values;
 create table policy_values engine = MergeTree order by (file, line_no) as
 select a.file as file, a.text as label, b.line_no as line_no, b.text as quote,
        toFloat64OrNull(replaceRegexpAll(b.text, '[^0-9.]', '')) as value
-from doc_text a join doc_text b on b.file = a.file and b.line_no = a.line_no + 1
+from free_docs a join free_docs b on b.file = a.file and b.line_no = a.line_no + 1
 where match(b.text, '^(?:[A-Z]{3} )?[0-9][0-9,]*\\.[0-9]{2}$') and not match(a.text, '^(?:[A-Z]{3} )?[0-9][0-9,]*\\.[0-9]{2}$');
 
 -- setup: supplier declarations in the register of disclosed interests, one row per declaration and supplier name.

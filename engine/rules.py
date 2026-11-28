@@ -25,7 +25,17 @@ rules run, the setup measures a mapping from roles to this dataset's words
 
 A rule lists what it needs in ``-- needs:``; if a role is not mapped the rule is
 reported as "not testable: <what is missing>" instead of failing or silently
-finding nothing. The mapping and its evidence are part of the report.
+finding nothing. The mapping and its evidence are part of the report. What only
+its exoneration test would need goes under ``-- uses:``: the rule still runs and
+says which exoneration source it could not use. A rule that ends in a database
+error is a defect of the rule, not a property of the data: it is reported with
+``failed`` set, and a test runs the whole rule set against a database that has
+only a ledger and a staff list to keep that from happening.
+
+Kinds under ``needs`` and ``uses``: ``account:<role>``, ``record:<role>``,
+``field:<record>.<column>`` (an optional column of a record table),
+``column:<ledger column>``, ``role:<entry role>``, ``party:``/``inv_ref:``/
+``employee:``/``anyparty:<entry role>`` (read from the memo), ``table:<name>``.
 
 Every signal is tied to its source: the physical line of the entry in the
 ledger file and that line's text, read from the file by code. A signal whose
@@ -52,6 +62,10 @@ COLUMNS = ["entry_number", "user_id", "amount", "subject", "subject_type", "deta
 SUBJECT_TYPES = {"supplier", "payee", "customer", "employee", "site", "process"}
 KINDS = {"cash_out", "profit_overstated", "control_breach"}
 PARSE_RATE_MIN = 0.5  # a field parsed from the memo counts as available if at least half the entries of a role carry it
+TABLE_REASONS = {  # derived tables and what the data must offer for them to exist
+    "doc_text": "this dataset has no text documents among its free records (table 'doc_text')",
+    "policy_values": "no figures could be read from policy records (they need the text of the free documents)",
+}
 
 
 # ---- pure helpers (tested without a database) ----------------------------------------
@@ -179,9 +193,29 @@ def missing_needs(needs: str, available: dict) -> list[str]:
                 kind = field
                 missing.append(f"'{kind}' could be read from the memo of only {stats.get(kind, 0)} of "
                                f"{stats.get('entries', 0)} '{name}' entries")
+        elif kind == "field":
+            record, _, column = name.partition(".")
+            if column not in available.get("record_fields", {}).get(record, set()):
+                missing.append(f"the record table for '{record}' has no column for '{column}'"
+                               if record in available["records"] else f"no record table fits the role '{record}'")
         elif kind == "table" and name not in available["tables"]:
-            missing.append(f"table '{name}' does not exist")
+            missing.append(TABLE_REASONS.get(name, f"this dataset has no table '{name}'"))
     return missing
+
+
+def deliberate(error: str) -> bool:
+    """True if a rule stopped itself with a stated reason (``throwIf``), false for any other database error."""
+    return "Code: 395" in error or "FUNCTION_THROW_IF_VALUE_IS_NON_ZERO" in error
+
+
+def plain_error(error: str) -> str:
+    """The first line of an error; for a rule's own ``throwIf`` only the stated reason."""
+    first = str(error).splitlines()[0] if str(error) else ""
+    if deliberate(first):
+        match = re.search(r"DB::Exception: (.+?)(?:: while |: In scope |\. \(FUNCTION_THROW_IF|$)", first)
+        if match:
+            return match.group(1).strip()
+    return first[:300]
 
 
 # ---- ledger lines as sources ---------------------------------------------------------
@@ -262,12 +296,19 @@ def setup(config: dict) -> dict:
             cols.append(f"{_q(extra)} as {extra}" if extra in columns[found["table"]] else f"{'0' if extra == '_line' else chr(39) * 2} as {extra}")
         db.command(f"create view std_{role} as select {', '.join(cols)} from {_q(found['table'])}")
 
+    # 3a. the text of the free documents under one name, empty if this dataset has none
+    db.command("drop view if exists free_docs")
+    if {"file", "line_no", "text"} <= set(columns.get("doc_text", [])):
+        db.command("create view free_docs as select file, toUInt32(line_no) as line_no, text from doc_text")
+    else:
+        roles["unmapped"].append("text of free documents (doc_text)")
+        db.command("create view free_docs as select '' as file, toUInt32(0) as line_no, '' as text where 0")
+
     # 3. every free record as searchable text (for "is this payee named anywhere in the company's own records")
     db.command("drop table if exists free_text")
     db.command("create table free_text (file String, line UInt32, text String) engine = MergeTree order by (file, line)")
     skip = {(record_map.get("disclosures") or {}).get("table")}
-    if "doc_text" in columns:
-        db.command("insert into free_text select file, toUInt32(line_no), text from doc_text")
+    db.command("insert into free_text select file, line_no, text from free_docs")
     if "rec_meta" in columns:
         db.command("insert into free_text select file, toUInt32(line), concat(key, ' ', value) from rec_meta")
     for table, info in record_tables.items():
@@ -311,6 +352,7 @@ def setup(config: dict) -> dict:
         db.insert("account_roles", [[r["role"], r["account_code"], r["name"], r["entries"], r["evidence"]] for r in account_rows],
                   column_names=["role", "account_code", "name", "entries", "evidence"])
     run_scripts("01")
+    run_scripts("02")  # statistics over the shaped entries that several rules share
 
     try:
         roles["entry_roles"] = query(
@@ -329,6 +371,8 @@ def availability(roles: dict) -> dict:
     return {
         "accounts": {r["role"] for r in roles.get("accounts", [])},
         "records": {role for role, found in roles.get("records", {}).items() if found},
+        "record_fields": {role: {name for name, col in found["columns"].items() if col}
+                          for role, found in roles.get("records", {}).items() if found},
         "columns": {role for role, col in roles.get("ledger_columns", {}).items() if col},
         "entry_roles": {r["role"]: r for r in roles.get("entry_roles", [])},
         "tables": set(roles.get("tables", [])),
@@ -346,7 +390,7 @@ def run(dataset_dir: Path) -> dict:
     report: dict = {"dataset": dataset_dir.name, "roles": {k: v for k, v in roles.items() if k != "tables"}, "rules": []}
     signals: list[dict] = []
     for path in sorted(RULES_DIR.glob("*.sql")):
-        if path.name[:2] in ("00", "01"):
+        if path.name[:2] in ("00", "01", "02"):
             continue
         sql = path.read_text(encoding="utf-8")
         meta = {"rule": path.stem, **header(sql)}
@@ -378,8 +422,10 @@ def run(dataset_dir: Path) -> dict:
             if any(r["exonerated"] is None for r in rows):
                 raise ValueError("rule returned an undefined exoneration flag (NULL)")
             meta.update(status="ok", candidates=len(rows), exonerated=sum(1 for r in rows if r["exonerated"]))
-        except Exception as error:  # a missing table or column degrades the rule, it does not stop the run
-            meta.update(status="not testable", error="not testable: " + str(error).splitlines()[0][:300])
+        except Exception as error:  # the run goes on; a database error that the rule did not raise itself is a defect
+            meta.update(status="not testable", error="not testable: " + plain_error(str(error)))
+            if not deliberate(str(error)):
+                meta["failed"] = True
         report["rules"].append(meta)
     for s in signals:
         s["amount"] = float(s["amount"] or 0)
@@ -445,7 +491,7 @@ def summary(result: dict) -> str:
     for rule in result["report"]["rules"]:
         lines.append(f"{rule['rule']:<30} {rule['status']:<13} {rule.get('candidates', ''):>6} candidates "
                      f"{rule.get('exonerated', ''):>6} exonerated {rule.get('open', ''):>6} open "
-                     f"in {rule.get('open_cases', ''):>4} cases  {rule.get('error', '')}")
+                     f"in {rule.get('open_cases', ''):>4} cases  {'RULE FAILED: ' if rule.get('failed') else ''}{rule.get('error', '')}")
     lines.append(f"dropped (ledger line did not resolve): {result['report'].get('dropped_unresolved', 0)}")
     return "\n".join(lines)
 

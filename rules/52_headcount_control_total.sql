@@ -5,12 +5,12 @@
 -- needs: role:payroll, employee:payroll, record:staff, table:doc_text
 -- expect: the personnel file and payroll status history of this employee: leave date, who kept or put the employee on the payroll, and which account is paid
 -- standard: ISA 240 (fictitious or terminated employees on the payroll), ISA 520 (reconciling control totals)
-with as_at as (select toDateOrNull(extract(text, '[Aa]s at ([0-9]{4}-[0-9]{2}-[0-9]{2})')) as d, file from doc_text
+with as_at as (select toDateOrNull(extract(text, '[Aa]s at ([0-9]{4}-[0-9]{2}-[0-9]{2})')) as d, file from free_docs
                where match(text, '[Aa]s at [0-9]{4}-[0-9]{2}-[0-9]{2}') order by file, line_no limit 1),
      dep as (select department from std_staff where department != '' group by department),
      stated as (select d.department as department, any(toUInt32OrNull(extract(substring(t.text, length(d.department) + 2), '^([0-9]+)\\b'))) as headcount,
                        any(t.file) as file, any(t.line_no) as line_no, any(t.text) as quote
-                from dep d join doc_text t on startsWith(t.text, concat(d.department, ' '))
+                from dep d join free_docs t on startsWith(t.text, concat(d.department, ' '))
                 where t.file = (select file from as_at) and match(substring(t.text, length(d.department) + 2), '^[0-9]+\\b')
                 group by d.department),
      pay as (select employee_no, toStartOfMonth(assumeNotNull(d)) as m, entry_number, amt from entries where role = 'payroll' and employee_no != '' and d is not null),

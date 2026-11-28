@@ -9,7 +9,7 @@ from pathlib import Path
 from engine import rules
 
 SPEC = rules.load_roles()
-RULES = sorted(p for p in rules.RULES_DIR.glob("*.sql") if p.name[:2] not in ("00", "01"))
+RULES = sorted(p for p in rules.RULES_DIR.glob("*.sql") if p.name[:2] not in ("00", "01", "02"))
 
 
 def account(code, name, entries=10, debit=5, credit=5):
@@ -90,7 +90,7 @@ def test_a_rule_says_what_is_missing_instead_of_finding_nothing():
     assert len(missing) == 6
     text = "; ".join(missing)
     for words in ("role 'revenue'", "record table fits the role 'disclosures'", "no column for 'approver_id'", "shape of a 'payroll'",
-                  "only 20 of 100 'supplier_invoice' entries", "table 'nope' does not exist"):
+                  "only 20 of 100 'supplier_invoice' entries", "no table 'nope'"):
         assert words in text
 
 
@@ -100,7 +100,7 @@ def test_a_low_bar_for_payees_among_all_cash_payments():
 
 
 def test_every_rule_file_declares_its_meaning_and_its_needs_in_known_words():
-    known = {"account", "record", "column", "role", "party", "inv_ref", "employee", "anyparty", "table"}
+    known = {"account", "record", "field", "column", "role", "party", "inv_ref", "employee", "anyparty", "table"}
     account_roles, record_roles, column_roles = set(SPEC["account_roles"]), set(SPEC["record_tables"]), set(SPEC["ledger_columns"])
     assert len(RULES) >= 12
     for path in RULES:
@@ -120,6 +120,10 @@ def test_every_rule_file_declares_its_meaning_and_its_needs_in_known_words():
                 assert name in record_roles, f"{path.name}: unknown record role '{name}'"
             if kind == "column":
                 assert name in column_roles, f"{path.name}: unknown ledger column role '{name}'"
+            if kind == "field":
+                record, _, column = name.partition(".")
+                spec = SPEC["record_tables"].get(record, {})
+                assert column in {**spec.get("required", {}), **spec.get("optional", {})}, f"{path.name}: unknown record column '{name}'"
 
 
 def test_no_rule_names_a_source_or_an_account_code_of_one_dataset():
@@ -132,6 +136,37 @@ def test_no_rule_names_a_source_or_an_account_code_of_one_dataset():
 
 
 def test_setup_scripts_read_the_standard_views_only():
-    for path in sorted(Path(rules.RULES_DIR).glob("0[01]_*.sql")):
+    for path in sorted(Path(rules.RULES_DIR).glob("0[012]_*.sql")):
         text = "\n".join(l for l in path.read_text(encoding="utf-8").splitlines() if not l.lstrip().startswith("--"))
         assert "rec_" not in text and " ledger " not in text, f"{path.name} bypasses the standard views"
+
+
+def test_an_optional_column_of_a_record_table_can_be_required_by_a_rule():
+    available = {**AVAILABLE, "record_fields": {"staff": {"person_id", "name", "employee_no"}}}
+    assert rules.missing_needs("field:staff.employee_no", available) == []
+    assert "no column for 'manager'" in rules.missing_needs("field:staff.manager", available)[0]
+    assert "no record table fits the role 'authority'" in rules.missing_needs("field:authority.role", {**available, "records": {"staff"}})[0]
+    assert "text documents" in rules.missing_needs("table:doc_text", {**available, "tables": set()})[0]
+
+
+def test_a_rule_that_stops_itself_is_not_a_failed_rule_but_any_other_database_error_is():
+    own = ("Received ClickHouse exception, code: 395, server response: Code: 395. DB::Exception: no second-approval threshold "
+           "found in the policy records: while executing 'FUNCTION throwIf(...)'. (FUNCTION_THROW_IF_VALUE_IS_NON_ZERO)")
+    foreign = "Received ClickHouse exception, code: 60, server response: Code: 60. DB::Exception: Unknown table expression identifier 'x'. (UNKNOWN_TABLE)"
+    assert rules.deliberate(own) and not rules.deliberate(foreign)
+    assert rules.plain_error(own) == "no second-approval threshold found in the policy records"
+    assert "Unknown table" in rules.plain_error(foreign)
+
+
+def test_every_rule_has_a_likelihood_ratio_and_every_parameter_it_names_exists():
+    from engine.config import load_config
+
+    config = load_config()
+    for path in RULES:
+        assert path.stem in config["likelihood_ratios"], f"{path.name} has no likelihood ratio in config/engine.json"
+    for path in sorted(rules.RULES_DIR.glob("*.sql")):
+        text = path.read_text(encoding="utf-8")
+        named = set(re.findall(r"\{(\w+):\w+", text))
+        if path.name[:2] in ("00", "01", "02"):
+            named |= set(re.findall(r"\{([a-z_][a-z0-9_]*)\}", text)) - {"entry_number_regex"}
+        assert named <= set(config["rule_parameters"]), f"{path.name} names unknown parameters {sorted(named - set(config['rule_parameters']))}"
