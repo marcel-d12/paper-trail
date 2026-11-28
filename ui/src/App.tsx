@@ -65,7 +65,7 @@ function initialAccent(): Accent {
   // `?accent=green` or `?accent=amber` wins; otherwise the look chosen last time.
   const fromQuery = new URLSearchParams(window.location.search).get("accent");
   if (fromQuery === "amber" || fromQuery === "green") return fromQuery;
-  return readStored("paper-trail:accent") === "green" ? "green" : "amber";
+  return readStored("paper-trail:accent") === "amber" ? "amber" : "green"; // green is the default look (Marcel, 28 Nov)
 }
 
 /** `?person=<person ID>&case=<case ID>` opens that case file directly, e.g. for a recording. */

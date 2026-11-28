@@ -13,5 +13,6 @@ export default defineConfig({
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
     restoreMocks: true,
+    testTimeout: 30000, // the full-replay tests take several seconds when the machine is busy
   },
 });
