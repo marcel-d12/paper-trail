@@ -693,8 +693,12 @@ def build_run(
     notes["curve"] = {"points": priority.curve_points(counted, proven_at, resolved_at),
                       "proof_threshold": thresholds["accuse_min_proof_level"],
                       "baselines": priority.baseline_curves(dataset),
-                      "baselines_note": "Comparison lines (random sampling, monetary unit sampling) are measured on the synthetic "
-                                        "companies and registered in engine.priority.BASELINE_CURVES; none is drawn until then."}
+                      "baselines_note": ("Comparison lines as measured by evaluation/benchmark.py on this dataset, whose truth is "
+                                         "known: persons rightly accused against metered requests; sampling strategies are means "
+                                         "over several seeds." if priority.baseline_curves(dataset) else
+                                         "Comparison lines (random sampling, monetary unit sampling) can only be measured where the "
+                                         "truth is known: evaluation/benchmark.py writes them for the synthetic companies. None is "
+                                         "drawn for this dataset.")}
     notes["cases"] = case_states
     notes["innocent_explanations"] = proof.explanation_table()   # the one table level 3 is decided from, for the UI
     notes["accusation_drafts"] = accusation_drafts(links, persons, cases, case_info, evidence, case_documents)
@@ -946,6 +950,7 @@ def export(dataset_dir: Path, ledger_path: Path | None = None, cache_dir: Path |
     sample = next((s["entry_number"] for s in signals_doc["signals"]), None)
     answers = read_answers(cache_dir or REPO_ROOT / "cache" / "documents" / "live" / dataset_dir.name, dataset_dir,
                            inputs["staff"], sample)
+    priority.load_baseline_curves(dataset_dir)   # comparison lines, if the benchmark measured them for this dataset
     run, notes = build_run(dataset=dataset_dir.name, signals_doc=signals_doc, config=config, staff=inputs["staff"],
                            relations=inputs["relations"], request_ledger=ledger,
                            exoneration_quotes=inputs["exoneration_quotes"], currency=inputs["currency"], answers=answers)

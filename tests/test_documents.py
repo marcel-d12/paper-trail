@@ -205,11 +205,11 @@ def test_proof_levels_follow_the_facts():
     no_delegation = {"rules": ["self_approval"], "free_checks": {"self_approval": proof.REFUTED}}
     three = proof.assess("U1", both, person_name="Example Person One", **no_delegation)
     assert three["level"] == 3 and [s["level"] for s in three["steps"]] == [1, 2, 3]
-    assert [r["name"] for r in three["ratios"]] == [proof.RATIO_BREACH]
+    assert [r["name"] for r in three["ratios"]] == [proof.RATIO_BREACH, proof.RATIO_REFUTED]   # level 3 names the refutation
     assert all(0 <= i < len(both) for s in three["steps"] for i in s["fact_indexes"])
     full = answer_facts([("d-1", voucher), ("d-2", history), ("d-3", wire), ("d-4", payee)], "TX-2026-0000001", ctx())
     four = proof.assess("U1", full, **no_delegation)
-    assert four["level"] == 4 and {r["name"] for r in four["ratios"]} == {proof.RATIO_BREACH, proof.RATIO_IDENTITY}
+    assert four["level"] == 4 and {r["name"] for r in four["ratios"]} == {proof.RATIO_BREACH, proof.RATIO_IDENTITY, proof.RATIO_REFUTED}
     # somebody the documents do not name: the breach is documented, nothing points at them
     bystander = proof.assess("U2", both, rules=["self_approval"])
     assert bystander["level"] == 1 and [r["name"] for r in bystander["ratios"]] == [proof.RATIO_NOT_NAMED]

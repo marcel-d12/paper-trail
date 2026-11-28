@@ -191,7 +191,7 @@ def test_the_curve_counts_persons_and_cases_per_request_and_invents_no_baseline(
     curve = notes["curve"]
     assert curve["points"] == [{"requests": 0, "persons_proven": 0, "cases_resolved": 0},
                                {"requests": 1, "persons_proven": 1, "cases_resolved": 1}]
-    assert curve["baselines"] == {} and "BASELINE_CURVES" in curve["baselines_note"]
+    assert curve["baselines"] == {} and "None is drawn for this dataset" in curve["baselines_note"]
     assert priority.curve_points(["a", "b", "c"], {"p1": 2, "p2": 3}, {"c1": 1})[2] == {"requests": 2, "persons_proven": 1, "cases_resolved": 1}
     # a request that was voided never reached the API and is not a point on the curve
     voided = sent(ONE) + [{"ts": "2026-01-01T10:00:00+0100", "case": "t", "event": "sent", "transaction_id": TWO, "reason": "r", "expected": None},

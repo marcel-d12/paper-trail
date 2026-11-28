@@ -240,6 +240,55 @@ def explain_misses(dataset_dir: Path, company: score.Company, ours: dict, verdic
     return gaps
 
 
+def reader_view(dataset_dir: Path, company: score.Company, documents: dict, doc_entry: dict[str, set[str]], config: dict) -> tuple[list[dict], dict]:
+    """With the right requests handed to it: what do the reader and the proof table make of the proving documents?
+
+    Evaluation only: the entries are taken from the truth (the smallest proving set of every culprit), so this is
+    not a strategy anybody could follow. It separates "we never asked" from "we asked and still could not conclude".
+    """
+    order: list[str] = []
+    wanted: dict[str, list[str]] = {}
+    for scheme in company.truth["schemes"]:
+        own = set(scheme["entries"])
+        for part in scheme["guilty"]:
+            entries = []
+            for document in min(part["proof_sets"], key=len):
+                behind = sorted(doc_entry.get(document, ()))
+                entries.append(next((e for e in behind if e in own), behind[0] if behind else None))
+            wanted[part["person"]["person_id"]] = [e for e in entries if e]
+            order += [e for e in entries if e and e not in order]
+    result = simulate.run(dataset_dir, documents, label="oracle", config=config, rebuild_every=10 ** 6,
+                          chooser=simulate.fixed_order_chooser(order, "entries behind the proving documents (truth)"))
+    verdict = judge_run(company, result, doc_entry)
+    work = Path(result["work_dir"])
+    answers = {a["transaction_id"]: a for a in json.loads((work / "documents.json").read_text(encoding="utf-8"))["answers"]}
+    run = json.loads((work / "run.json").read_text(encoding="utf-8"))
+    case_of_entry = {src["transaction_id"]: s["case_id"] for s in run["signals"] for src in s["sources"] if src.get("transaction_id")}
+    view = []
+    for scheme in company.truth["schemes"]:
+        for part in scheme["guilty"]:
+            person = part["person"]
+            pid = person["person_id"]
+            facts = [f for e in wanted[pid] for f in answers.get(e, {}).get("facts", [])]
+            mine = [f for f in facts if f.get("person_id") == pid]
+            in_messages = [f for f in facts if f.get("type") == "message" and (pid in json.dumps(f) or person["name"] in json.dumps(f))]
+            links = [l for l in run["person_case_links"] if l["person_id"] == pid]
+            best = max(links, key=lambda l: l["proof_level"], default=None)
+            view.append({
+                "dataset": dataset_dir.name, "pattern": scheme["pattern"], "role": part["role"], "asked": wanted[pid],
+                "in_a_case": sorted({case_of_entry[e] for e in wanted[pid] if e in case_of_entry}),
+                "tie_to_counterparty": sum(1 for f in mine if f.get("family") == "identity"),
+                "breach_by_person": sum(1 for f in mine if f.get("type") == "control"),
+                "acting_roles": sorted({str(f.get("label")) for f in mine if f.get("type") == "person_in_role"})[:6],
+                "only_named": sum(1 for f in mine if f.get("type") == "person_named"),
+                "messages": len(in_messages),
+                "proof_level": best["proof_level"] if best else None, "status": best["status"] if best else None,
+                "suspicion": round(best["suspicion"]["posterior_probability"], 3) if best else None,
+                "found": pid in verdict["found_at"],
+            })
+    return view, verdict
+
+
 # ---- one company -------------------------------------------------------------------------------------------
 
 def run_company(dataset_dir: Path, *, prepare: bool, load: bool, seeds: int, config: dict, strategies: set[str]) -> dict:
@@ -272,12 +321,24 @@ def run_company(dataset_dir: Path, *, prepare: bool, load: bool, seeds: int, con
     out["gaps"] = explain_misses(dataset_dir, company, ours, verdict, doc_entry)
     out["curves"]["ours"] = curve(verdict["found_at"], verdict["false_at"], cap)
 
-    full = ours
     if "ours_to_cap" in strategies and ours["stopped_because"] == "stop line reached":
         full = simulate.run(dataset_dir, documents, label="ours_to_cap", respect_stop_line=False, config=config)
         full_verdict = judge_run(company, full, doc_entry)
         out["runs"]["ours_to_cap"] = full_verdict
         out["curves"]["ours_to_cap"] = curve(full_verdict["found_at"], full_verdict["false_at"], cap)
+
+    if "ours_p50" in strategies:
+        # What-if, not a setting: the same run with the suspicion threshold at one half, the proof threshold unchanged.
+        # It shows how many persons already stand at the proof threshold and are held back by the suspicion alone.
+        relaxed = {**config, "thresholds": {**config["thresholds"], "accuse_min_probability": 0.5}}
+        what_if = simulate.run(dataset_dir, documents, label="ours_p50", config=relaxed)
+        what_if_verdict = judge_run(company, what_if, doc_entry)
+        out["runs"]["ours_p50"] = what_if_verdict
+        out["curves"]["ours_p50"] = curve(what_if_verdict["found_at"], what_if_verdict["false_at"], cap)
+
+    if "oracle" in strategies:
+        out["reader_view"], oracle_verdict = reader_view(dataset_dir, company, documents, doc_entry, config)
+        out["runs"]["oracle"] = oracle_verdict
 
     if "naive" in strategies:
         order = ours["submission"]["requests"]
@@ -341,6 +402,8 @@ def write_curves(dataset_dir: Path, company_result: dict) -> None:
 # ---- report --------------------------------------------------------------------------------------------------
 
 LABELS = {"ours": "Paper Trail (rules, ranking, stop line)", "ours_to_cap": "Paper Trail, ignoring the stop line (to the cap)",
+          "ours_p50": "what-if: Paper Trail with the suspicion threshold at 50 % (proof threshold unchanged)",
+          "oracle": "diagnostic, not a strategy: the entries behind the proving documents, taken from the truth",
           "naive": "same requests, accuse the name on the ledger lines",
           "random": "random sampling of the ledger", "mus": "monetary unit sampling of the ledger (ISA 530)",
           "random_flagged": "random among the flagged entries", "mus_flagged": "by amount among the flagged entries"}
@@ -413,6 +476,18 @@ def markdown(results: list[dict], seeds: int) -> str:
         for g in gaps:
             lines.append(f"| {g['dataset']} | {g['pattern']} | {g['role']} | {g['stage']} | "
                          f"{', '.join(g['rules_fired']) or '-'} | {number(g['first_rank'])} | {len(g['entries_asked'])} |")
+    views = [v for r in results for v in r.get("reader_view", [])]
+    if views:
+        lines += ["", "## Handed the right entries: what the reader and the proof table conclude", "",
+                  "The entries behind each culprit's smallest proving set were requested (taken from the truth; a diagnostic, "
+                  "not a strategy). A case exists only where a rule flagged the entry, so 'no case' means the documents were read "
+                  "but nobody could be assessed.", "",
+                  "| Company | Pattern | Role | Case | Tie to counterparty | Breach by person | Acting roles | In messages | Proof level | Suspicion | Accused |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for v in views:
+            lines.append(f"| {v['dataset']} | {v['pattern']} | {v['role']} | {', '.join(v['in_a_case']) or 'no case'} | "
+                         f"{v['tie_to_counterparty'] or '-'} | {v['breach_by_person'] or '-'} | {', '.join(v['acting_roles']) or '-'} | "
+                         f"{v['messages'] or '-'} | {number(v['proof_level'])} | {number(v['suspicion'])} | {'yes' if v['found'] else 'no'} |")
     wrong = [(r["dataset"], d) for r in results for d in r["runs"]["ours"]["details"] if d["verdict"] != "right"]
     lines += ["", "## Our wrong or rejected accusations", ""]
     if not wrong:
@@ -438,9 +513,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-prepare", action="store_true", help="reuse signals.json and the cached exporter inputs")
     parser.add_argument("--no-load", action="store_true", help="prepare, but do not load into ClickHouse again")
     parser.add_argument("--seeds", type=int, default=10)
-    parser.add_argument("--only", default="ours_to_cap,naive," + ",".join(SAMPLERS), help="comparison strategies to run")
+    parser.add_argument("--only", default="ours_to_cap,ours_p50,oracle,naive," + ",".join(SAMPLERS), help="comparison strategies to run")
     parser.add_argument("--out", type=Path, default=HERE / "RESULTS.md")
-    parser.add_argument("--json", type=Path, default=HERE / "results.json")
+    parser.add_argument("--json", type=Path, help="full results (default: benchmark_results.json next to the first dataset, outside version control)")
     args = parser.parse_args(argv)
     config = load_config()
     strategies = {s for s in args.only.split(",") if s}
@@ -453,8 +528,9 @@ def main(argv: list[str] | None = None) -> int:
               f"requests {ours['requests_metered']}, stopped: {ours['stopped_because']}, {result['timings']}", flush=True)
         results.append(result)
     args.out.write_text(markdown(results, args.seeds), encoding="utf-8")
-    args.json.write_text(json.dumps(results, indent=1, ensure_ascii=False, default=str) + "\n", encoding="utf-8")
-    print(f"written: {args.out} and {args.json}")
+    full = args.json or args.datasets[0].resolve().parent / "benchmark_results.json"
+    full.write_text(json.dumps(results, indent=1, ensure_ascii=False, default=str) + "\n", encoding="utf-8")
+    print(f"written: {args.out} and {full}")
     return 0
 
 

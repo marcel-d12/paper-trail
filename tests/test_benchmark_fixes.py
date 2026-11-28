@@ -2,7 +2,7 @@
 
 import json
 
-from engine import export as exporter, proof, simulate
+from engine import export as exporter, priority, proof, simulate
 from engine.export import validate
 from sampling.client import MockTransport
 from tests.synthetic import CONFIG, DOC_CONFIG, signals_doc, staff
@@ -96,3 +96,34 @@ def test_a_comparison_strategy_asks_its_own_entries_in_its_own_order(tmp_path):
                           chooser=simulate.fixed_order_chooser(order, "sample"))
     assert [s["transaction_id"] for s in result["steps"]] == order[:2] and result["metered"] == 2
     assert isinstance(MockTransport(), MockTransport)                        # nothing but the mock transport is ever built here
+
+
+# ---- the comparison lines of the curve come from a measured file, or there are none -------------------------------------
+
+def test_comparison_lines_are_read_from_the_file_the_benchmark_wrote_and_never_made_up(tmp_path):
+    folder = dataset(tmp_path)
+    exporter.export(folder, ledger_path=tmp_path / "l.jsonl", cache_dir=tmp_path / "c", offline=True, out_dir=tmp_path / "out", config=CONFIG)
+    notes = json.loads((tmp_path / "out" / "run_notes.json").read_text())
+    assert notes["curve"]["baselines"] == {} and "None is drawn" in notes["curve"]["baselines_note"]
+    (folder / priority.BASELINE_FILE).write_text(json.dumps({"curves": {
+        "random": [{"requests": 0, "persons_proven": 0}, {"requests": 1, "persons_proven": 0.1}]}}))
+    exporter.export(folder, ledger_path=tmp_path / "l.jsonl", cache_dir=tmp_path / "c", offline=True, out_dir=tmp_path / "out", config=CONFIG)
+    notes = json.loads((tmp_path / "out" / "run_notes.json").read_text())
+    assert notes["curve"]["baselines"] == {"random": [{"requests": 0, "persons_proven": 0.0}, {"requests": 1, "persons_proven": 0.1}]}
+    assert "measured by evaluation/benchmark.py" in notes["curve"]["baselines_note"]
+    (folder / priority.BASELINE_FILE).unlink()
+    assert priority.load_baseline_curves(folder) == {} and priority.baseline_curves(folder.name) == {}
+
+
+# ---- level 3 names its own ratio; it moves the suspicion only when the config gives it a value --------------------------
+
+def test_a_refuted_explanation_is_a_named_ratio_that_is_inert_without_a_value_in_the_config():
+    pair = [flagged("21_duplicate_payment", ONE, "U1", "Vendor Nine", "supplier", "no refund or correction found", amount=500.0, line=3),
+            flagged("21_duplicate_payment", "TX-2026-0000002", "U1", "Vendor Nine", "supplier", "no refund or correction found", line=4)]
+    held = held_answer({"master.csv": VENDOR_MASTER, "payment.csv": PAID_ELSEWHERE_OTHER_WORDS})
+    run, _ = run_of(pair, [held], sent(ONE))
+    link = next(l for l in run["person_case_links"] if l["person_id"] == "U1")
+    assert proof.RATIO_REFUTED not in [r["name"] for r in link["suspicion"]["likelihood_ratios"]]   # the test config has no value
+    facts = facts_of({"master.csv": VENDOR_MASTER, "payment.csv": PAID_ELSEWHERE_OTHER_WORDS})
+    assert proof.RATIO_REFUTED in names(proof.assess("U1", facts, rules=["duplicate_payment"]))
+    assert proof.RATIO_REFUTED not in names(proof.assess("U2", facts, rules=["duplicate_payment"]))

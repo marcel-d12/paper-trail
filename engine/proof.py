@@ -41,6 +41,9 @@ RATIO_IDENTITY = "document_links_counterparty_to_person"
 RATIO_ROUTINE = "document_names_person_in_routine_role"
 RATIO_INNOCENT = "document_shows_innocent_explanation"
 RATIO_NOT_NAMED = "documents_do_not_name_person"
+# Named when level 3 is reached: the innocent explanation of this kind of case is refuted for this person. It moves
+# the suspicion only once the config gives it a value (``document_likelihood_ratios``); without one it is inert.
+RATIO_REFUTED = "document_refutes_innocent_explanation"
 
 HOLDS, REFUTED, UNDECIDED = "holds", "refuted", "undecided"
 
@@ -281,6 +284,8 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         ratios.append((RATIO_BREACH, my_breaches[0]))
     if identity:
         ratios.append((RATIO_IDENTITY, identity[0]))
+    if level >= 3 and refuted:
+        ratios.append((RATIO_REFUTED, refuted[0]["used"][0] if refuted[0]["used"] else None))
     if outcome == HOLDS:
         ratios.append((RATIO_INNOCENT, holding[0]["used"][0] if holding[0]["used"] else None))
     if capped and outcome != HOLDS:
