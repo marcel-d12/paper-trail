@@ -127,8 +127,11 @@ def prior_belief(family: str, config: dict) -> Belief:
     return Belief(family, mean * weight, (1 - mean) * weight)
 
 
-def observe(belief: Belief, outcome: str, specific: bool = False) -> float | None:
+def observe(belief: Belief, outcome: str, specific: bool = False, counted_before: bool = False) -> float | None:
     """Count one answered case. Returns new odds / old odds of the family mean, or None when nothing was learned.
+
+    ``counted_before`` says the case was already counted as answered (it had been inconclusive, and a later verdict
+    now settles it): the outcome is recorded, the number of answered cases stays.
 
     ``specific`` marks a clearing that rests on a detail of that one case (its own contract terms, its own
     declaration in the register, its own rehire). Such a clearing is counted, and the family is no longer
@@ -136,7 +139,8 @@ def observe(belief: Belief, outcome: str, specific: bool = False) -> float | Non
     the reason that cleared one says nothing about the next. Only a clearing whose reason applies to the siblings
     too moves them.
     """
-    belief.answered += 1
+    if not counted_before:
+        belief.answered += 1
     if outcome not in (CONFIRMED, CLEARED):
         return None
     if outcome == CLEARED and specific:

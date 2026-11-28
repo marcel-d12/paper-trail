@@ -726,7 +726,8 @@ def test_not_established_by_the_practice_api_clears_the_person_counts_for_the_fa
     assert any(n.startswith("family_evidence_0_confirmed_1_cleared") for n in names(other_person))          # the family learned once
     assert sibling["suspicion"]["posterior_probability"] < other_person["suspicion"]["posterior_probability"] / 5
     family = notes["families"][0]
-    assert family["evidence"] == "0 confirmed, 1 cleared, 1 inconclusive" and family["cleared_by"] == {
+    # the cited case had an answer already (inconclusive); the verdict settles it and is not counted as a second answer
+    assert family["evidence"] == "0 confirmed, 1 cleared" and family["answered"] == 1 and family["cleared_by"] == {
         "the practice API did not establish the person asked about": 1}
     assert [r["transaction_id"] for r in run["next_requests"]][0] == "TX-0021"                    # the sibling left the top
     # on the final nothing is answered at once: the same ledger lines make the link accused, never cleared

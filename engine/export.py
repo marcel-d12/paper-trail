@@ -808,9 +808,13 @@ def build_run(
                       f"{'y' if len(cited) == 1 else 'ies'}; its answer: {answer.get('message') or 'not correct'})")[:600]
             touched = [l for l in links if l["person_id"] == person_id and overlap(l) and l["status"] != "accused"]
             by_family: dict[str, list[str]] = defaultdict(list)
+            counted_before: set[str] = set()                  # families one of whose cited cases was already answered, without a result
             for link in touched:
                 info = case_info[link["case_id"]]
-                by_family[info["family"]].append(link["case_id"])
+                if info["outcome"] not in (priority.CONFIRMED, priority.CLEARED):     # a case the documents settled is not counted twice
+                    by_family[info["family"]].append(link["case_id"])
+                    if info["outcome"] == priority.INCONCLUSIVE:
+                        counted_before.add(info["family"])
                 link["accusation"] = record
                 if link["status"] != "cleared":
                     link["status"], link["cleared_reason"] = "cleared", reason
@@ -821,7 +825,7 @@ def build_run(
             for family, cleared_cases in by_family.items():
                 moved = []
                 if family in beliefs:
-                    ratio = priority.observe(beliefs[family], priority.CLEARED)
+                    ratio = priority.observe(beliefs[family], priority.CLEARED, counted_before=family in counted_before)
                     cleared_by[family]["practice_api"] += 1
                     moved.append({"name": priority.evidence_ratio_name(beliefs[family]), "ratio": round(ratio, 6), "signal_id": None,
                                   "evidence_id": None})
