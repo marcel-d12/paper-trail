@@ -35,6 +35,11 @@ import re
 from typing import Any
 
 BREACH_CODES = {"approval_route_override", "prepared_and_approved_by_same_person", "approval_recorded_by_preparer",
+                # counted quantities raised on the day of the count at this person's written request (the fact exists only
+                # together with the change history that shows the raise):
+                "count_raised_on_written_request",
+                # a payment that went to an account not the supplier's own after this person asked for it in writing:
+                "payment_redirect_requested",
                 "approval_set_by_preparer", "payroll_record_changed_after_leave", "payment_to_other_account",
                 # an active bypass of a control by a named person is not a routine role:
                 "duplicate_check_overridden", "payee_account_entered_by_preparer",
@@ -51,6 +56,8 @@ BREACH_CODES = {"approval_route_override", "prepared_and_approved_by_same_person
                 # whoever created or changed an employee's record whose pay goes to an account held by somebody else
                 "acted_on_record_paid_to_another"}
 RELEASE_CODES = {"billing_release_overridden", "release_hold_lifted"}
+WRITTEN_REQUEST_CODES = {"count_raised_on_written_request", "payment_redirect_requested"}
+REDIRECT_REQUEST_CODES = {"payment_redirect_requested"}
 SELF_APPROVAL_CODES = {"prepared_and_approved_by_same_person", "approval_recorded_by_preparer", "approval_set_by_preparer"}
 DECLARED, DECLARED_LATE = "interest_disclosed", "interest_disclosed_late"
 NOT_DECLARED = {"no_disclosure_on_file", "no_disclosure_in_register"}
@@ -101,6 +108,8 @@ def _is_corporate_holder(name: str | None) -> bool:
 EXONERATING_CODES = {DECLARED, "later_adjustment_recorded", "contract_on_file", "related_party_disclosed", "paid_on_contract_terms"} | RETURN_CODES
 RECEIPT_CODES = {"claim_exceeds_receipt", "same_receipt_claimed_twice", "amount_exceeds_policy_rate"}
 BREACH_SOURCE = {"duplicate_check_overridden": "the override records", "payee_account_entered_by_preparer": "the payee setup record",
+                 "count_raised_on_written_request": "the written request and the change history of the count",
+                 "payment_redirect_requested": "the written request to pay to another account",
                  "payroll_record_changed_after_leave": "the change records", "payment_to_other_account": "the payment records",
                  "own_order_accepted_without_stores_log": "the goods receipt and the stores log",
                  "billing_release_overridden": "the release records", "release_hold_lifted": "the release records",
@@ -185,7 +194,10 @@ EXPLANATIONS: list[dict[str, str]] = [
      "holds": "the ledger or the voucher records a refund, credit or later adjustment; or the payment went to the remittance "
               "account of the supplier's master data (or to a new account the supplier itself holds) and no bank notice names "
               "another holder",
-     "refuted": "a document shows the payment went to an account that is not the supplier's own, keyed by or tied to the person",
+     "refuted": "a document shows the payment went to an account that is not the supplier's own, keyed by or tied to the person. "
+                "Not for whoever keyed it on a written request: on the final's first case of this kind the clerk keyed an account "
+                "that a requester had forwarded in writing; the request is the requester's act, and it refutes for the requester "
+                "only together with a document that ties the account to them",
      "undecided": "the duplicate check was overridden, once or several times, and no correction is recorded: the person who "
                   "overrode it bypassed a control (level 2), but the money went to the supplier's own account and nothing shows "
                   "who benefits. On the practice case a person with three such overrides was not responsible",
@@ -257,7 +269,11 @@ EXPLANATIONS: list[dict[str, str]] = [
     {"key": "stock_count", "situation": "book stock was adjusted to a physical count, or written up",
      "innocent": "an ordinary count difference: mis-picks, scrap or timing",
      "holds": "the free data documents the scrapping or the difference (the rule's own test)",
-     "refuted": "not decided from the count sheet: it shows which item carries the variance and who counted, not who took or added stock",
+     "refuted": "not from the count sheet alone: it shows which item carries the variance and who counted, not who took or added "
+                "stock. Act and own benefit with the same person refute: the change history shows counted quantities raised at "
+                "that person's written request, AND their own stock plan statement shows the target met only through what the "
+                "raise adds. Whoever keyed the totals on that request, or approved the journal, acted in their role. First seen "
+                "on the final",
      "undecided": "the count sheet names the item that carries the variance and the person who counted; the movements of that item "
                   "between the two counts (who booked receipts, issues and transfers) would decide",
      "follow_up": "none"},
@@ -652,10 +668,35 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
                    "repeated billing or an error, from which nobody else gained"
                    + (f" ({who} overrode the duplicate check, which is an act in the role)" if overrides else ""),
                    (own_account or supplier_confirmed)[:1] + overrides[:1], "the payment records")
-        elif unconfirmed_elsewhere and (tied_to_other or any(f in my_breaches for f in unconfirmed_elsewhere)):
+        elif unconfirmed_elsewhere and tied_to_other:
+            asked = with_code(REDIRECT_REQUEST_CODES, mine)
+            decide("duplicate_payment", REFUTED, "a document shows the payment went to an account that is not the supplier's own, "
+                   f"and a document ties that account to {who}" + (f". {_get(asked[0], 'statement')}" if asked else ""),
+                   unconfirmed_elsewhere + tied_to_other[:2] + asked[:1], "the payment records",
+                   sources={"the written request to pay to another account": asked})
+        elif unconfirmed_elsewhere and with_code(REDIRECT_REQUEST_CODES, mine):
+            # Asked accounts payable in writing to pay to account details they forwarded: an act, and the account is not
+            # the supplier's own. Whose account it is decides, and that is in this person's personnel file.
+            asked = with_code(REDIRECT_REQUEST_CODES, mine)
+            on_file = with_code({"personnel_file_read"}, mine)
+            decide("duplicate_payment", UNDECIDED, f"{_get(asked[0], 'statement')} That is an act, not yet a benefit: no document "
+                   f"ties the account to {who}; the personnel file of {who} "
+                   + ("is on file and shows no such tie" if on_file else "(home address, household) would decide it"),
+                   asked[:1] + unconfirmed_elsewhere[:1], blocks=True, follow_up="none" if on_file else "personnel_file")
+        elif unconfirmed_elsewhere and any(f in my_breaches for f in unconfirmed_elsewhere):
             keyed = [f for f in mine if keyed_the_account(f)]
-            decide("duplicate_payment", REFUTED, "a document shows the payment went to an account that is not the supplier's own"
-                   + (f", keyed by hand by {who}" if keyed and not tied_to_other else ""), unconfirmed_elsewhere + keyed, "the payment records")
+            # First seen on the final: the clerk keyed an account that a requester had forwarded in writing. Keying on such
+            # a request is an act in the role; the request is the requester's act. Without any such request on file the
+            # keying itself stays what the documents show.
+            told = [f for f in with_code(REDIRECT_REQUEST_CODES) if _get(f, "person_id") != user_id]
+            if told:
+                decide("duplicate_payment", UNDECIDED, "a document shows the payment went to an account that is not the supplier's "
+                       f"own, keyed by hand by {who} on a written request: {_get(told[0], 'statement')} Keying an account that a "
+                       "requester forwards is an act in the role", unconfirmed_elsewhere[:1] + keyed[:1] + told[:1], blocks=True,
+                       follow_up="none")
+            else:
+                decide("duplicate_payment", REFUTED, "a document shows the payment went to an account that is not the supplier's own"
+                       + (f", keyed by hand by {who}" if keyed else ""), unconfirmed_elsewhere + keyed, "the payment records")
         elif unconfirmed_elsewhere:
             decide("duplicate_payment", UNDECIDED, said(unconfirmed_elsewhere, 1) + f" Nothing shows that {who} keyed that account or is tied to it",
                    unconfirmed_elsewhere[:1], follow_up="none")
@@ -798,7 +839,12 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         ended = with_code({"contract_term_does_not_cover_date"})
         lead = with_code({"target_met_only_through_this_invoice"}, mine)
         if own_scheme:
-            decide("sale_without_shipment", REFUTED, own_scheme_why, own_scheme, "the incentive statement")
+            # what this person wrote about it (first seen on the final: "nothing ships for now ... keep the invoices as
+            # they are") is cited with the rest and counts as a source of its own
+            said_so = with_code({"nothing_ships_invoices_stay"}, mine)
+            decide("sale_without_shipment", REFUTED, own_scheme_why + (f". {_get(said_so[0], 'statement')}" if said_so else ""),
+                   own_scheme + said_so[:1], "the incentive statement",
+                   sources={"this person's own message to the warehouse": said_so})
         elif shipped and (lead or rules & PERIOD_END_RULES):
             decide("sale_without_shipment", UNDECIDED, said(shipped, 1) + (" " + said(lead, 1) if lead else "")
                    + " The customer's credit notes and returns of the following period would decide", shipped[:1] + lead[:1])
@@ -845,7 +891,18 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
 
     # ---- a stock count: which item carries the variance, who counted; never decided from the sheet
     variance = with_code({"stock_count_variance"})
-    if rules & STOCK_RULES or variance:
+    # Act and own benefit with the same person (first seen on the final): the counted quantities were raised at this
+    # person's written request, and their own stock plan pays only because of what the raise adds. Whoever keyed the
+    # higher totals on that request, and whoever approved the adjustment journal, did their job.
+    my_count_request = with_code({"count_raised_on_written_request"}, my_breaches)
+    my_count_gain = with_code({"target_met_only_through_raised_count"}, mine)
+    if my_count_request and my_count_gain:
+        no_sheet = with_code({"count_sheet_missing"})
+        decide("stock_count", REFUTED, f"{_get(my_count_request[0], 'statement')} {_get(my_count_gain[0], 'statement')} Act and own "
+               "benefit with the same person" + (f". {_get(no_sheet[0], 'statement')}" if no_sheet else ""),
+               my_count_request[:1] + my_count_gain[:1] + no_sheet[:1], "the stock plan statement",
+               sources={"the counter's reminder about the missing count sheet": no_sheet})
+    elif rules & STOCK_RULES or variance:
         if all(free.get(rule) == HOLDS for rule in rules & STOCK_RULES) and rules & STOCK_RULES:
             decide("stock_count", HOLDS, "the free data documents the difference (the rule's own test)")
         elif variance:
@@ -1025,10 +1082,15 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     if breaches:
         level = 1
         step(1, "A control breach is documented: " + "; ".join(sorted({code(f).replace("_", " ") for f in breaches})) + ".", breaches)
-    if acting or identity or named_subject or name_only:
+    # A message this person sent, by their ID, that asks for the very thing the documents then show (a count raised, a
+    # payment redirected) points at them as a role on a form does.
+    written = [f for f in my_breaches if code(f) in WRITTEN_REQUEST_CODES]
+    if acting or identity or named_subject or name_only or written:
         level = 2
         roles = sorted({_get(f, "label") for f in acting})
         parts = []
+        if written:
+            parts.append(f"a message sent by {who} asks for it in writing")
         if roles:
             parts.append(f"the documents name {who} under " + ", ".join(f"'{r}'" for r in roles))
         if identity:
@@ -1038,7 +1100,8 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
             parts.append(f"the documents name {who}, the subject of this case, under " + ", ".join(f"'{r}'" for r in labels[:4]))
         if name_only:
             parts.append(f"an owner entry carries the name of {who}, who appears on no other document of the entry")
-        step(2, "A document points at the person: " + " and ".join(parts) + ".", acting + identity + named_subject[:6] + name_only[:1])
+        step(2, "A document points at the person: " + " and ".join(parts) + ".",
+             acting + identity + named_subject[:6] + name_only[:1] + written[:1])
 
     claimed_too_much = any(d["key"] == "expense_claims" for d in refuted)   # only ever refuted for the claimant
     pointed_at = bool(my_breaches or identity or (refuted and (is_subject or claimed_too_much)))

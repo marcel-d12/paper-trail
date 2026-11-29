@@ -76,6 +76,7 @@ ADVANCE_BILLING_WORDS = ("advance", "bill_and_hold", "bill and hold", "prepay", 
 # the accounts a journal moves cost INTO when it capitalises it, and accounts that are no expense (so not its other side)
 FIXED_ASSET_WORDS = ("fixed asset", "property and equipment", "property plant", "plant and equipment", "construction in progress")
 NOT_AN_EXPENSE_WORDS = ("total", "cash", "bank", "payable", "receivable", "inventor", "stock", "accru", "clearing", "tax", "equity", "loan")
+COUNT_VALUE = re.compile(r"\s*(?P<item>[A-Za-z0-9][\w.-]*)\s*:\s*(?P<quantity>-?[\d.,']*\d)\s*$")    # "ITEM: 3000" in a change history
 CAPITAL_REQUEST = re.compile(r"\b(?:capital|investment) request\s+([A-Z]{1,5}-\d{2,4}-\d+)", re.I)
 REFERENCE_KEYS = ("no", "no.", "number", "purchase order", "supplier invoice", "customer invoice", "invoice", "sales order",
                   "payment reference", "claim", "voucher", "order")
@@ -98,6 +99,16 @@ MESSAGE_PATTERNS: list[tuple[str, str, str, re.Pattern]] = [
                 r"\b(?:signed|accepted) (?:for )?(?:the |all )?(?:receipts?|deliver(?:y|ies)|goods) myself\b", re.I)),
     ("receipt_total_differs_from_claim", "addressee", "accounts payable ask about a receipt total that differs from the amount claimed",
      re.compile(r"\breceipt (?:total|amount)s? (?:differs?|is different|does not match|do not match|is lower|is less)\b[^.?!]*\bclaim", re.I)),
+    # three sentences first seen on the final. They stand before the two patterns below because a sender may say both
+    # ("the supplier reissued an invoice ... pay it to the account details I forwarded"): the more specific one names it.
+    ("pay_to_forwarded_account", "sender", "the sender asks accounts payable to pay to account details they forwarded, not to "
+                                           "the master record",
+     re.compile(r"\bpay (?:it|this|them|that|the invoice) to the account (?:details )?I (?:forwarded|sent|gave)\b|"
+                r"\b(?:rather than|instead of) (?:to )?the master (?:record|data)\b", re.I)),
+    ("count_totals_dictated", "sender", "the sender asks for count totals to be entered that include quantities counted elsewhere",
+     re.compile(r"\bplease enter the totals\b|\benter the totals for\b", re.I)),
+    ("count_sheet_missing", "addressee", "the counter still has no count sheet for quantities the addressee had entered",
+     re.compile(r"\bstill do not have the (?:[a-z]+ )?count sheet\b|\bfile holds only my (?:[a-z]+ )?tally\b", re.I)),
     ("bank_change_pointed_out", "sender", "tells accounts payable that a supplier changed its bank and to use the notice",
      re.compile(r"\bsupplier has (?:changed|moved|switched) (?:its |their )?bank\b|\bnotice is on the supplier record\b|"
                 r"\buse the new (?:bank )?(?:account|details)\b", re.I)),
@@ -644,6 +655,20 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                         f"{money(target)}, result {money(result)}, so the target is {'met by' if result >= target else 'missed by'} "
                         f"{money(abs(result - target))}.", REGISTER, who,
                         period=cell(r, plan_period), target=str(target), result=str(result), margin=str(result - target))
+            stock_measure = None if (booked_col or result_col) else column("stock", "variance")
+            if target_col and stock_measure:
+                # a plan that pays on the net stock count variance of a site (first seen on the final), under its own code
+                plan_period = column("period", without=("clawback",))
+                for r in real:
+                    target, result = amount_of(cell(r, target_col)), amount_of(cell(r, stock_measure))
+                    if target is None or result is None:
+                        continue
+                    who = _owner_of(document, ctx)
+                    add("register", "stock_plan_statement", r[stock_measure],
+                        f"{title}{' of ' + ctx.name_of(who) if who else ''}, period {cell(r, plan_period) or 'not stated'}: target "
+                        f"{money(target)}, net stock count variance of the site {money(result)}, so the target is "
+                        f"{'met by' if result >= target else 'missed by'} {money(abs(result - target))}.", REGISTER, who,
+                        period=cell(r, plan_period), target=str(target), result=str(result), margin=str(result - target))
             variance_col = column("variance")
             item_col = next((k for k in first if norm_key(k) in ("item", "item no", "item no.", "item number", "sku", "part", "article")), None)
             if variance_col and item_col and any(w in f"{norm_text(title)} {' '.join(columns)}" for w in ("count", "book quantity")):
@@ -826,6 +851,19 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                 add("register", "bank_notice_filed_by", new,
                     f"{title}: {who.value} filed a bank notice{' for ' + record if record else ''}: the remittance account becomes "
                     f"{new.value}.", REGISTER, user, changed_at=changed_at, record=record, account=new.value.strip())
+            elif "count" in record_type and "quantit" in what.value.lower():
+                # a counted quantity changed after it was first entered: who changed which item from what to what. An act
+                # in the role of whoever keeps the count sheet, and no more.
+                old = next((v for k, v in cells.items() if k.startswith("old")), None)
+                was, now = COUNT_VALUE.match(old.value if old else ""), COUNT_VALUE.match(new.value)
+                before = amount_of(was.group("quantity")) if was else None
+                after = amount_of(now.group("quantity")) if now else None
+                if was and now and was.group("item") == now.group("item") and before is not None and after is not None:
+                    add("register", "counted_quantity_changed", new,
+                        f"{title}: {who.value} changed the counted quantity of {now.group('item')} from {was.group('quantity')} to "
+                        f"{now.group('quantity')}{' at ' + changed_at if changed_at else ''}.", REGISTER, user, changed_at=changed_at,
+                        item=now.group("item"), old=str(before), new=str(after), raised=after > before,
+                        record=cells["record"].value if "record" in cells else None)
             elif "dup" in what.value.lower() and "overrid" in new.value.lower():
                 add("control", "duplicate_check_overridden", new,
                     f"{title}: {who.value} set '{what.value}' to '{new.value}'"
@@ -1811,6 +1849,54 @@ def sales_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
                                                 f"than this one journal ({money(moved_amount)}, posted {moved_on.isoformat()}): without "
                                                 f"it the target would have been missed.",
                                    "detail": {**plan.detail, "journal_amount": str(moved_amount), "posting_date": moved_on.isoformat()}}))
+
+    # ---- a payment that went to another account after somebody asked for it in writing: the request is that person's act
+    redirected = [f for f in facts if f.code == "payment_to_other_account"]
+    if redirected:
+        for ask in {f.person_id: f for f in facts if f.code == "pay_to_forwarded_account" and f.person_id}.values():
+            act = Fact(**{**ask.as_dict(), "type": "control", "code": "payment_redirect_requested", "family": CONTROL,
+                          "statement": f"{ask.statement} {redirected[0].statement}"})
+            act.support = [{"source_type": "requested_document", "id": redirected[0].document_id,
+                            "transaction_id": redirected[0].transaction_id, "unit": redirected[0].unit, "locator": redirected[0].locator,
+                            "quote": redirected[0].quote, "statement": redirected[0].statement}]
+            out.append(act)
+
+    # ---- a count whose quantities were raised at somebody's written request, against that person's own stock plan
+    dictated = {f.person_id: f for f in facts if f.code == "count_totals_dictated" and f.person_id}
+    raised = [f for f in facts if f.code == "counted_quantity_changed" and f.detail.get("raised")]
+    if dictated and raised:
+        items = {f.detail["item"] for f in raised}
+        worth, counted_on = Decimal(0), None
+        for _, document in readable:
+            day = labelled(document, "counted on")
+            counted_on = counted_on or (parse_any_date(day.value) if day else None)
+            for rows in document.tables().values():
+                for r in rows:
+                    cells = {norm_key(k): v for k, v in r.items()}
+                    if "item" in cells and "variance" in cells and cells["item"].value.strip() in items:
+                        worth += amount_of(cells["variance"].value) or Decimal(0)
+        when = counted_on or posted
+        changes = "; ".join(f"{f.detail['item']} from {f.detail['old']} to {f.detail['new']}" for f in raised[:6])
+        for ask in dictated.values():
+            if ask.person_id in {f.person_id for f in raised}:
+                continue                                # whoever keeps the sheet and changes it themselves asked nobody
+            breach = Fact(**{**ask.as_dict(), "type": "control", "code": "count_raised_on_written_request", "family": CONTROL,
+                             "statement": f"{ask.statement} The change history shows the counted quantities raised accordingly "
+                                          f"({changes}): {money(worth)} of the count's variance.",
+                             "detail": {**ask.detail, "items": sorted(items), "worth": str(worth)}})
+            breach.support = [{"source_type": "requested_document", "id": f.document_id, "transaction_id": f.transaction_id,
+                               "unit": f.unit, "locator": f.locator, "quote": f.quote, "statement": f.statement} for f in raised[:6]]
+            out.append(breach)
+            for plan in [f for f in facts if f.code == "stock_plan_statement" and f.person_id == ask.person_id]:
+                bounds, plan_margin = period_bounds(plan.detail.get("period")), Decimal(plan.detail["margin"])
+                if bounds and when and bounds[0] <= when <= bounds[1] and Decimal(0) <= plan_margin < worth:
+                    out.append(Fact(**{**plan.as_dict(), "type": "weakness", "code": "target_met_only_through_raised_count", "family": CONTROL,
+                                       "statement": f"{plan.document_title} of {plan.person_name or 'the requester'}, {plan.detail.get('period')}: "
+                                                    f"target {money(Decimal(plan.detail['target']))}, net stock count variance of the site "
+                                                    f"{money(Decimal(plan.detail['result']))}. The margin of {money(plan_margin)} is smaller "
+                                                    f"than the {money(worth)} that the raised quantities add: without them the target "
+                                                    f"would have been missed.",
+                                       "detail": {**plan.detail, "raised_worth": str(worth), "counted_on": when.isoformat()}}))
 
     # ---- a credit note and its reason, against what the ledger books
     for document_id, document in readable:

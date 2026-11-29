@@ -88,6 +88,7 @@ ACCUSE_CODE_PATH = "/api/send/accusation/code"   # asks for the four-eyes code: 
 ACCUSE_PAUSE_SECONDS = 7.0   # between two accusations: the API refused the eleventh within a minute
 CODE_PAUSE_SECONDS = 30.0    # between two codes: a second click must not send a second SMS at once
 PIN_ATTEMPTS = 8             # wrong PINs in a row before sending locks until the server is restarted (a new PIN)
+QUEUE_ON_PAGE = 500          # proposals handed to the page (it shows 12 until "Show more")
 PROOF_ROWS = 60              # rows of the proof table sent to the page; nobody at proof level 3 or ready is ever cut
 MAX_BODY = 1_000_000
 
@@ -526,7 +527,9 @@ class Cockpit:
             "rules": [r for r in signals_doc["report"]["rules"] if not r["rule"].startswith("00")],
             "dropped_unresolved": signals_doc["report"].get("dropped_unresolved", 0),
             "llm_pre_assessment": {"status": "off, not run", "cases_assessed": 0},
-            "queue": queue[:60], "queue_total": len(queue), "requested_cases": requested_cases,
+            # the page lists the top of the queue; an auditor who wants a particular entry further down (the invoice behind
+            # a credit note, say) must be able to find it there, so the list is long enough for that
+            "queue": queue[:QUEUE_ON_PAGE], "queue_total": len(queue), "requested_cases": requested_cases,
             # Layer B: what the answers so far say about each kind of case, where the tool would stop, and the curve
             "stop": notes.get("stop"),
             "families": notes.get("families", []),
