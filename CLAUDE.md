@@ -238,7 +238,7 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
 5. Scans and photos: `uv run python -m engine.vision_batch data/final` lists what code cannot read (dry run).
    It is sent to Gemini only after Marcel's go for the final's documents (`--approved-by-marcel`).
 6. Accusations only by Marcel. Two ways, the second built in the night after he asked for it ("können wir das
-   direkt im Webtool machen?") and **to be confirmed by him at 08:45 before it is used on the final**: (a) from
+   direkt im Webtool machen?") and confirmed by him on Sunday at 06:45 for the final: (a) from
    his own prompt: `! uv run python -m engine.accuse data/final --person <employee number> --send` (without
    `--send` it shows the draft); (b) in the cockpit: the card "Accuse ...?" opens a briefing whose last sheet
    sends the exporter's own draft after he typed the person's employee number, behind the same gates as a request
@@ -247,9 +247,9 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
    accusation per person: the client refuses a second one. Read every briefing before he sends: on Saturday two
    of three new drafts rested on wrong inferences until the proof table was made specific. The server leaves
    seven seconds between two accusations (the API refused the eleventh within a minute). In a rehearsal the same
-   button goes to the mock; a rehearsal never hands out the terminal command. On the counted API way (b) is
-   switched off until `cockpit.accuse_from_page_live` is true in `config/engine.json` (set it after his yes and
-   restart the server); until then the briefing shows the terminal command. A second switch,
+   button goes to the mock; a rehearsal never hands out the terminal command. On the counted API way (b) needs
+   `cockpit.accuse_from_page_live` to be true in `config/engine.json` (it is, since his yes of 06:45); with it
+   false the briefing shows the terminal command instead. A second switch,
    `cockpit.accuse_four_eyes_sms` (off), adds a one-time code by SMS to `APPROVER_PHONE` for each accusation sent
    from the page (Vonage Verify; a code is bound to one draft; a mock or a rehearsal makes the code up and sends
    no SMS). The terminal way does not know the code: with the switch on it stays the fallback if no SMS arrives. An accusation the API refused does
@@ -404,8 +404,13 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
      references carry an address, ISA 500 and ISA 520 have none); an optional one-time code by SMS (Vonage
      Verify) before an accusation sent from the cockpit, `cockpit.accuse_four_eyes_sms`, off ("first test, then
      decide"). 628 tests on main.
-  Still Marcel's at 08:45: the cap for the final, the suspicion threshold, the accusation button of the page
-  for the counted API, the sentence of disclosure.
+- **Decided by Marcel at 06:45:** the suspicion threshold is 0.5 from proof level 3 on (`thresholds` in the
+  config; the practice acceptance is unchanged, the benchmark rises from 6 to 9 of 31 with the same requests
+  and no false accusation); accusations may be sent from the cockpit on the counted API
+  (`cockpit.accuse_from_page_live` is true: the briefing's last sheet, employee number typed, PIN). Open: the
+  cap for the final (he asked for a recommendation: 120 as a ceiling, not a target; it is set only after his
+  ok, at about 08:55, and stays 0 until then) and whether the README carries a sentence about the early access
+  to the free data (his answer was "no"; asked once what he means, with a proposed sentence).
 - **The sixth person of the practice case is still not found.** The second assistant's `SIXTH.md` concludes it
   cannot be decided from the documents on disk and names three entries to ask (a manual wire to a listed
   supplier that is three and a half times the next largest wire; two suppliers new in 2025 whose invoices stay

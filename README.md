@@ -285,6 +285,11 @@ Vonage has sent and confirmed one code live; in the cockpit the code stays switc
 - A second coding assistant, run by the author in a separate folder, wrote one additional synthetic test company
   during the event. It had read this repository, so that company is used as test data only and is not counted as
   an independent evaluation.
+- In the night before the Final the same second assistant reviewed the proof table and the cockpit; its tests
+  are in `tests/` (`test_review_findings.py`, `test_cockpit_safety.py`), its fixes were taken over only after
+  three gates (the test suite, the practice acceptance, the synthetic benchmark), with corrections where the
+  benchmark showed a loss. A second session of the main assistant wired the partner modules in a folder of its
+  own; both were merged after the author's yes.
 
 ## License
 
