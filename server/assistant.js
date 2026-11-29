@@ -25,35 +25,43 @@
 
   const style = document.createElement("style");
   style.textContent = `
-    #pt-assistant { position: fixed; right: 18px; bottom: 18px; z-index: 1000; font: 14px/1.45 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-      --pa-bg: #fffdf8; --pa-ink: #14213d; --pa-muted: #47536b; --pa-line: #e6dfce; --pa-accent: #1f6b4a; --pa-on: #fffdf8; --pa-chip: #f5f0e4; --pa-warn: #8a5a00; }
-    @media (prefers-color-scheme: dark) { #pt-assistant { --pa-bg: #14213d; --pa-ink: #f4efe3; --pa-muted: #c0c9da; --pa-line: #33456e; --pa-accent: #8fd6ae; --pa-on: #14213d; --pa-chip: #1b2a4a; --pa-warn: #e0b04a; } }
+    /* The same working-paper look as the page it floats on: paper, ink, hairlines; green and amber only as signals. */
+    #pt-assistant { position: fixed; right: 16px; bottom: 16px; z-index: 1000; font: 400 14px/1.5 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums;
+      --pa-bg: #fffdf8; --pa-ink: #14213d; --pa-muted: #47536b; --pa-line: #e3dccb; --pa-line-strong: #c4baa2; --pa-on: #fffdf8; --pa-tint: #f5f0e4; --pa-ok: #1e7a46; --pa-warn: #8a5a00; --pa-warn-bg: #fbefd2; }
+    /* Dark: with the system on the cockpit; with the page's own switch (data-theme) on the case files. */
+    @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #pt-assistant { --pa-bg: #14213d; --pa-ink: #f4efe3; --pa-muted: #c0c9da; --pa-line: #2a3b60; --pa-line-strong: #46598a; --pa-on: #14213d; --pa-tint: #1b2a4a; --pa-ok: #5fc48d; --pa-warn: #e0b04a; --pa-warn-bg: #3a2c1a; } }
+    :root[data-theme="dark"] #pt-assistant { --pa-bg: #14213d; --pa-ink: #f4efe3; --pa-muted: #c0c9da; --pa-line: #2a3b60; --pa-line-strong: #46598a; --pa-on: #14213d; --pa-tint: #1b2a4a; --pa-ok: #5fc48d; --pa-warn: #e0b04a; --pa-warn-bg: #3a2c1a; }
     #pt-assistant * { box-sizing: border-box; }
-    #pt-assistant .launch { font: inherit; font-weight: 700; padding: 10px 16px; border-radius: 999px; border: 0; background: var(--pa-accent); color: var(--pa-on); cursor: pointer; box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
-    #pt-assistant .launch .dot { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 8px; border-radius: 999px; background: var(--pa-on); color: var(--pa-accent); font-size: 12px; }
+    #pt-assistant .launch { font: inherit; font-weight: 600; padding: 8px 16px; border-radius: 4px; border: 1px solid var(--pa-ink); background: var(--pa-bg); color: var(--pa-ink); cursor: pointer; }
+    #pt-assistant .launch:hover { background: var(--pa-tint); }
+    #pt-assistant .launch .dot { display: inline-block; min-width: 20px; padding: 0 4px; margin-left: 8px; border-radius: 4px; border: 1px solid var(--pa-warn); background: var(--pa-warn-bg); color: var(--pa-warn); font-size: 12px; }
     #pt-assistant .launch .dot[hidden] { display: none; }
-    #pt-assistant.off .launch { opacity: .45; padding: 6px 11px; font-weight: 600; }
-    #pt-assistant .panel { display: none; width: min(430px, calc(100vw - 36px)); height: min(620px, calc(100vh - 110px)); background: var(--pa-bg); color: var(--pa-ink);
-      border: 1px solid var(--pa-line); border-radius: 12px; box-shadow: 0 12px 40px rgb(0 0 0 / .35); flex-direction: column; overflow: hidden; }
+    #pt-assistant.off .launch { opacity: .5; padding: 4px 12px; }
+    #pt-assistant .panel { display: none; width: min(430px, calc(100vw - 32px)); height: min(620px, calc(100vh - 110px)); background: var(--pa-bg); color: var(--pa-ink);
+      border: 1px solid var(--pa-line-strong); border-radius: 4px; box-shadow: 0 12px 32px rgb(8 12 26 / .24); flex-direction: column; overflow: hidden; }
     #pt-assistant.open .panel { display: flex; } #pt-assistant.open .launch { display: none; }
-    #pt-assistant .head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--pa-line); }
-    #pt-assistant .head b { font-size: 16px; white-space: nowrap; } #pt-assistant .head .state { font-size: 12.5px; color: var(--pa-muted); }
-    #pt-assistant .head .state.on::before { content: "● "; color: var(--pa-accent); } #pt-assistant .head .state.busy::before { content: "● "; color: var(--pa-warn); }
+    #pt-assistant .head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--pa-line); }
+    #pt-assistant .head b { font-family: "Space Grotesk", "Inter", system-ui, sans-serif; font-size: 16px; font-weight: 600; white-space: nowrap; } #pt-assistant .head .state { font-size: 12px; color: var(--pa-muted); }
+    #pt-assistant .head .state.on::before, #pt-assistant .head .state.busy::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; background: var(--pa-ok); }
+    #pt-assistant .head .state.busy::before { background: var(--pa-warn); }
     #pt-assistant .head button { margin-left: auto; }
-    #pt-assistant button.plain { font: inherit; border: 1px solid var(--pa-line); background: none; color: var(--pa-ink); border-radius: 6px; padding: 3px 9px; cursor: pointer; }
-    #pt-assistant button.link { font: inherit; font-size: 12.5px; border: 0; background: none; color: var(--pa-muted); text-decoration: underline; cursor: pointer; padding: 0; }
-    #pt-assistant .thread { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
-    #pt-assistant .q { align-self: flex-end; max-width: 92%; background: var(--pa-accent); color: var(--pa-on); padding: 8px 11px; border-radius: 12px 12px 2px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
-    #pt-assistant .meta { align-self: flex-end; font-size: 12px; color: var(--pa-muted); margin-top: -6px; text-align: right; }
-    #pt-assistant .a { align-self: flex-start; max-width: 96%; background: var(--pa-chip); border: 1px solid var(--pa-line); padding: 8px 11px; border-radius: 12px 12px 12px 2px; overflow-wrap: anywhere; }
-    #pt-assistant .a p { margin: 0 0 6px; } #pt-assistant .a p:last-child { margin: 0; } #pt-assistant .a ul { margin: 0 0 6px 18px; padding: 0; }
-    #pt-assistant .a code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
-    #pt-assistant .hint { color: var(--pa-muted); font-size: 12.5px; }
-    #pt-assistant .foot { border-top: 1px solid var(--pa-line); padding: 10px 14px; }
-    #pt-assistant .about { display: none; font-size: 12.5px; color: var(--pa-muted); margin-bottom: 6px; } #pt-assistant .about.set { display: block; }
-    #pt-assistant textarea { width: 100%; min-height: 62px; resize: vertical; font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--pa-line); background: var(--pa-bg); color: var(--pa-ink); }
-    #pt-assistant .row { display: flex; align-items: center; gap: 10px; margin-top: 7px; }
-    #pt-assistant .send { font: inherit; font-weight: 700; padding: 6px 14px; border-radius: 6px; border: 0; background: var(--pa-accent); color: var(--pa-on); cursor: pointer; }
+    #pt-assistant button.plain { font: inherit; font-weight: 600; border: 1px solid var(--pa-line-strong); background: none; color: var(--pa-ink); border-radius: 4px; padding: 2px 8px; cursor: pointer; }
+    #pt-assistant button.plain:hover { border-color: var(--pa-ink); }
+    #pt-assistant button.link { font: inherit; font-size: 12px; border: 0; background: none; color: var(--pa-muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; padding: 0; }
+    #pt-assistant button.link:hover { color: var(--pa-ink); }
+    #pt-assistant .thread { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+    #pt-assistant .q { align-self: flex-end; max-width: 92%; background: var(--pa-tint); border: 1px solid var(--pa-line); padding: 8px 12px; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #pt-assistant .meta { align-self: flex-end; font-size: 12px; color: var(--pa-muted); margin-top: -4px; text-align: right; }
+    #pt-assistant .a { align-self: flex-start; max-width: 96%; border: 1px solid var(--pa-line-strong); padding: 8px 12px; border-radius: 4px; overflow-wrap: anywhere; }
+    #pt-assistant .a p { margin: 0 0 8px; } #pt-assistant .a p:last-child { margin: 0; } #pt-assistant .a ul { margin: 0 0 8px 16px; padding: 0; }
+    #pt-assistant .a code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+    #pt-assistant .hint { color: var(--pa-muted); font-size: 12px; }
+    #pt-assistant .foot { border-top: 1px solid var(--pa-line); padding: 12px 16px; }
+    #pt-assistant .about { display: none; font-size: 12px; color: var(--pa-muted); margin-bottom: 8px; } #pt-assistant .about.set { display: block; }
+    #pt-assistant textarea { width: 100%; min-height: 64px; resize: vertical; font: inherit; padding: 8px; border-radius: 4px; border: 1px solid var(--pa-muted); background: var(--pa-bg); color: var(--pa-ink); }
+    #pt-assistant .row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+    #pt-assistant .send { font: inherit; font-weight: 600; padding: 4px 16px; border-radius: 4px; border: 1px solid var(--pa-ink); background: var(--pa-ink); color: var(--pa-on); cursor: pointer; }
+    #pt-assistant .send:hover:not(:disabled) { background: var(--pa-muted); border-color: var(--pa-muted); }
     #pt-assistant .send:disabled { opacity: .5; cursor: not-allowed; }
   `;
   document.head.appendChild(style);
