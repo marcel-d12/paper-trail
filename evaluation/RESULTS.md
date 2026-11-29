@@ -14,7 +14,7 @@
 | random sampling of the ledger | 0.8 of 31 | 0 | 0 | 352.4 | 440.5 |
 | monetary unit sampling of the ledger (ISA 530) | 0.8 of 31 | 0 | 0 | 330.5 | 413.1 |
 | random among the flagged entries | 8.6 of 31 | 0 | 0 | 355.6 | 41.3 |
-| by amount among the flagged entries | 7.7 of 31 | 0 | 0 | 352.1 | 45.7 |
+| by amount among the flagged entries | 7.6 of 31 | 0 | 0 | 352.1 | 46.3 |
 
 ## Culprits found after n requests (all companies together)
 
@@ -27,8 +27,8 @@
 | same requests, accuse the name on the ledger lines | 1 | 4 | 6 | 6 | 6 |
 | random sampling of the ledger | 0.2 | 0.2 | 0.3 | 0.6 | 0.8 |
 | monetary unit sampling of the ledger (ISA 530) | 0.1 | 0.1 | 0.5 | 0.7 | 0.8 |
-| random among the flagged entries | 1.2 | 2.2 | 3 | 4.8 | 8.6 |
-| by amount among the flagged entries | 0.7 | 1.5 | 2.2 | 4.1 | 7.7 |
+| random among the flagged entries | 1.3 | 2.2 | 2.9 | 4.8 | 8.6 |
+| by amount among the flagged entries | 0.6 | 1.5 | 2.2 | 4.2 | 7.6 |
 
 ## Per company
 
@@ -87,7 +87,7 @@
 | synth-6 | random | 0.1 of 6 | 0 | 0 | 58.6 | cap |
 | synth-6 | mus | 0.3 of 6 | 0 | 0 | 55.3 | cap |
 | synth-6 | random_flagged | 1.7 of 6 | 0 | 0 | 57.9 | cap |
-| synth-6 | mus_flagged | 1.5 of 6 | 0 | 0 | 56 | cap |
+| synth-6 | mus_flagged | 1.4 of 6 | 0 | 0 | 56 | cap |
 
 ## Where our run lost culprits
 
@@ -171,9 +171,9 @@ None.
 
 | Company | Load | Rules | First export | Our loop | Baselines | Total |
 |---|---|---|---|---|---|---|
-| synth-1 | 0 | 19.8 | 0.5 | 12.9 | 52.6 | 159.9 |
-| synth-2 | 0 | 44.3 | 2.2 | 10.9 | 70.5 | 203.3 |
-| synth-3 | 0 | 21 | 0.8 | 23.4 | 59.3 | 210.4 |
-| synth-4 | 0 | 20.2 | 0.4 | 6.4 | 40.6 | 124.2 |
-| synth-5 | 0 | 15.1 | 0.3 | 8.4 | 41.3 | 121.4 |
-| synth-6 | 0 | 15.2 | 0.3 | 9.5 | 43.3 | 131.9 |
+| synth-1 | 0 | 19.2 | 0.3 | 6.1 | 38.8 | 112.2 |
+| synth-2 | 0 | 19.3 | 0.3 | 5.2 | 40 | 117.8 |
+| synth-3 | 0 | 19.3 | 0.4 | 6.6 | 42.2 | 128.1 |
+| synth-4 | 0 | 21.3 | 0.4 | 5.9 | 43.7 | 126.6 |
+| synth-5 | 0 | 21.1 | 0.4 | 6.1 | 41.5 | 126.7 |
+| synth-6 | 0 | 21.8 | 0.4 | 7.1 | 42.5 | 133.1 |

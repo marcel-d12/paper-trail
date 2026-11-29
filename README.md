@@ -111,7 +111,7 @@ reader and proof code; only the choice of requests differs.
 | random sampling of the ledger | 0.8 of 31 | 0 | 0 | 352.4 | 440.5 |
 | monetary unit sampling of the ledger (ISA 530) | 0.8 of 31 | 0 | 0 | 330.5 | 413.1 |
 | random among the flagged entries | 8.6 of 31 | 0 | 0 | 355.6 | 41.3 |
-| by amount among the flagged entries | 7.7 of 31 | 0 | 0 | 352.1 | 45.7 |
+| by amount among the flagged entries | 7.6 of 31 | 0 | 0 | 352.1 | 46.3 |
 
 (Regenerated on the engine as frozen in the night before the Final; the full report with the curve per number of
 requests and the reason for every culprit not found is `evaluation/RESULTS.md`.)
@@ -146,8 +146,10 @@ uv run python -m server --dataset practice --readonly   # cockpit on http://127.
 
 One command runs the whole pipeline on a new dataset folder without code changes: file names are resolved
 tolerantly, accounts and journal sources are mapped to roles by what they do, thresholds are read from the
-company's own records, and a rule whose inputs are missing reports "not testable" instead of failing. Keys are
-read from environment variables only (`CORTEA_TOKEN`, `CLICKHOUSE_*`, `GEMINI_API_KEY`, ...).
+company's own records, and a rule whose inputs are missing reports "not testable" instead of failing. With
+`--fresh` the free files are fetched again and compared by content with the ones on disk: identical files change
+nothing, changed files start the dataset anew and keep the old folder aside. Keys are read from environment
+variables only (`CORTEA_TOKEN`, `CLICKHOUSE_*`, `GEMINI_API_KEY`, ...).
 
 The cockpit has four modes. **Mock** (default) uses its own ledger and cache; nothing leaves the machine.
 **Rehearsal** (`--rehearsal`) is a mock that answers from the documents already on disk, from an empty ledger, so

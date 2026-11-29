@@ -196,12 +196,18 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
 0. Before anything can be requested: **the unit cap of the final is 0 in `config/engine.json`** (`request_cap.final`),
    so the sample client refuses every request for that dataset. Marcel names the cap at the morning briefing; set
    it, then start the server. Nobody sends a document request or an accusation for `final` before Sunday 09:00.
-1. 09:00: `uv run python -m engine.pipeline final` (no short timeout: the whole run takes about five minutes on a
-   million lines; load 110 s, checks 100 s, roles 20 s, rules 45 s, export 6 s). It fetches the two free downloads,
-   unpacks, loads into ClickHouse with all checks, prints what this dataset calls things (roles), runs the rules
-   and writes `data/final/run.json`. Read the role mapping first: a role that could not be mapped makes its rules
-   "not testable", and that is the first thing to repair. Then `python -m engine.pipeline final --no-download
-   --skip-load` re-runs rules and export in under a minute after a rule or config change.
+1. 09:00: `uv run python -m engine.pipeline final` on a dataset seen for the first time (no short timeout: the
+   whole run takes about five minutes on a million lines; load 110 s, checks 100 s, roles 20 s, rules 45 s, export
+   6 s). It fetches the two free downloads, unpacks, loads into ClickHouse with all checks, prints what this
+   dataset calls things (roles), runs the rules and writes `data/final/run.json`. Read the role mapping first: a
+   role that could not be mapped makes its rules "not testable", and that is the first thing to repair. Then
+   `python -m engine.pipeline final --no-download --skip-load` re-runs rules and export in under a minute after a
+   rule or config change. **If the dataset's files are already on disk, the plain command does not fetch them
+   again** (a file on disk is never downloaded twice): use `uv run python -m engine.pipeline final --fresh
+   --skip-load`. It fetches both files into a folder of their own and compares their content with the ones on
+   disk. Identical: nothing is touched or loaded, rules and export run in about a minute. Changed: the old folder
+   is set aside as `data/final.previous-<time>`, everything is loaded and computed anew (`--skip-load` is ignored),
+   and any list of first requests prepared before is void. Stop every server on that folder first.
 2. Look at it without any way to send: `uv run python -m server --dataset final --readonly`, cockpit at
    `http://127.0.0.1:8765/`, case files and replay at `/ui/`. The server reads the config at start: restart it
    after a change to the cap. Since Sunday 02:00 the cockpit is an inbox: "Your decisions" holds one card per
