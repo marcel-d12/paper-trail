@@ -9,7 +9,7 @@ Solo project; the code is written by Claude Code under the author's direction.
 
 Video (2 minutes): `<link is added with the submission>`
 
-![Suspicion against proof, the person network and the curve of persons found per request](docs/overview.png)
+![The auditor's inbox: a proposed accusation, the timekeeper and the next request, each with its sender and its buttons](docs/cockpit.jpg)
 
 ## What it does
 
@@ -75,12 +75,15 @@ One company, 107,930 ledger lines, six people to find.
   act (5 of 5, 19 of 19, 7 of 8, 8 of 42 and 9 of 9 cited entries matched). The sixth is not found.
 - **The engine reproduces these five and nobody else** from the documents on disk: five persons at proof level 4,
   no further draft (`uv run python -m engine.pipeline practice --no-download --skip-load`).
-- **73 entries requested** so far (one unit each, about ten documents per entry), most of them to tell
-  look-alikes from real cases.
+- **77 entries requested** (one unit each, about ten documents per entry), most of them to tell look-alikes
+  from real cases. One of the last showed a second employee record created by a person already confirmed; the
+  mark that found it in the free data (a new joiner paid the same amount to the cent every month, in a title
+  where nearly everybody else's pay varies, without a single expense claim) is now part of the rule, and the
+  engine ties the answer to the record's creator by itself.
 - **The practice API was used as a measuring instrument.** Its answer says whether a named person is responsible
-  for at least one cited entry. We asked 32 questions, each marked as a calibration probe in its reasoning text and
+  for at least one cited entry. We asked 36 questions, each marked as a calibration probe in its reasoning text and
   built by code (`engine/probes.py`, specs in `evaluation/practice_probes*.json`): 11 of them control questions
-  the tool expected to fail. 25 came back "not established". They are the reason for the two tables above. One
+  the tool expected to fail. 28 came back "not established". They are the reason for the two tables above. One
   accusation the engine drafted by itself was also wrong (the undeclared shareholder); the proof table was changed
   after it. Nothing of this kind exists for the Final: there every request and every accusation is released by
   the auditor, one by one.
@@ -130,16 +133,20 @@ tolerantly, accounts and journal sources are mapped to roles by what they do, th
 company's own records, and a rule whose inputs are missing reports "not testable" instead of failing. Keys are
 read from environment variables only (`CORTEA_TOKEN`, `CLICKHOUSE_*`, `GEMINI_API_KEY`, ...).
 
-The cockpit has three modes. **Mock** (default) uses its own ledger and cache; nothing leaves the machine.
-**Read-only** shows the real state with a transport that refuses every call. **Live** talks to the counted API
-and prints a PIN in the terminal; a send needs the interface switch on, an entry from the ranked queue, the PIN
-and the auditor's click. Budget mode is the second degree of autonomy: the auditor releases a number of units,
-and the cockpit sends the top entry, reads the answer, re-ranks and repeats until the budget is used, the stop
-line is reached or something fails. After every answer the run file is rebuilt from files alone. The cockpit
-requests documents only; no accusation is ever sent by it.
+The cockpit has four modes. **Mock** (default) uses its own ledger and cache; nothing leaves the machine.
+**Rehearsal** (`--rehearsal`) is a mock that answers from the documents already on disk, from an empty ledger, so
+the whole flow can be practised offline. **Read-only** shows the real state with a transport that refuses every
+call. **Live** talks to the counted API and prints a PIN in the terminal; a send needs the interface switch on,
+an entry from the ranked queue, the PIN and the auditor's click. Budget mode is the second degree of autonomy:
+the auditor releases a number of units and a limit per kind of case, and the cockpit sends the top entry, reads
+the answer, re-ranks and repeats until the budget is used, the limit of every kind is reached, the stop line is
+reached or something fails. After every answer the run file is rebuilt from files alone. A budget requests
+documents only; it never accuses.
 
 Accusations are drafted by the engine (`data/<dataset>/accusation_drafts.json`) from the facts and the cited
-documents, and sent only from the auditor's own terminal:
+documents, and sent by the auditor alone. There are two ways and no third: from the briefing sheet of the
+cockpit (behind the same gates as a request, and only after the auditor has typed the person's employee number;
+for the counted API this way is switched on in the config), or from his own terminal:
 
 ```bash
 uv run python -m engine.accuse data/final --person <employee number>     # shows the draft; nothing is sent
@@ -151,26 +158,49 @@ Exactly one module knows the API address (`sampling/client.py`). It stores every
 the same transaction ID twice, appends every request to a ledger before it is sent (time, entry, reason, what was
 expected, what the documents showed), enforces a hard cap, sends an idempotency key, and refuses to send anything
 without an explicit approval flag. A Claude Code hook blocks any shell command that addresses the API host or the
-cockpit's send endpoint, and any agent command that would send an accusation. Tests and development run against a
-mock with the same interface.
+cockpit's send endpoints (requests, budgets and accusations alike), and any agent command that would send an
+accusation. An accusation the API refused does not stand and is offered again; one that left without an answer is
+never repeated blindly but settled against the API's own list. Tests and development run against a mock with the
+same interface.
 
 ## The interface
 
-`ui/` is the auditor's front end (React, TypeScript, Vite; no backend, no CDN, nothing sent anywhere). It renders
-one run file in the data contract (`contract/schema.json`, `CONTRACT.md`).
+**The cockpit is an inbox.** Its first screen, "Your decisions", holds one card for each thing that needs the
+auditor, sorted by urgency: what blocks a send (interface off, PIN, cap), a proposed accusation, the report on an
+answer, the timekeeper, the next request. Every card names its sender, gives one sentence of reason and carries
+its own buttons. Everything else (the whole queue, documents, proof per person, rules, data checks, metrics)
+folds into one line each and opens in place. A bar that stays on screen names the next step and the units left.
+
+- **Briefing.** A proposed accusation or request opens as one sheet in the order an auditor reads it: the case,
+  what the documents show with a link from every quote to its original, the innocent explanation and whether it
+  is refuted, the open calculation of the suspicion, the draft as it would be sent, the decision. A quote that a
+  model read from an image is marked: open that original first.
+- **Timekeeper.** It counts down to the day's milestones and, when the requests above the stop line would not
+  fit, suggests budget mode: but only after the first answers were read one by one.
+- **Ask.** A question typed into the page reaches the assistant in the terminal together with what the auditor
+  is looking at; the answer appears on the page. It is an explanation, never evidence, it stays out of the run
+  file and the report, and a question never sends a request or an accusation.
+
+![One decision on one sheet: the case, the documents with their quotes, the innocent explanation, the draft](docs/briefing.jpg)
+
+`ui/` holds the case files and the replay (React, TypeScript, Vite; no backend, no CDN, nothing sent anywhere). It
+renders one run file in the data contract (`contract/schema.json`, `CONTRACT.md`).
 
 - Every view is the engine's event log replayed up to a chosen step, so a run can be stepped through without
   network. At the last step the replay must equal the engine's state; where it does not, every view says so.
 - Overview: persons on the two axes suspicion and proof level with both thresholds, the person network (who
   approves whose postings, who is tied to which counterparty), and the curve of persons found against requests.
-- Case file per person: the evidence chain, the exoneration tests, the probability as an open calculation, the
-  amount as a formula over cited ledger lines, accept or reject by the auditor.
+- Case file per person: the evidence chain, the exoneration tests, the probability as an open calculation
+  (folded behind one line: it steers the next request and is never proof), the amount as a formula over cited
+  ledger lines, accept or reject by the auditor.
 - Next request and why, the request ledger with the cap, the cleared list with a separate queue for mere errors,
   report export (HTML, Markdown, decisions as JSON).
 - Every statement opens the original document with the cited passage marked, next to everything else the tool
   states on the strength of that passage.
 
-![The original document with the cited passage marked](docs/source-html.png)
+![The original document with the cited passage marked](docs/source.jpg)
+
+![The case files: persons proven, units used, cases cleared, and the event log replayed step by step](docs/overview.jpg)
 
 ## Partner technologies
 
