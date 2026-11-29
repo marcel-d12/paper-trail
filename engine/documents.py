@@ -27,6 +27,7 @@ import html as html_lib
 import io
 import re
 from dataclasses import asdict, dataclass, field
+from functools import lru_cache
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -115,6 +116,7 @@ class Document:
 LEADERS = re.compile(r"\s*[.\u2026\u00b7_]{2,}\s*$")   # dot leaders after a label: "Accepted by ......."
 
 
+@lru_cache(maxsize=65536)      # pure and called for every field at every rebuild
 def norm_key(key: str) -> str:
     """A label for comparison: lower case, without a trailing colon and without dot leaders ('No.' keeps its dot)."""
     return " ".join(LEADERS.sub("", key.strip()).rstrip(":").lower().split())

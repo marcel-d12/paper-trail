@@ -79,7 +79,7 @@ CREDIT_RULES = {"credit_after_year_end"}
 STOCK_RULES = {"inventory_adjustment", "stock_write_up"}
 # Kinds of case that have no row yet: no answered case shows what their documents look like. They stay undecided
 # with that said, rather than being decided by an invented test.
-NO_ROW_YET = {"split_orders_cluster": "split_orders", "expense_moved_to_fixed_assets": "costs_to_fixed_assets"}
+NO_ROW_YET = {"split_orders_cluster": "split_orders"}
 # Routine back-office / bookkeeping labels: an AP clerk prepares or approves hundreds of entries and does not
 # corroborate a name-only match against a namesake in an external company registry.
 ROUTINE_BOOKKEEPING_LABELS = {
@@ -268,10 +268,15 @@ EXPLANATIONS: list[dict[str, str]] = [
      "undecided": "always, until a case of this kind has been answered: no test is invented for it",
      "follow_up": "none"},
     {"key": "costs_to_fixed_assets", "situation": "expenses were moved to fixed assets by journal",
-     "innocent": "the spending is an investment: an approved investment request covers it",
-     "holds": "no row yet: no answered case shows what the documents of a rightful capitalisation look like",
-     "refuted": "no row yet: no answered case shows what the documents of a wrongful one look like",
-     "undecided": "always, until a case of this kind has been answered: no test is invented for it",
+     "innocent": "the spending is an investment: a capital request covers it and the assets are recorded",
+     "holds": "the voucher names its capital request and the asset register holds an entry with the assets for this journal",
+     "refuted": "never by the journal alone and never by an override alone. Act and own benefit with the same person refute: that "
+                "person prepared the transfer and approved it themselves outside the workflow, the voucher names no capital "
+                "request and no asset is recorded for it, AND their own profit plan statement shows the target of the period met "
+                "only through this journal. First seen on the final (the practice company had no such case); it follows the rule "
+                "the answered cases calibrated",
+     "undecided": "no capital request and no asset record are on file, but no document shows whose gain the transfer is; or the "
+                  "transfer went through the workflow",
      "follow_up": "none"},
     {"key": "payroll_gap", "situation": "pay starts again after a break, continues after a final pay, exceeds the stated headcount "
                                          "or lies far above the pay of peers",
@@ -848,6 +853,57 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
                    "receipts, issues and transfers) would decide", variance[:1])
         else:
             decide("stock_count", UNDECIDED, EXPLANATION_BY_KEY["stock_count"]["undecided"])
+
+    # ---- expenses moved into fixed assets by journal
+    # Every transfer is judged with the documents of its own entry: the capital request of one journal says nothing
+    # about another journal of the same case.
+    moved_to_assets = with_code({"expense_moved_to_fixed_assets"})
+    if "expense_moved_to_fixed_assets" in rules or moved_to_assets:
+        of_entry = lambda fs, move: [f for f in fs if _opt(f, "transaction_id") == _opt(move, "transaction_id")]
+        requested, recorded_assets = with_code({"capital_request_named"}), with_code({"asset_record_on_file"})
+        covered = lambda move: bool(of_entry(requested, move) and of_entry(recorded_assets, move))
+        bare = [m for m in moved_to_assets if not covered(m)]
+        my_move = with_code({"expense_moved_to_fixed_assets"}, mine)
+        my_bare = [m for m in my_move if not covered(m)]
+        not_found = with_code({"capital_request_not_found"})
+        # Act and own benefit with the same person, on one entry: prepared, approved by themselves outside the workflow,
+        # nothing that makes it an investment, and their own plan pays only because of this journal.
+        own_scheme_assets: list[Any] = []
+        for move in my_bare:
+            outside = of_entry(with_code({"approval_route_override"}, my_breaches), move)
+            own_approval = of_entry(with_code(SELF_APPROVAL_CODES, my_breaches), move)
+            gain = of_entry(with_code({"target_met_only_through_this_journal"}, mine), move)
+            if outside and own_approval and gain:
+                own_scheme_assets = [move, own_approval[0], outside[0], gain[0]]
+                break
+        if own_scheme_assets:
+            move, _, _, gain = own_scheme_assets
+            asked = of_entry(not_found, move)
+            decide("costs_to_fixed_assets", REFUTED,
+                   f"{_get(move, 'statement')} {who} approved the transfer themselves, outside the workflow, and no asset is "
+                   f"recorded for it. {_get(gain, 'statement')} Act and own benefit with the same person"
+                   + (f". {_get(asked[0], 'statement')}" if asked else ""),
+                   own_scheme_assets + asked[:1], "the profit plan statement",
+                   sources={"the query about the missing capital request": asked})
+        elif moved_to_assets and not bare:
+            first = moved_to_assets[0]
+            decide("costs_to_fixed_assets", HOLDS, f"{_get(of_entry(requested, first)[0], 'statement')} "
+                   f"{_get(of_entry(recorded_assets, first)[0], 'statement')}",
+                   of_entry(requested, first)[:1] + of_entry(recorded_assets, first)[:1], "the asset register")
+        elif my_move and not my_bare:
+            first = my_move[0]
+            decide("costs_to_fixed_assets", HOLDS, f"the transfer {who} prepared is covered: {_get(of_entry(requested, first)[0], 'statement')} "
+                   f"{_get(of_entry(recorded_assets, first)[0], 'statement')}",
+                   of_entry(requested, first)[:1] + of_entry(recorded_assets, first)[:1], "the asset register", scoped=True)
+        elif bare:
+            own = [m for m in my_bare if of_entry(with_code({"approval_route_override"}, my_breaches), m)
+                   and of_entry(with_code(SELF_APPROVAL_CODES, my_breaches), m)]
+            shown = (own or my_bare or bare)[0]
+            decide("costs_to_fixed_assets", UNDECIDED, f"{_get(shown, 'statement')} No asset is recorded for it"
+                   + (f", and {who} approved it themselves outside the workflow; but no document shows a gain for {who}"
+                      if own else "; no document shows whose gain it is"), [shown], blocks=bool(own))
+        else:
+            decide("costs_to_fixed_assets", UNDECIDED, EXPLANATION_BY_KEY["costs_to_fixed_assets"]["undecided"])
 
     for rule, key in NO_ROW_YET.items():
         if rule in rules:
