@@ -387,24 +387,25 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
   rule runs propose the same entries; `evaluation/practice_acceptance.py` (second gate); the amount parser
   refuses the words NaN and Infinity. Benchmark and replay unchanged: 6 of 31 with 102 requests and
   no false accusation; five of five on the practice case by request 12.
-- **Waiting for Marcel's yes, each gated and prepared so that the merge takes a minute:**
-  1. Branch `engine-review-fixes` (locally also `agy-engine`): the second assistant's fixes for ten paths to a
-     false accusation in `engine/proof.py` and `engine/facts.py`, plus three corrections by the main session.
-     Taken unchanged, the fixes cut the synthetic benchmark from 6 to 3 of 31 (its tests and the practice
+- **On main since 06:30, with Marcel's yes ("ja beide"):**
+  1. The engine branch (`engine-review-fixes`, merge feb0609): the second assistant's fixes for ten paths to a
+     false accusation in `engine/proof.py` and `engine/facts.py`, plus the main session's corrections. Taken
+     unchanged, the fixes had cut the synthetic benchmark from 6 to 3 of 31 (its tests and the practice
      acceptance could not see that: all six lost culprits hold an account that a master record names them as
-     holder of, on the sheet that says they entered it). With the corrections: 589 tests, acceptance OK twice,
-     benchmark 6 of 31 / 9 to the cap / 9 with the right entries handed over, no false accusation, replay
-     unchanged. Every change narrows when an innocent explanation counts as refuted. For a payroll case decided
-     by a named account holder, level 4 means that record plus a second sheet (on the synthetic companies: time
-     records that hold nothing), no longer "nothing declared in the register". Recommended. The remote branch
-     `agy-engine` is the first, ungated state: do not merge that one.
-  2. The partner wiring of the session "bbh-prep-14" (worktree `~/code/paper-trail-partners`, uncommitted; the
-     patch with its two test files and the follow-ups is in the main session's scratchpad under
-     `partners-patch/`): the export writes the public source of each cited standard from the Tavily answers on
-     disk; an optional one-time code by SMS (Vonage Verify) before an accusation sent from the cockpit,
-     `cockpit.accuse_four_eyes_sms`, off by default. Reviewed by the main session; the suite passes with it on
-     main and together with the branch above. A private copy of the patch with a note on how to apply it is in
-     `~/bbh-backups/partners-patch-2026-11-29/`. Recommended. The nine further Tavily searches are Marcel's to run.
+     holder of, on the sheet that says they entered it). With the corrections: acceptance OK twice, benchmark 6
+     of 31 / 9 to the cap / 9 with the right entries handed over, no false accusation, replay unchanged. Every
+     change narrows when an innocent explanation counts as refuted. For a payroll case decided by a named
+     account holder, level 4 means that record plus a second sheet (on the synthetic companies: time records
+     that hold nothing), no longer "nothing declared in the register". The remote branch `agy-engine` is the
+     first, ungated state: never merge that one.
+  2. The partner wiring (ddcc2d8, written by a second Claude session, reviewed here): the export writes the
+     public address of each cited standard from the Tavily answers on disk (ten searches; the source of a
+     standard is a page about exactly that standard, never just the first hit: on the practice run 433 of 541
+     references carry an address, ISA 500 and ISA 520 have none); an optional one-time code by SMS (Vonage
+     Verify) before an accusation sent from the cockpit, `cockpit.accuse_four_eyes_sms`, off ("first test, then
+     decide"). 628 tests on main.
+  Still Marcel's at 08:45: the cap for the final, the suspicion threshold, the accusation button of the page
+  for the counted API, the sentence of disclosure.
 - **The sixth person of the practice case is still not found.** The second assistant's `SIXTH.md` concludes it
   cannot be decided from the documents on disk and names three entries to ask (a manual wire to a listed
   supplier that is three and a half times the next largest wire; two suppliers new in 2025 whose invoices stay
