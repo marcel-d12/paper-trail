@@ -2,6 +2,7 @@
 -- exoneration: The customer paid at least the invoice amount after the invoice date and received no credit note after year-end.
 -- kind: profit_overstated
 -- needs: role:customer_invoice, party:customer_invoice
+-- uses: record:staff
 -- expect: the customer's order, the delivery record and the terms of this invoice; who gains from it (sales representative, bonus)
 -- standard: ISA 240 (revenue recognition is a presumed fraud risk), ISA 560
 with fy as (select toDate(concat(toString(toYear(quantileExact(0.5)(assumeNotNull(d)))), '-12-31')) as year_end from entries where d is not null),

@@ -34,3 +34,12 @@ def test_amounts_dates_names_and_html():
     assert unique_names(["Entry number", "Line ID", "line id", "2nd"]) == ["entry_number", "line_id", "line_id_2", "c_2nd"]
     assert html_text_lines("<html><head><style>x{}</style></head>\n<body><p>One</p>\n<p>Two\nthree</p></body></html>") == [
         (2, "One"), (3, "Two"), (4, "three")]
+
+
+def test_words_that_python_reads_as_numbers_are_not_amounts():
+    """'NaN' or 'Infinity' in a cell would become a number that cannot be compared: a claim line against a receipt
+    would raise in the middle of an answer. They are words, so the amount is unknown."""
+    from engine import parse
+    for word in ("NaN", "nan", "Infinity", "-Infinity", "inf", "sNaN"):
+        assert parse.parse_decimal(word) is None
+    assert str(parse.parse_decimal("1,234.56")) == "1234.56" and str(parse.parse_decimal("(12.50)")) == "-12.50"

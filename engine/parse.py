@@ -114,6 +114,8 @@ def parse_decimal(text: str) -> Decimal | None:
         d = Decimal(s)
     except InvalidOperation:
         return None
+    if not d.is_finite():      # "NaN", "Inf", "Infinity" are words in a cell, not amounts: comparing them would raise
+        return None
     return -d if negative else d
 
 
