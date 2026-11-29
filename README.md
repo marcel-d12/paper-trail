@@ -1,9 +1,9 @@
 <p align="center">
-  <a href="https://youtu.be/tHQj6B0R57s"><img src="docs/video-thumb.jpg" alt="Paper Trail: watch the two-minute demo" width="820"></a>
+  <a href="https://youtu.be/cNMWIujyPIc"><img src="docs/video-thumb.jpg" alt="Paper Trail: watch the two-minute demo" width="820"></a>
 </p>
 
 <p align="center">
-  <a href="https://youtu.be/tHQj6B0R57s"><b>Watch the demo (2 min)</b></a> ·
+  <a href="https://youtu.be/cNMWIujyPIc"><b>Watch the demo (2 min)</b></a> ·
   <a href="#run-it">Run it</a> ·
   <a href="#the-calculation">The method</a> ·
   <a href="#results">Results</a> ·
@@ -25,7 +25,7 @@ Solo project; the code is written by Claude Code under the author's direction.
 | **The auditor** | releases every request and every accusation; everything up to the ranked proposal runs by itself |
 | **Partner technologies** | ClickHouse, Google Gemini, Tavily, Gradium, Vonage Verify |
 
-**Demo video (2 minutes):** [on YouTube](https://youtu.be/tHQj6B0R57s), and as a file in this repository:
+**Demo video (2 minutes):** [on YouTube](https://youtu.be/cNMWIujyPIc), and as a file in this repository:
 [`docs/paper-trail-demo.mp4`](docs/paper-trail-demo.mp4). About half of it is a screen recording of the tool on the
 Final case, the rest explains the method. The narration is spoken by Gradium.
 
