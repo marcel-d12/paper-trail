@@ -417,8 +417,12 @@ answer would redirect later requests.
 is never negative, and the threshold $p^\ast$ is optimal for the stated loss. **Not guaranteed.**
 That the loss is the organisers': they publish no weights.
 
-**Example.** Today's fixed threshold of 90 % is the optimal one if a false accusation costs nine
-times what a correct one gains; $c_f/v = 3$ gives 75 %, $c_f/v = 19$ gives 95 %. With $r = 0.6$ a
+**Example.** A fixed threshold of 90 % is the optimal one if a false accusation costs nine times
+what a correct one gains; $c_f/v = 3$ gives 75 %, $c_f/v = 19$ gives 95 %. The tool used 90 % until the
+morning of the final and uses 50 % since (the auditor's decision of 29 Nov): on the suspicion axis alone
+that states $c_f = v$, and it is defensible only because the second threshold carries the protection.
+Every link at proof level 3 or 4 so far belonged to a responsible person (section 7: 6 of 6 on the
+synthetic companies; 5 of 5 people on the practice case), while 90 % held three of them back. With $r = 0.6$ a
 request is worth 0.14 persons at $p = 0.23$, 0.23 at $p = 0.38$ and 0.57 at $p = 0.95$; the
 engine's current stop line of 0.15 persons per unit is the statement "a unit is worth 0.15
 persons to us".
@@ -466,7 +470,8 @@ script reads the hidden truth, the detection code never does):
 
 The stated values rank correctly and are miscalibrated at both ends: links shown below 20 % were
 never real, and links shown at 60 % (proof level 3 with modest ledger suspicion) were always real. By proof level: 0 of 117 at levels 0 and 1, 3 of 81 at level 2, 6 of 6 at levels 3
-and 4. Recalibration would put six links above the 90 % threshold instead of three.
+and 4. Recalibration would have put six links above the 90 % threshold instead of three; with the
+threshold at 50 % (since 29 Nov) all six are above it as stated.
 
 **Assumed.** That the labelled companies resemble the one to be audited. They do not fully: they
 come from our own red team's generator, not from the organisers'. **Guaranteed.** Nothing beyond
@@ -511,7 +516,7 @@ guarantees): everything in sections 1 to 7.
 | Part | State |
 |---|---|
 | Odds times named ratios (section 1) | The exporter does this arithmetic itself. Decibans, dependent groups and the shrink factor are not shown or used yet. |
-| Sequential decision, Ville bound (2) | Not used. The tool accuses on two fixed thresholds: suspicion at least 90 % and proof level at least 3. |
+| Sequential decision, Ville bound (2) | Not used. The tool accuses on two fixed thresholds: suspicion at least 50 % (90 % until 29 Nov) and proof level at least 3. |
 | p-value to e-value (3) | Not used. The rules compute exact binomial tails, but only as text; the ranking uses a typed-in ratio per rule. |
 | Conservative ratios from counts (3) | Not used. No document ratio has been counted yet. |
 | e-BH, false discovery rates (4) | Not used. |
@@ -522,7 +527,7 @@ guarantees): everything in sections 1 to 7.
 **Still set by hand** (all in `config/engine.json`, all marked preliminary there): the prior odds
 (0.05); every rule ratio and every document ratio; the family pseudo-count (4); the optimism bonus
 (0.5 standard deviations); the discount for repeated requests (0.5); the stop line (0.15); both
-accusation thresholds (90 %, level 3); the damage-weight exponent (0.25) and its limits; the
+accusation thresholds (50 %, level 3); the damage-weight exponent (0.25) and its limits; the
 request caps. New knobs this document introduces and that would also be choices, not measurements:
 $\alpha$ and $\beta$, the shrink factor $\rho$ and the grouping of signals, the loss $(v, c_f, c_u)$.
 

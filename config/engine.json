@@ -43,7 +43,7 @@
   },
   "pattern_repeats_min_signals": 3,
   "thresholds": {
-    "accuse_min_probability": 0.9,
+    "accuse_min_probability": 0.5,
     "accuse_min_proof_level": 3
   },
   "request_cap_note": "The practice cap was raised from 60 to 120 by Marcel on 28 Nov at 22:00 (\"kannst das Limit gerne hochsetzen, ist freigegeben\"), together with 40 more practice units for the night; the practice case does not count. The cap of the final is his to set on Sunday. The cap of the final is 0 until Marcel sets it on Sunday morning: with 0 the sample client refuses every request for that dataset, whoever calls it.",
@@ -54,7 +54,7 @@
   },
   "cockpit": {
     "_note": "accuse_from_page_live: whether the cockpit may send an accusation on the counted API (the auditor's click in the briefing, the employee number typed by hand, the PIN). Built in the night of 29 Nov after Marcel asked for it; false until he has confirmed it. A mock or a rehearsal always offers the button, so the flow can be practised. accuse_four_eyes_sms: whether an accusation sent from the page also needs a one-time code that a second person received by SMS for exactly this draft (Vonage Verify; the number comes from APPROVER_PHONE in the environment). Off by default; the terminal command is not affected. A mock or a rehearsal simulates the code and sends no SMS.",
-    "accuse_from_page_live": false,
+    "accuse_from_page_live": true,
     "accuse_four_eyes_sms": false
   },
   "schedule": {
