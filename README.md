@@ -149,11 +149,70 @@ One company, 107,930 ledger lines, six people to find.
   the tool expected to fail. 28 came back "not established". They are the reason for the two tables above. One
   accusation the engine drafted by itself was also wrong (the undeclared shareholder); the proof table was changed
   after it. Nothing of this kind exists for the Final: there every request and every accusation is released by
-  the auditor, one by one.
+  the auditor.
 
 ### Final case
 
-`<filled in on Sunday: persons accused, proof level of each, units used, what was left open and why>`
+One manufacturer, 1.08 million ledger lines over 13 months, 20 people to find. The API gives no feedback on the
+Final: the figures below say who was accused and on what proof, not who is guilty. Results come after the event.
+
+- **16 of 20 people accused, each at proof level 4** (two independent sources agree). One accusation per person,
+  all 16 recorded by the API. Four people were not found.
+- **152 units** by our own request ledger (the author's cap: 120 at the start, raised to 160 during the run).
+  151 requests were answered, with 1,569 documents. One was logged as sent and never answered; it is counted as
+  used. That is 9.5 requests per person accused.
+- **Persons against requests**, from the event log: the first person stood above both thresholds after 5
+  requests, the fourth after 34, the eighth after 71, the twelfth after 123, the sixteenth after 148.
+- The rules flagged 1,203 cases in the free data, touching 142 of 224 employees. **120 cases were asked about.**
+  In 39 a person stands above both thresholds, 43 were cleared by a document and stay in the cleared list with
+  the reason, 38 are undecided.
+- The requests ended at 11:13 because the time was up, not because the queue was empty: 69 proposals were still
+  above the stop line.
+- The author released every request in the cockpit (single entries, or a budget of units with a limit per kind
+  of case) and sent every accusation himself from its briefing sheet.
+
+What the 16 accusations rest on. In each, documents show an act and, on the same person, a tie, a benefit or a
+contradiction:
+
+| What the documents show about one person | People |
+|---|---|
+| Entered an employee record that is paid far above its peers; the pay goes to an account whose holder is not the employee but the spouse of the person who entered it, or somebody at that person's home address | 4 |
+| Released an invoice without shipment themselves; their own incentive target is met only with it (two of the five surfaced through credit notes after year-end) | 5 |
+| Filed expense claims that state more than their receipts | 2 |
+| Took a supplier on, ordered from it and accepted the deliveries themselves, past the stores log; the supplier's account is keyed with the person's home address | 1 |
+| Asked accounts payable in writing to pay suppliers' invoices to another account; its holder is the person's spouse | 1 |
+| A recurring payee is the person's own company; the approval is recorded in another person's name | 1 |
+| Moved costs into fixed assets by override, with no capital request; their own profit target is met only with them | 1 |
+| Asked in writing for a stock count to be raised; their own stock target is met only with the raised count | 1 |
+
+What the Final taught:
+
+1. **The clerk who keys is the trap.** One clerk keyed three suppliers' payments to one private account, and the
+   assistant had already called the clerk proven. That was taken back before anything was sent: a mail filed with
+   another entry of the same scheme showed that a manager had asked for the payments in writing. A written request
+   is the act of its sender. The clerk stays undecided. The manager was accused once a personnel file tied the
+   account to the manager's household. Read the mails of all entries of a scheme, not of one.
+2. **Three kinds of case were new:** costs moved into fixed assets by journal, a stock count raised on request, a
+   sale without shipment. Each got its row in the proof table from the documents, with a test and with its
+   innocent twin next to it (a capital request with the assets in the register, a unit correction decided openly,
+   a bill-and-hold contract). Every change went through the three gates (test suite, practice acceptance,
+   synthetic benchmark), and the Final's run was rebuilt offline with the new code and compared link by link
+   before the server was restarted.
+3. **Read the rare sentences of the correspondence first.** Nine in ten mails are routine templates. With names
+   and numbers masked, the sentences that occur once or twice said who had asked for a payment to be redirected,
+   who had asked for count totals to be raised and who wrote that nothing ships (`engine/clues.py`).
+4. **A layout the practice case never used hides facts without any error.** Personnel files without a
+   first-level heading left three people tied to nobody until 09:16. A contract that clears a case arrived as a
+   table inside a PDF and was read as plain lines. `engine.doc_check` shows the symptom; reading one file by hand
+   shows the cause.
+5. **A budget per kind of case spends units on siblings.** 29 requests went to the pay rule (four people) and 21
+   to recurring payees (one person; the rest cleared or undecided, for example membership dues approved in the
+   workflow). After the first hour it is cheaper to name the entries to ask than to release a budget.
+
+Read and not accused: a buyer behind split orders (an act without a tie on file; the personnel file was not
+requested), interests declared late by people who are on no order document (a tie without an act), and a
+unit-of-measure correction on a stock count that the controller decided openly. Nobody was accused on a kind of
+case without a tested row in the proof table.
 
 ### Synthetic companies with known truth
 
@@ -194,7 +253,9 @@ A sharpness measure in code therefore reports such a picture as unreadable befor
 ### Size
 
 A ledger of 1.08 million lines loads in about 100 seconds plus 65 seconds of checks; the rules take about 30
-seconds and the export 8. The request loop after that needs no database.
+seconds and the export 8. The request loop after that needs no database. The run file is rebuilt from files after
+every answer: on the Final, with more than a hundred answers on disk, that took half a minute until three caches
+were added during the run, and 15 to 24 seconds after.
 
 ## Run it
 
@@ -288,7 +349,7 @@ renders one run file in the data contract (`contract/schema.json`, `CONTRACT.md`
 | Partner | Role in the tool | Module |
 |---|---|---|
 | **ClickHouse** | The free data lives in it: about a million ledger lines, the company records, every rule as one SQL file, the matrices of who approves whom and who pays whom. | `engine/load.py`, `engine/rules.py`, `rules/*.sql` |
-| **Google Gemini** | Reads what code cannot read (scans, photos) as fields with verbatim text and may answer "unreadable"; code decides what counts. A second pass argues the innocent explanation for an accusation and names the document that would refute it. | `partners/gemini_reader.py`, `engine/vision_batch.py` |
+| **Google Gemini** | Reads what code cannot read (scans, photos) as fields with verbatim text and may answer "unreadable"; code decides what counts. A second pass argues the innocent explanation for an accusation and names the document that would refute it. On the Final, 18 of the 1,569 documents were pictures or scans that code could not read (expense receipts, supplier invoices): 13 were read in one batch the author started by hand, 1 came back "unreadable", 4 arrived after the batch and were not sent. | `partners/gemini_reader.py`, `engine/vision_batch.py` |
 | **Vonage Verify** | Four eyes for an accusation sent from the cockpit: with `cockpit.accuse_four_eyes_sms` on, it also needs a one-time code that a second person received by SMS for exactly this draft; a code for one draft releases no other. Off by default. A mock or a rehearsal simulates the code and sends no SMS. | `partners/vonage_verify.py`, `server/app.py` |
 | **Tavily** | Searches the standard setters' own sites for the auditing standard each finding type cites (for example ISA 240). The export writes an address next to the standard in every case that cites it, and the case file shows it: the standard itself where the search found it, otherwise the setter's own page or publication on exactly that standard. News, proposals and pages on several standards are no source; a standard without such a page carries no address. Only the name of a standard leaves the machine. | `partners/tavily_standards.py`, `engine/export.py` |
 | **Gradium** | Speaks the narration of the demo video. The module also turns a spoken question into text and an answer written by the engine into speech; that part is not wired into the cockpit. | `partners/gradium_voice.py` |
@@ -301,6 +362,8 @@ written anywhere. Status on Sunday morning: Gemini has read practice documents l
 standard itself was among the results, for five the setter's page or publication on that standard, and two
 (ISA 500, ISA 520) have no page of their own among the results and carry no address.
 Vonage has sent and confirmed one code live; in the cockpit the code stays switched off until the author turns it on.
+On the Final, Gemini read the pictures and scans after the author's go for that dataset; no other provider
+received a document of the Final.
 
 ## Where things are
 
@@ -314,6 +377,7 @@ Vonage has sent and confirmed one code live; in the cockpit the code stays switc
 | `engine/inference.py`, `engine/priority.py` | the calculations: odds and ratios, family learning, ranking, stop line |
 | `engine/export.py`, `engine/replay.py` | the run file in the data contract, and the replay rule as code |
 | `engine/pipeline.py`, `engine/accuse.py`, `engine/probes.py` | one command for a dataset; accusation drafts; calibration questions for the practice case |
+| `engine/clues.py`, `engine/doc_check.py`, `engine/sanity.py` | reading aids on files only, none of them decides anything: the rare sentences of the correspondence and private details that recur across documents; answers compared with a profile of the practice documents; one screen of checks on the free data |
 | `server/` | the local cockpit and the source viewer |
 | `ui/` | the auditor's front end |
 | `evaluation/`, `evaluation_vision/` | synthetic companies with scorer and baselines; the vision measurements |
@@ -325,8 +389,18 @@ Vonage has sent and confirmed one code live; in the cockpit the code stays switc
 - One practice company is a small sample. The likelihood ratios are counted where a count exists and guessed
   elsewhere; the file says which is which (`config/engine.json`). Ratios are multiplied as if the rules were
   independent, which they are not.
-- Kinds of case nobody has answered yet (split orders, drifting prices, costs booked as assets, stock) have no row
-  in the proof table. They stay undecided rather than being decided by an invented test.
+- The Final has no answer key yet. Sixteen accusations stand at proof level 4; whether they are right is known
+  only after the event. Four people were not found, and 69 proposals above the stop line were never asked.
+- The suspicion ranks, it does not count. When the requests on the Final ended, the unasked cases below the stop
+  line still summed to about 31 expected persons by the tool's own figure, in a case with 20 people of whom 16
+  were already accused. The figure is far too high: the ratios are not calibrated.
+- The proof rows learned on the Final (costs moved into fixed assets, a stock count raised on request, a sale
+  without shipment, a payment redirected on written request) rest on a handful of answers from one company. Each
+  has a test and passed the three gates; none has been checked against an answer key.
+- Split orders still have no row in the proof table: the Final showed an act without a tie on file. Drifting
+  prices were never met. Such cases stay undecided rather than being decided by an invented test.
+- A document layout the reader has not seen can hide a fact without any error. `engine.doc_check` warns about a
+  label that is gone or new; it does not repair the reader.
 - The ledger shows who keyed an entry, not who sat at the keyboard. An accusation maps the user ID to an employee
   from the staff records as an explicit, cited step.
 - Real handwriting and multi-page scans are not measured.
