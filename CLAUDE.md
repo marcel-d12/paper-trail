@@ -416,10 +416,11 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
 - **Decided by Marcel at 06:45:** the suspicion threshold is 0.5 from proof level 3 on (`thresholds` in the
   config; the practice acceptance is unchanged, the benchmark rises from 6 to 9 of 31 with the same requests
   and no false accusation); accusations may be sent from the cockpit on the counted API
-  (`cockpit.accuse_from_page_live` is true: the briefing's last sheet, employee number typed, PIN). Open: the
-  cap for the final (he asked for a recommendation: 120 as a ceiling, not a target; it is set only after his
-  ok, at about 08:55, and stays 0 until then) and whether the README carries a sentence about the early access
-  to the free data (his answer was "no"; asked once what he means, with a proposed sentence).
+  (`cockpit.accuse_from_page_live` is true: the briefing's last sheet, employee number typed, PIN). The cap for
+  the final is 120 ("120 ok", about 07:40): a ceiling, not a target; it is written into the config at about
+  08:55 and stays 0 until then, so that nothing can be requested before 09:00 even by a slip. The README carries
+  the sentence about the early access to the free data ("ok Satz"); the organisers had not answered his message
+  of 23:38 by 07:40, so the sentence stands as written.
 - **The sixth person of the practice case is still not found.** The second assistant's `SIXTH.md` concludes it
   cannot be decided from the documents on disk and names three entries to ask (a manual wire to a listed
   supplier that is three and a half times the next largest wire; two suppliers new in 2025 whose invoices stay
