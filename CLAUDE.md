@@ -390,6 +390,21 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
     suppliers are random in this generator, so "sequential invoice numbers" is no test. Price drift cannot be
     seen in invoice totals: every supplier has items cheap enough to fit any total.
 
+## State on Sunday 13:30: submitted (it wins over everything below)
+- Submitted at about 13:22: the repository is public, the demo video is `docs/paper-trail-demo.mp4` (its YouTube address
+  is in the README), the form names five partner technologies (ClickHouse, Google DeepMind, Tavily, Gradium, Vonage).
+  The form can be edited until 14:00.
+- From the hackathon's own page (read Sun 12:45): pre-selection is judged on creativity and technical complexity, with
+  a bonus for partner technology; at least four partner technologies are required; the video is "a detailed explanation
+  of your solution" and "a live walkthrough of the key features"; finalists present live for five minutes.
+- Final: 16 of 20 people accused, each at proof level 4, 152 of 160 units by our own ledger; the requests ended at
+  11:13 and nobody else is ready. No further request and no further accusation: the kinds that are still open have no
+  tested row in the proof table.
+- The video is a cut of an animated explanation of the method (narration spoken by Gradium) and a screen recording of
+  the read-only cockpit on the Final. Its tooling (pycairo, LaTeX, ffmpeg) is not part of the repository.
+- If in the final round (15:30): the read-only server on the Final is the demo (nothing can be sent from it); the
+  slides and the run sheet are private files of the author.
+
 ## What the final's first two hours taught (Sun 29 Nov, 09:00 to 11:00; it wins over everything below)
 - **Read the rare sentences of the correspondence first.** Every answer carries the mails around its entry; nine
   in ten are routine templates. Laying all sentences side by side with names and numbers masked and reading the ones
