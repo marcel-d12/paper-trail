@@ -377,6 +377,40 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
     suppliers are random in this generator, so "sequential invoice numbers" is no test. Price drift cannot be
     seen in invoice totals: every supplier has items cheap enough to fit any total.
 
+## State on Sunday 05:00 (what the rest of the night added; it wins over the state of 02:00 below)
+- **On main since 02:00:** the cockpit hardened after the second assistant's audit (its 27 safety tests pass);
+  `engine.pipeline --fresh` (runbook step 1); entries of one case that tie are proposed by entry number, so two
+  rule runs propose the same entries; `evaluation/practice_acceptance.py` (second gate); the amount parser
+  refuses the words NaN and Infinity. 563 tests. Benchmark and replay unchanged: 6 of 31 with 102 requests and
+  no false accusation; five of five on the practice case by request 12.
+- **Waiting for Marcel's yes, each gated and prepared so that the merge takes a minute:**
+  1. Branch `engine-review-fixes` (locally also `agy-engine`): the second assistant's fixes for ten paths to a
+     false accusation in `engine/proof.py` and `engine/facts.py`, plus three corrections by the main session.
+     Taken unchanged, the fixes cut the synthetic benchmark from 6 to 3 of 31 (its tests and the practice
+     acceptance could not see that: all six lost culprits hold an account that a master record names them as
+     holder of, on the sheet that says they entered it). With the corrections: 587 tests, acceptance OK twice,
+     benchmark 6 of 31 / 9 to the cap / 9 with the right entries handed over, no false accusation, replay
+     unchanged. Every change narrows when an innocent explanation counts as refuted. Recommended. The remote
+     branch `agy-engine` is the first, ungated state: do not merge that one.
+  2. The partner wiring of the session "bbh-prep-14" (worktree `~/code/paper-trail-partners`, uncommitted; the
+     patch with its two test files and the follow-ups is in the main session's scratchpad under
+     `partners-patch/`): the export writes the public source of each cited standard from the Tavily answers on
+     disk; an optional one-time code by SMS (Vonage Verify) before an accusation sent from the cockpit,
+     `cockpit.accuse_four_eyes_sms`, off by default. Reviewed by the main session; 584 tests with it on main,
+     609 together with the branch above. Recommended. The nine further Tavily searches are Marcel's to run.
+- **The sixth person of the practice case is still not found.** The second assistant's `SIXTH.md` concludes it
+  cannot be decided from the documents on disk and names three entries to ask (a manual wire to a listed
+  supplier that is three and a half times the next largest wire; two suppliers new in 2025 whose invoices stay
+  under the 50,000 limit). None of the three is flagged by any rule of ours. One request was tried from the
+  night budget at 04:30 and refused by the session's own safety check, so nothing was sent: 77 units used, 17
+  of the night's 40 left. Checked against the ledger by the main session: wires to listed suppliers are a normal
+  channel there (73 suppliers), about fifty suppliers first invoice in 2025, so the two supplier leads are weak;
+  the wire is the one outlier. Open lesson for the final: a wire to a listed supplier booked straight to an
+  expense account falls between the payee rules.
+- The second assistant stopped at 03:45. Not taken: its proposals for cases cleared too early (`PROPOSALS.md`,
+  recall side; on the final's free data the combinations its main example needs do not occur), to be looked at
+  only if the final's documents show such a case.
+
 ## State on Sunday 02:00 (replaces the state of Saturday 23:00 where they differ)
 - Practice case (does not count): 77 units used (own cap 120; 17 of the 40 units Marcel granted for the night are
   left), 5 of 6 people found, 28 answers "not established". The watcher Marcel started for calibration questions
@@ -412,8 +446,9 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
   link at proof level 3 or 4 belonged to a responsible person so far: 8 of 8 synthetic, 5 of 5 practice; the
   threshold of 0.9 held back three synthetic ones, and with the counted ratios it holds back every refutation
   without a tie ratio; the proposal is 0.5 from proof level 3 on); his explicit yes or no to sending accusations
-  from the cockpit; what of the second assistant's night work goes on main. Gemini for the final's scans and
-  photos is decided (yes from 09:00, batch started by hand).
+  from the cockpit; what of the second assistant's night work goes on main (see the state of 05:00: one branch,
+  recommended) and the partner wiring (one patch, recommended). Gemini for the final's scans and photos is
+  decided (yes from 09:00, batch started by hand).
 - The team "Paper Trails" is registered; the token is in `~/.config/bbh/keys.env` as `CORTEA_TOKEN` (valid until
   Mon 30 Nov 12:00).
 - Marcel's laptop keeps running with the lid closed (`/etc/systemd/logind.conf.d/60-lid-battery.conf`, to be
