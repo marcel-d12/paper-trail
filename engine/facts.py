@@ -30,6 +30,8 @@ NONE_RECORDED = "none recorded"
 MESSAGE_KEYS = {"from", "to", "cc", "sent", "subject"}
 OWNERSHIP_WORDS = ("member", "owner", "shareholder", "holder", "holding", "director", "officer", "manager", "partner",
                    "proprietor", "signatory", "beneficial")
+OWNER_DOC_WORDS = ("regist", "incorporat", "beneficial", "sharehold", "ownership", "bank detail", "account holder", "payee setup")
+REGISTRY_DOC_WORDS = ("regist", "incorporat", "beneficial", "sharehold", "ownership")
 DISCLOSURE_WORDS = ("disclos", "outside interest", "conflict of interest")
 PAYROLL_WORDS = ("payroll", "salar", "wage", "expense")
 
@@ -61,6 +63,10 @@ REDIRECTING_FIELD_WORDS = ("bank", "account", "iban")      # a change to these f
 OWNER_TABLE_WORDS = ("member", "shareholder", "partner", "owner", "director", "officer", "manager", "proprietor", "signator",
                      "beneficial")
 HOUSEHOLD_WORDS = ("household", "emergency contact", "next of kin", "dependant", "dependent", "spouse", "partner")
+NON_HOUSEHOLD_RELATIONS = ("friend", "colleague", "coworker", "co-worker", "neighbour", "neighbor", "manager",
+                           "supervisor", "doctor", "physician", "work", "employer", "acquaintance")
+NON_HOME_ADDRESS_WORDS = ("work", "office", "site", "employer", "company", "business", "branch", "plant", "warehouse",
+                          "email", "e-mail", "ip ", "web", "url")
 DISPATCH_WORDS = ("delivery note", "dispatch", "shipped on")
 GOODS_WORDS = ("good", "material", "stock", "part", "equipment")
 SERVICE_WORDS = ("service",)
@@ -124,12 +130,30 @@ def norm_text(text: str | None) -> str:
 
 
 AMOUNT = re.compile(r"\s*(?:[A-Za-z]{3}\s*|[$\u20ac\u00a3]\s*)?(?P<number>\(?-?[\d.,' ]*\d\)?-?)\s*(?:[A-Za-z]{3})?\s*")
+CURRENCY_AMOUNT = re.compile(
+    r"\s*(?:(?P<pre>[A-Za-z]{3})\s*|(?P<sym>[$\u20ac\u00a3])\s*)?(?P<number>\(?-?[\d.,' ]*\d\)?-?)\s*(?P<post>[A-Za-z]{3})?\s*"
+)
+SYMBOL_CURRENCIES = {"$": "USD", "\u20ac": "EUR", "\u00a3": "GBP"}
 
 
 def amount_of(text: str | None) -> Decimal | None:
     """An amount as it is printed, with or without a currency ('USD 395.63', '395.63 USD', '$395.63'); else None."""
     found = AMOUNT.fullmatch(text or "")
     return parse_decimal(found.group("number").replace("'", "")) if found else None
+
+
+def currency_of(text: str | None) -> str | None:
+    """The explicit currency code of a printed amount ('USD 395.63' -> 'USD', '€100' -> 'EUR'), else None."""
+    found = CURRENCY_AMOUNT.fullmatch(text or "")
+    if not found:
+        return None
+    if found.group("pre"):
+        return found.group("pre").upper()
+    if found.group("post"):
+        return found.group("post").upper()
+    if found.group("sym"):
+        return SYMBOL_CURRENCIES.get(found.group("sym"))
+    return None
 
 
 def money(value: Decimal) -> str:
@@ -295,6 +319,17 @@ def _source(fact_field: Field) -> dict:
             "verification": fact_field.verification}
 
 
+def _is_personal_address_key(key: str, value: str) -> bool:
+    """True for a personal/home address field on a personnel file; excludes work/office/site/employer/email addresses."""
+    return (
+        "address" in key
+        and not any(w in key for w in NON_HOME_ADDRESS_WORDS)
+        and "@" not in value
+        and len(norm_text(value)) > 8
+        and not _is_none(value)
+    )
+
+
 def _is_none(value: str) -> bool:
     return value.strip().lower() == NONE_RECORDED
 
@@ -362,7 +397,16 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
         elif value in ctx.by_name and key not in MESSAGE_KEYS:
             user = ctx.by_name[value]
             context = f"{f.section} {f.key}".lower()
-            owner = any(w in context for w in OWNERSHIP_WORDS)
+            doc_where = norm_text(f"{title} {document.filename}")
+            in_owner_doc = any(w in doc_where for w in OWNER_DOC_WORDS)
+            if f.kind == "cell":
+                owner = in_owner_doc and any(w in context for w in OWNERSHIP_WORDS)
+            else:
+                is_registry_doc = any(w in doc_where for w in REGISTRY_DOC_WORDS)
+                owner = in_owner_doc and (
+                    ("holder" in key)
+                    or (is_registry_doc and key not in PASSIVE_ROLE_KEYS and any(w in context for w in OWNERSHIP_WORDS))
+                )
             where = f"'{f.section}' / '{f.key}'" if f.kind == "cell" and f.section else f"'{f.key}'"
             add("person_named", "person_named_as_owner" if owner else "person_named_by_name", f,
                 f"{title} carries the name {value} under {where}; the staff records list one employee of exactly this name.",
@@ -414,7 +458,7 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
 
     if any(w in norm_text(title) for w in PERSONNEL_TITLE_WORDS) and (subject := _owner_of(document, ctx)):
         held = [f for f in document.pairs() if not _is_none(f.value) and f.value.strip() not in ("", "-")
-                and ("address" in norm_key(f.key) or ("account" in norm_key(f.key) and ACCOUNT_VALUE.match(f.value)))]
+                and (_is_personal_address_key(norm_key(f.key), f.value) or ("account" in norm_key(f.key) and ACCOUNT_VALUE.match(f.value)))]
         anchor = next((f for f in document.pairs() if norm_key(f.key) in ("person id", "employee number", "employee no")), None)
         if anchor is not None:
             add("register", "personnel_file_read", anchor,
@@ -435,7 +479,9 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
     if prepared and recorded and prepared[0] == recorded[0]:
         add("control", "approval_recorded_by_preparer", recorded[1],
             f"{title}: the approval was recorded by {ctx.name_of(recorded[0])}, who also prepared the entry.", CONTROL, recorded[0])
-    if approved and recorded and approved[0] != recorded[0]:
+    route_field = document.get("approval route")
+    route = norm_text(route_field.value) if route_field else ""
+    if approved and recorded and approved[0] != recorded[0] and route != "workflow":
         # the document names one person as approver and another as the one who recorded that approval
         add("control", "approval_recorded_in_anothers_name", recorded[1],
             f"{title} names {ctx.name_of(approved[0])} as approver, but the approval was recorded by {ctx.name_of(recorded[0])}"
@@ -459,10 +505,12 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                     table=number)
             if any(w in empty_heading for w in DISPATCH_WORDS):
                 kind_of_order = document.get("order type") or document.get("category")
+                order_ref = document.get("sales order") or document.get("order")
                 add("weakness", "no_dispatch_recorded", first_cell,
                     f"{title}: no delivery is recorded for this order ('None recorded')"
                     f"{' (order type: ' + kind_of_order.value + ')' if kind_of_order else ''}.", CONTROL, table=number,
-                    order_type=norm_text(kind_of_order.value) if kind_of_order else None)
+                    order_type=norm_text(kind_of_order.value) if kind_of_order else None,
+                    order=order_ref.value if order_ref else None)
             filtered = document.get("filter")
             user = ctx.person(filtered.value) if filtered else None
             if is_disclosure and user:
@@ -494,12 +542,14 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
             note_col = column("delivery note")
             if note_col:
                 shipped_col = column("shipped")
+                order_ref = document.get("sales order") or document.get("order")
                 for r in real:
                     if cell(r, note_col):
                         add("register", "dispatch_recorded", r[note_col],
                             f"{title}: delivery note {r[note_col].value} is recorded"
                             f"{', shipped on ' + cell(r, shipped_col) if cell(r, shipped_col) else ''}.", REGISTER,
-                            delivery_note=r[note_col].value, shipped_on=cell(r, shipped_col))
+                            delivery_note=r[note_col].value, shipped_on=cell(r, shipped_col),
+                            order=order_ref.value if order_ref else None)
             target_col = column("target")
             booked_col = next((k for k in first if norm_key(k) == "booked"), None) or column("booked", without=("prior",))
             if target_col and booked_col:
@@ -609,25 +659,48 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
             claimed_col = next((k for k, w in words.items() if "claimed" in w), None)
             receipt_amount = next((k for k, w in words.items() if "receipt" in w and (len(w) == 1 or {"amount", "total", "value"} & set(w))), None)
             receipt_ref = next((k for k, w in words.items() if "receipt" in w and {"no", "number", "ref", "reference", "id"} & set(w)), None)
-            seen_receipts: dict[str, Field] = {}
+            seen_receipts: dict[str, dict[str, Any]] = {}
             for r in real:
-                if claimed_col and receipt_amount and claimed_col in r and receipt_amount in r:
-                    claimed, receipt = parse_decimal(r[claimed_col].value), parse_decimal(r[receipt_amount].value)
-                    if claimed is not None and receipt is not None and claimed > receipt:
-                        add("control", "claim_exceeds_receipt", r[claimed_col],
-                            f"{title}: a line claims {r[claimed_col].value} against a receipt of {r[receipt_amount].value}.", RECEIPT,
-                            claimed=str(claimed), receipt=str(receipt), receipt_locator=r[receipt_amount].locator,
-                            receipt_quote=r[receipt_amount].quote)
+                claimed = amount_of(r[claimed_col].value) if claimed_col and claimed_col in r else None
+                receipt = amount_of(r[receipt_amount].value) if receipt_amount and receipt_amount in r else None
+                claim_ccy = currency_of(r[claimed_col].value) if claimed_col and claimed_col in r else None
+                receipt_ccy = currency_of(r[receipt_amount].value) if receipt_amount and receipt_amount in r else None
+                different_ccy = bool(claim_ccy and receipt_ccy and claim_ccy != receipt_ccy)
+                if claimed is not None and receipt is not None and not different_ccy and claimed > receipt:
+                    add("control", "claim_exceeds_receipt", r[claimed_col],
+                        f"{title}: a line claims {r[claimed_col].value} against a receipt of {r[receipt_amount].value}.", RECEIPT,
+                        claimed=str(claimed), receipt=str(receipt), receipt_locator=r[receipt_amount].locator,
+                        receipt_quote=r[receipt_amount].quote)
                 # A receipt is claimed twice only if two lines name the same receipt. A line without one says so in this
                 # column ("no receipt required", "none", "n/a"): the same words on two lines are two lines without a
-                # receipt, not one receipt. A reference carries a number.
+                # receipt, not one receipt. A split folio whose lines together do not exceed the receipt total is not
+                # claiming the receipt twice.
                 if receipt_ref and receipt_ref in r and is_receipt_reference(r[receipt_ref].value):
                     number_of_receipt = norm_text(r[receipt_ref].value)
-                    if number_of_receipt in seen_receipts:
-                        add("control", "same_receipt_claimed_twice", r[receipt_ref],
-                            f"{title}: receipt {r[receipt_ref].value} is claimed on two lines.", RECEIPT,
-                            first_locator=seen_receipts[number_of_receipt].locator)
-                    seen_receipts.setdefault(number_of_receipt, r[receipt_ref])
+                    prev = seen_receipts.get(number_of_receipt)
+                    if prev is not None:
+                        if claimed is not None and prev["claimed_total"] is not None:
+                            prev["claimed_total"] += claimed
+                        else:
+                            prev["claimed_total"] = None
+                        if receipt is not None and (prev["receipt_amount"] is None or receipt > prev["receipt_amount"]):
+                            prev["receipt_amount"] = receipt
+                        split_within_total = (
+                            not different_ccy
+                            and prev["claimed_total"] is not None
+                            and prev["receipt_amount"] is not None
+                            and prev["claimed_total"] <= prev["receipt_amount"]
+                        )
+                        if not split_within_total:
+                            add("control", "same_receipt_claimed_twice", r[receipt_ref],
+                                f"{title}: receipt {r[receipt_ref].value} is claimed on two lines.", RECEIPT,
+                                first_locator=prev["field"].locator)
+                    else:
+                        seen_receipts[number_of_receipt] = {
+                            "field": r[receipt_ref],
+                            "claimed_total": claimed,
+                            "receipt_amount": receipt,
+                        }
         for row in rows:
             cells = {norm_key(k): v for k, v in row.items()}
             what, new = cells.get("field"), next((v for k, v in cells.items() if k.startswith("new")), None)
@@ -641,13 +714,32 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
             if "approv" in what.value.lower() and new.value.lower().startswith("approv"):
                 add("control", "approval_set_by", new,
                     f"{title}: {who.value} set '{what.value}' to '{new.value}'.", CONTROL, user, changed_at=changed_at)
-                as_whom = next((ctx.person(t) for t in re.findall(r"[A-Za-z0-9-]+", new.value) if ctx.person(t)), None)
+                impersonated = re.search(
+                    r"\bapprov\w*\s+as\s+(?:[^()]+\(\s*(?P<paren>[^()\s]+)\s*\)|(?P<bare>[A-Za-z0-9-]+))",
+                    new.value,
+                    re.I,
+                )
+                token = (impersonated.group("paren") or impersonated.group("bare")) if impersonated else None
+                as_whom = ctx.person(token) if token and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", token) else None
                 if user and as_whom and as_whom != user:      # "approved as <another person's ID>", set by somebody else
                     add("control", "approval_recorded_in_anothers_name", new,
                         f"{title}: {who.value} set '{what.value}' to '{new.value}': an approval in the name of "
                         f"{ctx.name_of(as_whom)}, recorded by somebody else.", CONTROL, user, changed_at=changed_at,
                         approver=as_whom, approver_name=ctx.name_of(as_whom))
-            elif any(w in what.value.lower() for w in ("hold", "release")) and new.value.lower().startswith("releas"):
+            elif (
+                new.value.lower().startswith("releas")
+                and not any(w in what.value.lower() for w in ("credit", "price", "tax", "payment", "quality"))
+                and (
+                    "release" in what.value.lower()
+                    or (
+                        "hold" in what.value.lower()
+                        and any(
+                            w in f"{what.value} {next((v.value for k, v in cells.items() if k.startswith('old')), '')}".lower()
+                            for w in ("bill", "ship", "dispatch", "deliver")
+                        )
+                    )
+                )
+            ):
                 old_value = next((v.value for k, v in cells.items() if k.startswith("old")), None)
                 add("control", "release_hold_lifted", new,
                     f"{title}: {who.value} set '{what.value}' from '{old_value or 'unknown'}' to '{new.value}'"
@@ -978,7 +1070,7 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
         if not owner:
             continue
         for f in document.fields:
-            if f.kind in ("pair", "cell") and "address" in norm_key(f.key) and len(norm_text(f.value)) > 8 and not _is_none(f.value):
+            if f.kind in ("pair", "cell") and _is_personal_address_key(norm_key(f.key), f.value):
                 personal.setdefault(norm_text(f.value), (owner, document_id, document, f))
     if personal:
         for document_id, document, f in fields(lambda k, f: "address" in k and norm_text(f.value) in personal):
@@ -1151,8 +1243,12 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
                 names.add(holder_name)
             others = sorted(n for n in names if n != own)
             if others:
-                holder = next((u for u in (ctx.by_name.get(n.title()) for n in others) if u), None)
-                holder = holder or next((u for u, row in ctx.staff.items() if norm_text(row.get("name")) in others), None)
+                holder = ctx.person(named.group("token")) if named else None
+                if holder == subject_user:
+                    holder = None
+                if holder is None:
+                    matched_holders = [u for u, row in ctx.staff.items() if norm_text(row.get("name")) in others]
+                    holder = matched_holders[0] if len(matched_holders) == 1 else None
                 held_by = record[2].value if record and holder_name != own else None
                 fact = Fact(type="link" if holder else "control", code="pay_account_held_by_other", label=f.key, value=f.value,
                             statement=f"{document.title or document.filename}: the pay of {ctx.name_of(subject_user)} goes to account {f.value}, "
@@ -1238,7 +1334,7 @@ def cross_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
                                          f"{row['filed_on'] or 'an unknown date'}, {when}"
                                          f"{' (' + row['supplier'] + ')' if row['supplier'] not in ('', '-') else ''}.",
                                          row, user, filed_on=row["filed_on"], onboarded_on=onboarded.isoformat() if onboarded else None))
-            else:
+            elif not register["rows"] or any(r["user"] for r in register["rows"]):
                 total = len(register["rows"])
                 about = ", ".join(sorted(names))[:160] or "this counterparty"
                 out.append(register_fact("no_disclosure_in_register",
@@ -1407,11 +1503,15 @@ def claim_receipt_checks(documents: list[tuple[str, Document]], transaction_id: 
         if number is None and "receipt" not in norm_text(f"{document.title} {document.filename}"):
             continue
         when = labelled(document, "date", "receipt date")
+        ccy_field = labelled(document, "currency")
+        receipt_ccy = currency_of(total.value) or (
+            ccy_field.value.strip().upper() if ccy_field and re.fullmatch(r"[A-Za-z]{3}", ccy_field.value.strip()) else None
+        )
         printed = ({norm_text(text) for _, text in document.text_lines}
                    | {norm_text(f.value) for f in document.fields if f.kind in ("text", "heading")} | {norm_text(document.title)})
         receipts.append({"id": document_id, "document": document, "number": number.value if number else None, "total": total,
-                         "amount": amount_of(total.value), "date": parse_any_date(when.value) if when else None,
-                         "printed": printed - {""}})
+                         "amount": amount_of(total.value), "currency": receipt_ccy,
+                         "date": parse_any_date(when.value) if when else None, "printed": printed - {""}})
     if not receipts and not unread:
         return out
     claimed_once: dict[str, tuple[Decimal, Field]] = {}
@@ -1421,6 +1521,12 @@ def claim_receipt_checks(documents: list[tuple[str, Document]], transaction_id: 
         title = document.title or document.filename
         claimant = _owner_of(document, ctx)
         claim = document.get("claim") or document.get("claim no") or document.get("claim no.")
+        doc_ccy_field = document.get("currency")
+        doc_ccy = (
+            doc_ccy_field.value.strip().upper()
+            if doc_ccy_field and re.fullmatch(r"[A-Za-z]{3}", doc_ccy_field.value.strip())
+            else None
+        )
         for rows in document.tables().values():
             first = rows[0] if rows else {}
             claimed_col = next((k for k in first if "claimed" in norm_key(k).split()), None)
@@ -1430,18 +1536,30 @@ def claim_receipt_checks(documents: list[tuple[str, Document]], transaction_id: 
             date_col = next((k for k in first if "date" in norm_key(k).split()), None)
             note_col = next((k for k in first if norm_key(k) in ("note", "notes", "remark", "remarks", "comment")), None)
             line_col = next((k for k in first if norm_key(k) in ("line", "#", "pos", "position")), None)
+            ccy_col = next((k for k in first if norm_key(k) in ("currency", "ccy")), None)
+            header_ccy_match = re.search(r"\b(USD|EUR|GBP|CHF|CAD|AUD|JPY)\b", claimed_col, re.I)
+            col_ccy = header_ccy_match.group(1).upper() if header_ccy_match else None
+
+            parsed_rows = []
+            lines_per_receipt: dict[str, int] = {}
             for position, r in enumerate(rows, start=1):
                 claimed = amount_of(r[claimed_col].value) if claimed_col in r else None
                 merchant = norm_text(r[merchant_col].value) if merchant_col in r else ""
                 if claimed is None or not merchant or merchant == "-":
                     continue
                 when = parse_any_date(r[date_col].value) if date_col and date_col in r else None
-                line = r[line_col].value if line_col and line_col in r else str(position)
-                told = (f"{title}{' ' + claim.value if claim else ''}: line {line} ({r[merchant_col].value}"
-                        f"{', ' + when.isoformat() if when else ''}) claims {money(claimed)}")
                 found = [x for x in receipts if x["id"] != document_id
                          and any(merchant == p or (len(merchant) >= 4 and merchant in p) for p in x["printed"])
                          and (x["date"] is None or when is None or x["date"] == when)]
+                if len(found) == 1:
+                    lines_per_receipt[found[0]["id"]] = lines_per_receipt.get(found[0]["id"], 0) + 1
+                parsed_rows.append((position, r, claimed, when, found))
+
+            matched_under_unread: set[str] = set()
+            for position, r, claimed, when, found in parsed_rows:
+                line = r[line_col].value if line_col and line_col in r else str(position)
+                told = (f"{title}{' ' + claim.value if claim else ''}: line {line} ({r[merchant_col].value}"
+                        f"{', ' + when.isoformat() if when else ''}) claims {money(claimed)}")
                 base = {"claim": claim.value if claim else None, "line": line, "merchant": r[merchant_col].value,
                         "expense_date": when.isoformat() if when else None, "claimed": str(claimed)}
                 if len(found) != 1:
@@ -1456,6 +1574,27 @@ def claim_receipt_checks(documents: list[tuple[str, Document]], transaction_id: 
                                          f"{' (note on the line: ' + note + ')' if note else ''}.", RECEIPT, claimant, **base, note=note))
                     continue
                 receipt = found[0]
+                row_ccy = (
+                    r[ccy_col].value.strip().upper()
+                    if ccy_col and ccy_col in r and re.fullmatch(r"[A-Za-z]{3}", r[ccy_col].value.strip())
+                    else None
+                )
+                claim_ccy = currency_of(r[claimed_col].value) or row_ccy or col_ccy or doc_ccy
+                if claim_ccy and receipt["currency"] and claim_ccy != receipt["currency"]:
+                    out.append(_fact(ctx, transaction_id, document_id, document, r[claimed_col], "weakness", "claim_line_different_currency",
+                                     f"{told} in {claim_ccy}, while the receipt states {receipt['currency']} {money(receipt['amount'])}: "
+                                     "different currencies are not compared as raw numbers.", RECEIPT, claimant, **base,
+                                     claim_currency=claim_ccy, receipt_currency=receipt["currency"], receipt=str(receipt["amount"])))
+                    continue
+                if unread and lines_per_receipt.get(receipt["id"], 0) > 1:
+                    if claimed == receipt["amount"] and receipt["id"] not in matched_under_unread:
+                        matched_under_unread.add(receipt["id"])
+                    else:
+                        out.append(_fact(ctx, transaction_id, document_id, document, r[claimed_col], "weakness", "claim_line_receipt_unread",
+                                         f"{told}; multiple lines share this merchant and date while another receipt could not be read "
+                                         f"({', '.join(unread)}), so this line is not compared against the other receipt.",
+                                         RECEIPT, claimant, **base, unread=unread))
+                        continue
                 receipt_title = receipt["document"].title or receipt["document"].filename
                 name = f"receipt {receipt['number']}" if receipt["number"] else "the receipt"
                 cited = [_cited(transaction_id, receipt["id"], receipt["document"], receipt["total"],
@@ -1614,12 +1753,41 @@ def sales_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
     return out
 
 
+ADDRESS_ABBREVIATIONS = {
+    "st": "street", "str": "street", "rd": "road", "ave": "avenue", "av": "avenue",
+    "ln": "lane", "dr": "drive", "blvd": "boulevard", "ct": "court", "pl": "place",
+    "sq": "square", "pkwy": "parkway", "hwy": "highway", "ter": "terrace", "cir": "circle",
+    "ste": "suite", "apt": "apartment", "bldg": "building", "fl": "floor", "rm": "room",
+    "no": "number", "n": "north", "s": "south", "e": "east", "w": "west",
+    "ne": "northeast", "nw": "northwest", "se": "southeast", "sw": "southwest",
+}
+
+
+def _address_tokens(text: str | None) -> list[str]:
+    return [ADDRESS_ABBREVIATIONS.get(w, w) for w in re.sub(r"[^a-z0-9]+", " ", norm_text(text)).split()]
+
+
+def _same_address(one: str | None, other: str | None) -> bool:
+    a, b = _address_tokens(one), _address_tokens(other)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    short, long = (a, b) if len(a) <= len(b) else (b, a)
+    if long[:len(short)] == short:
+        extra = long[len(short):]
+        if len(extra) <= 2 and all(any(ch.isdigit() for ch in tok) and len(tok) <= 8 for tok in extra):
+            return True
+    return False
+
+
 def payee_address_check(documents: list[tuple[str, Document]], transaction_id: str, ctx: Context) -> list[Fact]:
     """The address a payee was keyed under against the registered address of that company: two documents about one thing.
 
     A payee record whose address is not the company's own is a contradiction, and the payee setup record says who
     entered the account. On the practice case this stood on the one payee whose preparer the API confirmed and on none
-    of thirteen others. Said only when both addresses are on file; compared letter by letter, punctuation aside.
+    of thirteen others. Said only when both addresses are on file; compared after expanding common street/unit
+    abbreviations and tolerating a trailing postal code on one side.
     """
     plain = lambda text: " ".join(re.sub(r"[^a-z0-9]+", " ", norm_text(text)).split())
     registered = [(document_id, document, f) for document_id, document in documents if document.status == READ
@@ -1642,9 +1810,11 @@ def payee_address_check(documents: list[tuple[str, Document]], transaction_id: s
                              f"extract{'; the account was entered by ' + ctx.name_of(who[0]) if who else ''}.", CONTROL,
                              who[0] if who else None))
         return out
-    if len({plain(f.value) for _, _, f in registered}) != 1:
+    if len({" ".join(_address_tokens(f.value)) for _, _, f in registered}) != 1:
         return []                                             # no registry address, or several companies: nothing to compare with
     registry_id, registry, official = registered[0]
+    registry_entity = labelled(registry, "entity", "company name", "name")
+    entity_core = _party_core(registry_entity.value) if registry_entity and not _is_none(registry_entity.value) else []
     for document_id, document in documents:
         if document.status != READ or document_id == registry_id:
             continue
@@ -1653,10 +1823,14 @@ def payee_address_check(documents: list[tuple[str, Document]], transaction_id: s
             continue
         title = document.title or document.filename
         payee = document.get("payee name as keyed")
+        if payee and not _is_none(payee.value) and entity_core:
+            payee_core = _party_core(payee.value)
+            if payee_core and payee_core != entity_core:
+                continue                                      # the registry extract names a different company than the payee
         who = _person_under(document, ctx, *[norm_key(f.key) for f in document.pairs() if "account entered" in norm_key(f.key)])
         cited = [_cited(transaction_id, registry_id, registry, official,
                         f"{registry.title or registry.filename}: the registered address is '{official.value}'.")]
-        if plain(keyed.value) == plain(official.value):
+        if _same_address(keyed.value, official.value):
             fact = _fact(ctx, transaction_id, document_id, document, keyed, "register", "payee_address_matches_registry",
                          f"{title}: the address as keyed{' for ' + payee.value if payee else ''} is the registered address of the company "
                          f"('{keyed.value}').", REGISTER, None)
@@ -1865,7 +2039,41 @@ def notice_accounts_across_answers(stored: list[tuple[str, list[tuple[str, Docum
     contradiction no bank change explains. Counted per supplier, not per answer: the same notice of one supplier in
     three answers is one notice. Returns the facts per transaction ID, each citing the other supplier's notice.
     """
-    seen: dict[str, dict[str, dict]] = {}          # account -> supplier key -> where it stands (first answer that holds it)
+    # Build supplier ID <-> normalised core-name aliases across all documents on disk so one supplier written by ID in
+    # one notice and by name in another is never counted as two suppliers.
+    id_to_core: dict[str, tuple[str, ...]] = {}
+    core_to_id: dict[tuple[str, ...], str] = {}
+
+    def _register_alias(raw_id: str | None, raw_name: str | None) -> None:
+        sid = norm_text(raw_id)
+        core = tuple(_party_core(raw_name))
+        if sid and sid != "-" and not _is_none(sid) and core:
+            id_to_core.setdefault(sid, core)
+            core_to_id.setdefault(core, sid)
+
+    for _, documents in stored:
+        for _, document in documents:
+            if document.status != READ:
+                continue
+            sid_field = document.get("supplier id") or document.get("vendor id")
+            name_field = document.get("supplier") or document.get("vendor")
+            if sid_field and name_field:
+                named = PERSON_VALUE.match(name_field.value)
+                _register_alias(sid_field.value, named.group("name") if named else name_field.value)
+            for f in document.pairs():
+                if any(w in norm_key(f.key) for w in ("supplier", "vendor")):
+                    named = PERSON_VALUE.match(f.value)
+                    if named and not ctx.person(named.group("token")):
+                        _register_alias(named.group("token"), named.group("name"))
+            for rows in document.tables().values():
+                for row in rows:
+                    cells = {norm_key(k): v for k, v in row.items()}
+                    sid_cell = cells.get("supplier id") or cells.get("vendor id")
+                    name_cell = cells.get("name") or cells.get("supplier") or cells.get("vendor")
+                    if sid_cell and name_cell:
+                        _register_alias(sid_cell.value, name_cell.value)
+
+    seen: dict[str, dict[Any, dict]] = {}          # account -> dedup key -> where it stands (first answer that holds it)
     filers: dict[tuple[str, str], str] = {}        # (transaction, account) -> who filed the notice, by the change history
     for tid, documents in stored:
         for document_id, document in documents:
@@ -1876,35 +2084,63 @@ def notice_accounts_across_answers(stored: list[tuple[str, list[tuple[str, Docum
                     cells = {norm_key(k): v for k, v in row.items()}
                     account = next((v for k, v in cells.items() if "new" in k and "account" in k and ACCOUNT_VALUE.match(v.value.strip())), None)
                     if account is not None:
-                        supplier = document.get("supplier id") or document.get("supplier") or document.get("vendor")
-                        name = document.get("supplier") or supplier
-                        if supplier is not None:
-                            seen.setdefault(account.value.strip(), {}).setdefault(norm_text(supplier.value), {
+                        sid_field = document.get("supplier id") or document.get("vendor id")
+                        name_field = document.get("supplier") or document.get("vendor")
+                        sid = norm_text(sid_field.value) if sid_field and not _is_none(sid_field.value) and sid_field.value.strip() != "-" else ""
+                        raw_name = ""
+                        if name_field and not _is_none(name_field.value) and name_field.value.strip() != "-":
+                            named = PERSON_VALUE.match(name_field.value)
+                            if named and not ctx.person(named.group("token")):
+                                raw_name = named.group("name")
+                                sid = sid or norm_text(named.group("token"))
+                            else:
+                                raw_name = name_field.value
+                        score = tuple(_party_core(raw_name)) if raw_name else ()
+                        if sid and not score and sid in id_to_core:
+                            score = id_to_core[sid]
+                        if score and not sid and score in core_to_id:
+                            sid = core_to_id[score]
+                        if sid or score:
+                            dedup_key = ("id", sid) if sid else ("name", score)
+                            display = raw_name or (sid_field.value if sid_field else "")
+                            seen.setdefault(account.value.strip(), {}).setdefault(dedup_key, {
                                 "tid": tid, "document_id": document_id, "document": document, "field": account,
-                                "name": name.value if name else supplier.value})
+                                "name": display, "sid": sid, "score": score})
                     what, new, who = cells.get("field"), cells.get("new value"), cells.get("changed by")
                     if what and new and who and "bank" in what.value.lower() and ACCOUNT_VALUE.match(new.value.strip()):
                         named = PERSON_VALUE.match(who.value)
                         user = ctx.person(named.group("token")) if named else None
                         if user:
                             filers[(tid, new.value.strip())] = user
+
+    def _provably_different(a: dict, b: dict) -> bool:
+        if a["sid"] and b["sid"]:
+            return a["sid"] != b["sid"]
+        if a["score"] and b["score"]:
+            return a["score"] != b["score"]
+        return False
+
     out: dict[str, list[Fact]] = {}
     for account, by_supplier in seen.items():
-        if len(by_supplier) < 2:
+        entries = list(by_supplier.values())
+        if len(entries) < 2:
             continue
-        for key, here in by_supplier.items():
-            others = [o for k, o in by_supplier.items() if k != key]
+        for here in entries:
+            others = [o for o in entries if o is not here and _provably_different(here, o)]
+            if not others:
+                continue
             who = filers.get((here["tid"], account))
             same_filer = bool(who) and all(filers.get((o["tid"], account)) == who for o in others)
             f, document = here["field"], here["document"]
+            distinct_suppliers = [here["name"]] + [o["name"] for o in others]
             fact = Fact(type="control", code="same_account_on_notices_of_two_suppliers", label=f.key, value=f.value,
                         statement=(f"Account {account} is the new remittance account on the bank notice of {here['name']} and on that of "
                                    f"{', '.join(o['name'] for o in others)} (documents behind {', '.join(o['tid'] for o in others)}): "
-                                   f"{len(by_supplier)} different suppliers, one account"
+                                   f"{len(distinct_suppliers)} different suppliers, one account"
                                    f"{'; both notices were filed by ' + ctx.name_of(who) if same_filer else ''}."),
                         family=CONTROL, person_id=who, person_name=ctx.name_of(who), document_id=here["document_id"],
                         filename=document.filename, document_title=document.title or document.filename, transaction_id=here["tid"],
-                        detail={"account": account, "suppliers": sorted(o["name"] for o in by_supplier.values()), "same_filer": same_filer},
+                        detail={"account": account, "suppliers": sorted(distinct_suppliers), "same_filer": same_filer},
                         **_source(f))
             fact.support = [{"source_type": "requested_document", "id": o["document_id"], "transaction_id": o["tid"],
                              "unit": o["field"].unit, "locator": o["field"].locator, "quote": o["field"].quote or o["field"].value,
@@ -2072,7 +2308,7 @@ def private_details(stored: list[tuple[str, list[tuple[str, Document]]]], ctx: C
                 key = norm_key(f.key)
                 if _is_none(f.value) or f.value.strip() in ("", "-"):
                     continue
-                if "address" in key and len(norm_text(f.value)) > 8:
+                if _is_personal_address_key(key, f.value):
                     note(owner, "address", f, tid, document_id, document)
                 elif "account" in key and ACCOUNT_VALUE.match(f.value):
                     note(owner, "account", f, tid, document_id, document)
@@ -2089,9 +2325,12 @@ def private_details(stored: list[tuple[str, list[tuple[str, Document]]]], ctx: C
                     relation = cells.get("relationship")
                     if name is None or _is_none(name.value) or name.value.strip() in ("", "-"):
                         continue
+                    rel_text = norm_text(relation.value) if relation else ""
+                    if rel_text and any(w in rel_text for w in NON_HOUSEHOLD_RELATIONS):
+                        continue
                     note(owner, "household_name", name, tid, document_id, document, relation=relation.value if relation else "")
-                    address = next((v for k, v in cells.items() if "address" in k), None)
-                    if address is not None and len(norm_text(address.value)) > 8 and not _is_none(address.value):
+                    address = next((v for k, v in cells.items() if _is_personal_address_key(k, v.value)), None)
+                    if address is not None:
                         note(owner, "household_address", address, tid, document_id, document, relation=relation.value if relation else "",
                              of=name.value)
     return out
@@ -2236,14 +2475,30 @@ def latest_personal_entries(ledger_path: Path | None, staff: dict[str, dict], us
     return found
 
 
+def _party_core(text: str | None) -> list[str]:
+    """Normalised word sequence of a party name with punctuation and legal forms stripped."""
+    return [w for w in re.sub(r"[^a-z0-9]+", " ", norm_text(text)).split() if w not in LEGAL_FORMS]
+
+
 def disclosure_matches(row: dict, names: set[str], ids: set[str]) -> bool:
     """Does one register entry speak about this counterparty? By ID, by name, or by the name inside the free text."""
     supplier, supplier_id, nature = norm_text(row.get("supplier")), norm_text(row.get("supplier_id")), norm_text(row.get("nature"))
     if supplier_id and supplier_id in ids:
         return True
-    if supplier and supplier != "-" and supplier in names:
-        return True
-    return any(len(name) >= 5 and name in nature for name in names)
+    if supplier and supplier != "-":
+        if supplier in names:
+            return True
+        sup_core = _party_core(supplier)
+        if sup_core and any(_party_core(name) == sup_core for name in names):
+            return True
+    plain_nature = " ".join(re.sub(r"[^a-z0-9]+", " ", nature).split())
+    for name in names:
+        if len(name) >= 5 and name in nature:
+            return True
+        core = " ".join(_party_core(name))
+        if len(core) >= 5 and core in plain_nature:
+            return True
+    return False
 
 
 def load_disclosures(records_dir: Path | str | None, staff: dict[str, dict]) -> dict | None:
@@ -2254,10 +2509,14 @@ def load_disclosures(records_dir: Path | str | None, staff: dict[str, dict]) -> 
     if not records_dir or not Path(records_dir).is_dir():
         return None
     by_token: dict[str, str] = {}
+    staff_names: dict[str, list[str]] = {}
     for user_id, row in staff.items():
         for token in (user_id, row.get("person_id"), row.get("employee_no")):
             if token:
                 by_token.setdefault(str(token), user_id)
+        if row.get("name"):
+            staff_names.setdefault(norm_text(row["name"]), []).append(user_id)
+    by_name = {name: users[0] for name, users in staff_names.items() if len(users) == 1}
     files, rows = [], []
     for path in sorted(Path(records_dir).rglob("*.csv")):
         try:
@@ -2279,10 +2538,32 @@ def load_disclosures(records_dir: Path | str | None, staff: dict[str, dict]) -> 
             continue                                          # the words stood somewhere else in the file, e.g. in an index
         column = lambda *words, exclude=(): next((i for i, h in enumerate(header) if all(w in h for w in words)
                                                   and not any(x in h for x in exclude)), None)
-        person_col = max(range(len(header)), key=lambda i: sum(
-            1 for _, cells in record.rows if i < len(cells) and (m := PERSON_VALUE.match(cells[i].strip())) and m.group("token") in by_token))
+        scored = [
+            (sum(1 for _, cells in record.rows if i < len(cells) and (m := PERSON_VALUE.match(cells[i].strip())) and m.group("token") in by_token), i)
+            for i in range(len(header))
+        ]
+        best_hits, person_col = max(scored)
+        if best_hits == 0:
+            found_person = column("employee", exclude=("id", "no", "number"))
+            if found_person is None:
+                found_person = column("person", exclude=("id", "no", "number"))
+            if found_person is not None:
+                person_col = found_person
+        emp_id_col = column("employee", "id")
+        if emp_id_col is None:
+            emp_id_col = column("person", "id")
+        if emp_id_col is None:
+            emp_id_col = column("user", "id")
+        if emp_id_col is None:
+            emp_id_col = column("employee", "no")
         date_col = column("filed") if column("filed") is not None else column("date")
-        id_col = column("supplier", "id") if column("supplier", "id") is not None else column(" id")
+        id_col = column("supplier", "id")
+        if id_col is None:
+            id_col = column("vendor", "id")
+        if id_col is None:
+            id_col = column("counterparty", "id")
+        if id_col is None:
+            id_col = column(" id", exclude=("employee", "person", "user"))
         name_col = column("supplier", exclude=("id",))
         if name_col is None:
             name_col = column("vendor", exclude=("id",)) if column("vendor", exclude=("id",)) is not None else column("company")
@@ -2292,10 +2573,16 @@ def load_disclosures(records_dir: Path | str | None, staff: dict[str, dict]) -> 
         for line, cells in record.rows:
             if not any(c.strip() and c.strip() != "-" for c in cells) or cell(cells, 0).lower() == NONE_RECORDED:
                 continue
-            named = PERSON_VALUE.match(cell(cells, person_col))
+            person_text = cell(cells, person_col)
+            named = PERSON_VALUE.match(person_text)
+            user = by_token.get(named.group("token")) if named else None
+            if user is None and emp_id_col is not None:
+                user = by_token.get(cell(cells, emp_id_col))
+            if user is None:
+                user = by_token.get(person_text) or by_name.get(norm_text(person_text))
             filed = parse_any_date(cell(cells, date_col))
             rows.append({"file": relative, "title": title, "line": line, "quote": line_text(line),
-                         "user": by_token.get(named.group("token")) if named else None, "employee": cell(cells, person_col),
+                         "user": user, "employee": person_text or cell(cells, emp_id_col),
                          "supplier": cell(cells, name_col), "supplier_id": cell(cells, id_col),
                          "filed_on": filed.isoformat() if filed else None, "nature": cell(cells, nature_col)})
             count += 1
