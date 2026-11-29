@@ -1649,127 +1649,110 @@ details.more[open] > summary {
   background: var(--st-warning);
 }
 
-/* ---- overview: the band the page opens on */
+/* ---- overview: the head of the working paper. Three figures on paper between two rules, where a navy slab
+   with very large numerals stood. */
 
 .hero {
-  background: var(--brand);
-  color: var(--brand-ink);
-  border-radius: 14px;
-  padding: 28px 32px 22px;
-  margin-bottom: 18px;
-}
-
-:root[data-theme="dark"] .hero {
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--line);
+  padding: var(--s-3) 0;
+  margin-bottom: var(--s-5);
 }
 
 .hero-eyebrow {
   font-size: var(--fs-small);
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--brand-accent);
+  color: var(--ink-2);
 }
 
 .hero-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px 44px;
-  margin-top: 14px;
+  margin-top: var(--s-2);
+}
+
+.hero-stat {
+  padding-right: var(--s-5);
+}
+
+.hero-stat + .hero-stat {
+  padding-left: var(--s-5);
+  border-left: 1px solid var(--line);
 }
 
 .hero-stat .figure-big {
-  font-family: var(--display);
   font-size: var(--fs-display);
   font-weight: 600;
-  line-height: 1;
-  letter-spacing: -0.03em;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 
 .hero-stat .figure-big .of {
-  margin-left: 10px;
+  margin-left: var(--s-2);
   font-size: var(--fs-body);
   font-weight: 400;
-  letter-spacing: 0;
-  color: var(--brand-muted);
+  color: var(--ink-2);
 }
 
 .hero-stat .what {
-  margin-top: 10px;
-  font-size: var(--fs-body);
   font-weight: 600;
 }
 
 .hero-stat .detail {
   margin-top: 2px;
   font-size: var(--fs-small);
-  color: var(--brand-muted);
-}
-
-.hero .linkish {
-  color: var(--brand-accent);
-  text-decoration-color: color-mix(in srgb, var(--brand-accent) 50%, transparent);
+  color: var(--ink-2);
 }
 
 .hero .meter {
   max-width: 280px;
-  height: 6px;
-  background: var(--brand-line);
-}
-
-.hero .meter > span {
-  background: var(--brand-accent);
 }
 
 .hero-gates {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-top: 22px;
-  padding-top: 16px;
-  border-top: 1px solid var(--brand-line);
-  font-size: var(--fs-body);
-  color: var(--brand-muted);
+  align-items: baseline;
+  gap: var(--s-1) var(--s-4);
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
 }
 
 .hero-gates strong {
-  color: var(--brand-ink);
+  color: var(--ink);
 }
 
 .gate-pill {
   display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 3px 12px;
-  border: 1.5px solid var(--brand-accent);
-  border-radius: var(--radius);
-  color: var(--brand-accent);
+  align-items: baseline;
+  gap: var(--s-2);
+  color: var(--ink);
   font-weight: 600;
-  font-size: var(--fs-body);
   white-space: nowrap;
 }
 
 .gate-pill .n {
   display: inline-grid;
   place-items: center;
-  width: 1.35em;
-  height: 1.35em;
-  border-radius: 50%;
-  background: var(--brand-accent);
-  color: var(--brand);
-  font-size: 0.8em;
-  font-weight: 600;
+  width: 1.5em;
+  height: 1.5em;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  font-size: var(--fs-micro);
 }
 
 @media (max-width: 900px) {
   .hero-stats {
     grid-template-columns: minmax(0, 1fr);
   }
-  .hero-stat .figure-big {
-    font-size: var(--fs-display);
+  .hero-stat {
+    padding-right: 0;
+  }
+  .hero-stat + .hero-stat {
+    margin-top: var(--s-3);
+    padding: var(--s-3) 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
   }
 }
 
