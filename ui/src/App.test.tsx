@@ -91,6 +91,9 @@ describe("App on the contract fixture", () => {
     const panel = screen.getByRole("tabpanel");
     expect(within(panel).getByRole("heading", { name: "Example Person Alpha" })).toBeTruthy();
     expect(within(panel).getByText("EMP-0001")).toBeTruthy();
+    // The open calculation starts closed under its own line: the proof chain is what the reader sees first.
+    expect(within(panel).queryByLabelText("Product of the odds")).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: /open calculation/ }));
     // Prior odds times the named ratios, as in the run file.
     expect(within(panel).getByLabelText("Product of the odds").textContent).toBe("0.05 × 20 × 10 = 10");
     expect(within(panel).getByText(/agrees with the engine's figure/)).toBeTruthy();
@@ -444,6 +447,7 @@ describe("App on schema-valid extremes", () => {
     walkAllViews(run);
     fireEvent.click(tab("Case files"));
     expect(screen.getByText("Not in the event log")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /open calculation/ }));
     expect(screen.getByLabelText("Product of the odds").textContent).toBe("0.05 × 20 × 10 = 10");
   });
 

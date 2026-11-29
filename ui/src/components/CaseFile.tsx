@@ -609,21 +609,34 @@ function LinkSection({ link }: { link: ReplayLink }) {
         </p>
       )}
 
-      <div className="grid chain-grid">
-        <div>
-          <h4 className="sub-title">{link.status === "cleared" ? "From the clearing to its source" : "From the conclusion to the source"}</h4>
-          <ProofChain link={link} />
-          {link.status === "ready_to_accuse" && (
-            <div style={{ marginTop: 18 }}>
-              <AccusationDraft link={link} />
-            </div>
+      <div>
+        <h4 className="sub-title">{link.status === "cleared" ? "From the clearing to its source" : "From the conclusion to the source"}</h4>
+        <ProofChain link={link} />
+        {link.status === "ready_to_accuse" && (
+          <div style={{ marginTop: 18 }}>
+            <AccusationDraft link={link} />
+          </div>
+        )}
+      </div>
+
+      {/* The suspicion steers which document is asked for next; the proof chain above is what an accusation rests on.
+          Its open calculation therefore sits one click away and does not compete with the chain for the reader's eye. */}
+      <div style={{ marginTop: 18 }}>
+        <Disclosure
+          title={
+            <>
+              Suspicion {fmtPct(link.posterior_probability)}: open calculation{" "}
+              <span className="small muted">(it steers the next request and is never proof)</span>
+            </>
+          }
+        >
+          {() => (
+            <>
+              <FactorLine link={link} />
+              <SuspicionCalculation link={link} />
+            </>
           )}
-        </div>
-        <div>
-          <h4 className="sub-title">Suspicion: open calculation</h4>
-          <FactorLine link={link} />
-          <SuspicionCalculation link={link} />
-        </div>
+        </Disclosure>
       </div>
 
       <div className="decision-box" style={{ marginTop: 20 }}>
