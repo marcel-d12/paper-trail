@@ -1,8 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="256" height="256" role="img" aria-label="Paper Trail">
-  <circle cx="3.4" cy="28.4" r="2.1" fill="#1f6b4a"/>
-  <circle cx="8" cy="24.3" r="2.1" fill="#1f6b4a"/>
-  <circle cx="12.6" cy="20.2" r="2.1" fill="#1f6b4a"/>
-  <path d="M17.5 4h6.6L29 8.9v13.6a1.5 1.5 0 0 1-1.5 1.5h-10a1.5 1.5 0 0 1-1.5-1.5v-17A1.5 1.5 0 0 1 17.5 4z" fill="none" stroke="#14213d" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M24 4.3V9h4.7" fill="none" stroke="#14213d" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M19.6 14h5.6M19.6 18.2h3.6" fill="none" stroke="#14213d" stroke-width="1.8" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256" role="img" aria-label="Paper Trail">
+  <path d="M31.5 7.0H46.0L57.0 18.0V50.5a4.5 4.5 0 0 1-4.5 4.5H31.5a4.5 4.5 0 0 1-4.5-4.5V11.5a4.5 4.5 0 0 1 4.5-4.5z" fill="#FBF8F1" stroke="#14213D" stroke-width="3.0" stroke-linejoin="round"/>
+  <path d="M46.0 7.4V18.0H56.6" fill="none" stroke="#14213D" stroke-width="3.0" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M35.0 24.0H44.0" stroke="#14213D" stroke-width="2.6" stroke-linecap="round" opacity="0.55"/>
+  <path d="M35.0 47.0H46.5" stroke="#14213D" stroke-width="2.6" stroke-linecap="round" opacity="0.55"/>
+  <path d="M33.0 36.0H50.5" stroke="#8FD6AE" stroke-width="5.6" stroke-linecap="round"/>
+  <circle cx="7.5" cy="55.0" r="2.0" fill="#1F6B4A" opacity="0.3"/>
+  <circle cx="14.0" cy="49.0" r="2.6" fill="#1F6B4A" opacity="0.5"/>
+  <circle cx="21.5" cy="43.2" r="3.2" fill="#1F6B4A" opacity="0.72"/>
+  <circle cx="33.0" cy="36.0" r="4.0" fill="#1F6B4A"/>
 </svg>
