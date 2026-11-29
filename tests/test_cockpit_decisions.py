@@ -140,3 +140,29 @@ def test_a_live_accusation_needs_the_pin_and_readonly_refuses(tmp_path, serve):
     closed = Cockpit(dataset(other), readonly=True, cache_dir=other / "cache", ledger_path=other / "ledger.jsonl", config=CONFIG)
     base = serve(closed)
     assert call(base, ACCUSE_PATH, body, token=closed.session_token)[0] == 403 and closed.client.ledger() == []
+
+
+# ---- budget mode: not more than a few units per kind of case ----------------------------------------------------------
+
+def test_a_budget_spends_at_most_the_given_number_of_units_on_one_kind_of_case(tmp_path, monkeypatch, serve):
+    from server.app import BUDGET_PATH
+    from tests.test_server import DOC_CONFIG, EIGHT, SEVEN, layer_b_app
+
+    no_stop_line = {**DOC_CONFIG, "layer_b": {"stop_below_expected_persons_per_unit": 0.0}}
+    app = layer_b_app(tmp_path, monkeypatch, config=no_stop_line)
+    base = switched_on(app, serve)
+    assert call(base, BUDGET_PATH, {"units": 5, "per_kind": "0"}, token=app.session_token)[0] == 400
+    assert call(base, BUDGET_PATH, {"units": 5, "per_kind": "two"}, token=app.session_token)[0] == 400
+    assert app.client.transport.sent_ids == []
+    status, report = call(base, BUDGET_PATH, {"units": 5, "per_kind": 1}, token=app.session_token)
+    assert status == 200 and report["per_kind"] == 1 and report["units_used"] == 2
+    assert [s["transaction_id"] for s in report["steps"]] == [EIGHT[0], SEVEN]                # one of each kind, although three more units were free
+    assert "limit of 1 per budget" in report["stopped_because"]
+    assert len({s["family"] for s in report["steps"]}) == 2
+
+    other = tmp_path / "second"
+    other.mkdir()
+    unlimited = layer_b_app(other, monkeypatch, config=no_stop_line)
+    base = switched_on(unlimited, serve)
+    status, report = call(base, BUDGET_PATH, {"units": 3, "per_kind": ""}, token=unlimited.session_token)   # empty: no limit, as before
+    assert status == 200 and report["per_kind"] is None and report["units_used"] == 3

@@ -105,6 +105,9 @@
     "pay_outlier_min_peers": 5,
     "pay_outlier_distance": 6.0,
     "pay_outlier_ratio": 1.5,
+    "flat_pay_min_months": 3,
+    "flat_pay_max_share": 0.2,
+    "flat_pay_new_after_days": 31,
     "payee_shared_min_preparers": 3,
     "payee_shared_min_payees": 8,
     "payee_shared_min_share": 0.5
@@ -138,6 +141,7 @@
     "max_follow_ups_per_case": 2,
     "stop_below_expected_persons_per_unit": 0.15,
     "budget_max_units": 20,
+    "budget_max_per_kind": 3,
     "family_weight_read_without_finding": 1,
     "family_weight_cleared_for_own_reason": 0.5
   },

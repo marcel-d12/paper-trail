@@ -221,7 +221,7 @@
 "use strict";
 const SESSION = "__SESSION_TOKEN__";
 const ui = { confirming: null, showAllQueue: false, showAllProof: false, pin: "", busy: false, usage: null,
-             budgetUnits: "", budgetConfirm: false, budgetBusy: false, queueSort: "priority",
+             budgetUnits: "", budgetPerKind: null, budgetConfirm: false, budgetBusy: false, queueSort: "priority",
              open: {}, later: {}, noted: {}, held: {}, storeKey: null, briefing: null, accuseTyped: {}, accuseCase: {}, tk: null };
 let state = null, lastJson = "";
 const LEVELS = ["anomaly only", "control breach documented", "a document names the person",
@@ -289,8 +289,8 @@ async function releaseBudget() {
   if (ui.budgetBusy) return;
   ui.budgetBusy = true; ui.budgetConfirm = false; render();
   try {
-    const report = await post("/api/send/budget", { units: ui.budgetUnits.trim(), pin: ui.pin });
-    flash(`Budget of ${report.units_released} unit(s): ${report.units_used} used, stopped because: ${report.stopped_because}. ${report.remaining} unit(s) left under the cap.`,
+    const report = await post("/api/send/budget", { units: ui.budgetUnits.trim(), per_kind: (ui.budgetPerKind ?? "").toString().trim(), pin: ui.pin });
+    flash(`Budget of ${report.units_released} unit(s): ${report.units_used} used, stopped because: ${report.stopped_because}. ${report.remaining} unit(s) left under the cap. The reports wait in your decisions.`,
           report.stopped_because.startsWith("error") ? "err" : "good");
     ui.budgetUnits = "";
   } catch (error) { flash("Budget not released: " + error.message, "err"); }
@@ -698,21 +698,27 @@ function budgetBox(s) {
   const budget = s.budget, live = s.mode === "live";
   if (!budget) return "";
   const typed = ui.budgetUnits.trim(), valid = /^\d+$/.test(typed) && Number(typed) >= 1 && Number(typed) <= budget.max_units;
+  if (ui.budgetPerKind == null) ui.budgetPerKind = budget.per_kind_default == null ? "" : String(budget.per_kind_default);
+  const perKind = String(ui.budgetPerKind).trim(), perKindValid = perKind === "" || (/^\d+$/.test(perKind) && Number(perKind) >= 1);
   const running = ui.budgetBusy || budget.running;
   const blocked = blocker(s) || (!budget.possible ? "Needs the cached exporter inputs: run the exporter once" : "");
   const last = budget.last_report;
   return fold("req:budget", `<span><b>Budget mode</b> <span class="muted small">release several units at once${running ? " · spending the budget…" : ""}</span></span>`,
     `<div class="budget small">Release
       <input type="text" id="budget-units" inputmode="numeric" autocomplete="off" placeholder="units" value="${esc(ui.budgetUnits)}" ${blocked || running ? "disabled" : ""}>
-      unit(s) (at most ${num(budget.max_units)}): the tool sends the top entry, reads the answer, re-ranks and repeats until the budget is used,
+      unit(s) (at most ${num(budget.max_units)}), of them at most
+      <input type="text" id="budget-per-kind" inputmode="numeric" autocomplete="off" placeholder="no limit" value="${esc(ui.budgetPerKind)}" ${blocked || running ? "disabled" : ""} style="width:64px">
+      per kind of case: the tool sends the top entry, reads the answer, re-ranks and repeats until the budget is used,
       the stop line is reached or the cap is hit. It requests documents only and never accuses anyone.
+      <span class="muted">Several cases of one kind are often one person's work, so after a few answers of a kind you look first; a follow-up on a half-proven case does not count against that limit.</span>
       ${running ? '<span class="chip requested">spending the budget…</span>'
-        : ui.budgetConfirm && valid
-          ? `<span class="confirm">Send up to <b>${esc(typed)}</b> request(s)${live ? " to the counted API" : " to the mock"}?
+        : ui.budgetConfirm && valid && perKindValid
+          ? `<span class="confirm">Send up to <b>${esc(typed)}</b> request(s)${perKind ? `, at most ${esc(perKind)} per kind of case,` : ""}${live ? " to the counted API" : " to the mock"}?
                <button class="primary" data-budgetgo="1">Yes, release ${esc(typed)} unit(s)</button> <button data-budgetcancel="1">Cancel</button></span>`
-          : `<button data-budgetask="1" ${blocked || !valid ? "disabled" : ""} title="${esc(blocked || (valid ? "" : "Type a whole number of units first"))}">Release budget</button>`}
+          : `<button data-budgetask="1" ${blocked || !valid || !perKindValid ? "disabled" : ""} title="${esc(blocked || (valid ? (perKindValid ? "" : "The limit per kind is a whole number, or empty") : "Type a whole number of units first"))}">Release budget</button>`}
       ${last ? `<div style="margin-top:4px">Last budget: ${num(last.units_used)} of ${num(last.units_released)} unit(s) used; stopped because: <b>${esc(last.stopped_because)}</b>.
-          ${last.steps.map((st) => `<span class="chip">${esc(st.transaction_id)} → ${esc(st.outcome || st.status)}${st.proof_level ? ", proof level " + esc(st.proof_level) : ""}</span>`).join(" ")}</div>` : ""}
+          ${last.per_kind ? `<span class="muted">(limit ${esc(last.per_kind)} per kind)</span>` : ""}
+          ${last.steps.map((st) => `<span class="chip" title="${esc(st.family || "")}">${esc(st.transaction_id)} → ${esc(st.outcome || st.status)}${st.proof_level ? ", proof level " + esc(st.proof_level) : ""}</span>`).join(" ")}</div>` : ""}
     </div>`, { force: running || ui.budgetConfirm });
 }
 
@@ -1035,6 +1041,7 @@ document.addEventListener("input", (event) => {
     const field = event.target; ui.accuseTyped[field.dataset.key] = field.value;
     const go = $("accuse-go"); if (go) go.disabled = !!accuseBlocker(state) || field.value.trim() !== field.dataset.number || ui.busy;
   }
+  if (event.target.id === "budget-per-kind") { ui.budgetPerKind = event.target.value; ui.budgetConfirm = false; }
   if (event.target.id === "budget-units") {      // typing must not redraw the page (the field would lose its focus)
     ui.budgetUnits = event.target.value; ui.budgetConfirm = false;
     const typed = ui.budgetUnits.trim(), max = state && state.budget ? state.budget.max_units : 0;
@@ -1053,7 +1060,7 @@ refresh(true);
 setInterval(() => { if (state && ui.tk) $("flow-clock").textContent = clockText(timekeeper(state, ui.tk.remaining)); }, 20000);
 setInterval(() => {
   const active = document.activeElement;
-  if (active && (active.id === "pin" || active.id === "budget-units" || active.id === "accuse-typed" || active.closest("#pt-assistant"))) return;
+  if (active && (active.id === "pin" || active.id === "budget-units" || active.id === "budget-per-kind" || active.id === "accuse-typed" || active.closest("#pt-assistant"))) return;
   refresh(false);
 }, 3000);
 </script>

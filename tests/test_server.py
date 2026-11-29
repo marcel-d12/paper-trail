@@ -279,7 +279,7 @@ def test_state_is_rebuilt_from_cached_inputs_without_a_database(tmp_path, monkey
     assert state["stop"]["cases_below"] == 0 and state["stop"]["sentence"].startswith("No stop yet")
     assert {f["family"] for f in state["families"]} == {"duplicate payment, repeating", "self approval"}
     assert state["curve"]["points"] == [{"requests": 0, "persons_proven": 0, "persons_accused": 0, "cases_resolved": 0}] and state["curve"]["baselines"] == {}
-    assert state["budget"] == {"max_units": 20, "running": False, "possible": True, "last_report": None}
+    assert state["budget"] == {"max_units": 20, "per_kind_default": 3, "running": False, "possible": True, "last_report": None}
     # mock mode keeps its rebuilt files apart: nothing is written next to the real run file
     assert (tmp_path / "t" / "mock" / "run.json").exists() and not (tmp_path / "t" / "run.json").exists()
 

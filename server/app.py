@@ -467,7 +467,8 @@ class Cockpit:
             "layer_b": {k: layer_b[k] for k in ("family_pseudo_count", "optimism_bonus_sd_multiple", "repeat_request_discount",
                                                 "max_follow_ups_per_case", "stop_below_expected_persons_per_unit")},
             "refresh": dict(self.refresh_info),
-            "budget": {"max_units": int(layer_b["budget_max_units"]), "running": self.budget_lock.locked(),
+            "budget": {"max_units": int(layer_b["budget_max_units"]), "per_kind_default": layer_b.get("budget_max_per_kind"),
+                       "running": self.budget_lock.locked(),
                        "possible": self.mode != "readonly" and self.refresh_info["possible"],
                        "last_report": self.budget_report},
             "requests": {"cap": self.client.cap, "counted": len(counted), "remaining": self.client.remaining(),
@@ -557,12 +558,17 @@ class Cockpit:
             raise Refused(400, f"Budget mode needs the number of units, typed by the auditor: a whole number from 1 to {maximum}.")
         return int(text)
 
-    def send_budget(self, units: Any, pin: str | None = None) -> dict:
+    def send_budget(self, units: Any, pin: str | None = None, per_kind: Any = None) -> dict:
         """Spend at most ``units`` on the top of the queue, re-ranking after every answer.
 
         The same fence as a single send, plus the typed number: that number is Marcel's approval for at most that
         many units. The loop ends when the budget is used, the next request falls below the stop line, the cap is
         reached, the queue is empty or something fails. It requests documents only; it never accuses anyone.
+
+        ``per_kind`` limits how many of these units go to one kind of case: several cases of one kind are often the
+        work of one person (two employee records created by the same hand, two suppliers switched to one account),
+        so after a few answers the auditor should look before the tool asks for the rest. A follow-up on a case
+        that is half proven is not counted against the limit.
         """
         if self.mode == "readonly":
             raise Refused(403, "This cockpit is read-only: it shows the real state and cannot send.")
@@ -570,6 +576,11 @@ class Cockpit:
             raise Refused(409, "The Cortea interface is switched off.")
         self._check_pin(pin)
         number = self._units(units)
+        limit = None
+        if per_kind not in (None, ""):
+            if not str(per_kind).strip().isdigit() or int(str(per_kind).strip()) < 1:
+                raise Refused(400, "The limit per kind of case must be a whole number of at least 1, or empty for no limit.")
+            limit = int(str(per_kind).strip())
         if not (self.dataset_dir / exporter.INPUTS_FILE).exists():
             raise Refused(409, "Budget mode re-ranks after every answer and needs the cached exporter inputs: "
                                "run 'python -m engine.export' once with the database.")
@@ -577,6 +588,7 @@ class Cockpit:
             raise Refused(409, "A budget is already being spent.")
         try:
             steps: list[dict] = []
+            spent_on: dict[str, int] = {}                # units of this budget per kind of case
             stopped = "budget used"
             if not self.refresh():
                 raise Refused(500, f"The run file could not be rebuilt: {self.refresh_info.get('error')}")
@@ -589,23 +601,31 @@ class Cockpit:
                     break
                 counted = set(self.client.counted_ids())
                 queue = (self._json("run.json") or {}).get("next_requests", [])
-                item = next((r for r in queue if r["transaction_id"] not in counted), None)
+                open_items = [r for r in queue if r["transaction_id"] not in counted]
+                item = next((r for r in open_items if limit is None or r.get("follow_up")
+                             or spent_on.get(str(r.get("family")), 0) < limit), None)
                 if item is None:
-                    stopped = "queue empty"
+                    stopped = "queue empty" if not open_items else f"every kind of case left in the queue reached the limit of {limit} per budget"
                     break
                 if item.get("below_stop_line"):
-                    stopped = "stop line reached"
+                    held_back = any(not r.get("below_stop_line") for r in open_items)
+                    stopped = (f"every kind of case above the stop line reached the limit of {limit} per budget" if held_back
+                               else "stop line reached")
                     break
                 try:
                     step = self._send_one(item)
                 except Refused as refusal:
                     stopped = f"error: {refusal}"
                     break
-                steps.append({**step, "score": item.get("expected_gain"), "expected_persons": item.get("expected_persons")})
+                if not item.get("follow_up"):
+                    spent_on[str(item.get("family"))] = spent_on.get(str(item.get("family")), 0) + 1
+                steps.append({**step, "score": item.get("expected_gain"), "expected_persons": item.get("expected_persons"),
+                              "family": item.get("family"), "follow_up": bool(item.get("follow_up"))})
                 if not step["refreshed"]:
                     stopped = f"error: the run file could not be rebuilt ({self.refresh_info.get('error')})"
                     break
             report = {"mode": self.mode, "units_released": number, "units_used": len(steps), "stopped_because": stopped,
+                      "per_kind": limit,
                       "steps": steps, "remaining": self.client.remaining(),
                       "finished_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                       "stop": (self._json("run_notes.json") or {}).get("stop")}
@@ -766,7 +786,7 @@ def make_handler(app: Cockpit):
                 if path == SEND_PATH:
                     return self._send(200, app.send_request(str(body.get("transaction_id") or ""), body.get("pin")))
                 if path == BUDGET_PATH:
-                    return self._send(200, app.send_budget(body.get("units"), body.get("pin")))
+                    return self._send(200, app.send_budget(body.get("units"), body.get("pin"), body.get("per_kind")))
                 if path == ACCUSE_PATH:
                     return self._send(200, app.send_accusation(body.get("employee_number"), body.get("typed"), body.get("case_id"), body.get("pin")))
                 if path == "/api/usage":

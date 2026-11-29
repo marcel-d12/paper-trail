@@ -42,6 +42,7 @@ DEFAULTS = {
     "max_follow_ups_per_case": 2,
     "stop_below_expected_persons_per_unit": 0.15,
     "budget_max_units": 20,
+    "budget_max_per_kind": 3,          # of one budget, at most this many units go to one kind of case (the cockpit's default; the auditor may change it)
     # how much one case counts against its family: read in full without a finding, and cleared for a reason of its own
     # while no case of the family is confirmed (0 switches either off)
     "family_weight_read_without_finding": 1.0,
