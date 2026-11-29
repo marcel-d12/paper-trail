@@ -284,6 +284,9 @@ Vonage has sent and confirmed one code live; in the cockpit the code stays switc
 - On the practice case, which does not count, documents were requested by the coding agent within unit budgets the
   author released, and calibration questions were sent by a watcher the author started himself, with a budget and
   an end time. On the Final neither exists: the author releases every request and every accusation himself.
+- The free downloads of the Final case already answered on Saturday evening, before the announced start. We
+  noticed it at 23:12, told the organisers at 23:38, prepared with the free data overnight, and sent no document
+  request and no accusation before Sunday 09:00.
 - A second coding assistant, run by the author in a separate folder, wrote one additional synthetic test company
   during the event. It had read this repository, so that company is used as test data only and is not counted as
   an independent evaluation.
