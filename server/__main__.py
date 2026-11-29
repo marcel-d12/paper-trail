@@ -36,6 +36,8 @@ def main(argv: list[str]) -> int:
     if app.mode == "live":
         print(f"LIVE MODE. PIN for sending in this session: {app.pin}")
         print("Every confirmed send is a real, counted request. Both interface switches start off.")
+        print("Accusations from the page: " + ("ON" if app.accuse_from_page else "off (terminal command only)")
+              + ("; four eyes: a code by SMS is required for each one" if app.accuse_from_page and app.four_eyes else "") + ".")
     elif app.mode == "readonly":
         print("Read-only mode: the real request ledger and documents are shown; this server cannot send anything.")
     elif app.rehearsal:

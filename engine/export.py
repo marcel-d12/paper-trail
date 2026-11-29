@@ -1132,6 +1132,38 @@ def build_run(
     return run, notes
 
 
+def fill_standard_sources(cases: list[dict], cache_dir: Path | None = None) -> dict:
+    """Set ``standard_refs[].url`` to the public source of the standard, wherever one is already on disk.
+
+    The sources were found by ``partners.tavily_standards`` (one Tavily search per reference, each after Marcel's go)
+    and are kept in ``cache/tavily``. Here they are only read: nothing is sent, so neither a key nor an approval is
+    needed, and the switch ``TAVILY_ENABLED`` does not apply (it governs sending; an answer on disk is used, as in
+    ``StandardsSearch.find``). A reference with a topic falls back to the source of its standard without the topic.
+    A reference that was never looked up keeps ``url`` null. If the partner module cannot be used, no reference is
+    touched and the report says why: the run file is written either way.
+    """
+    wanted = dict.fromkeys(str(ref.get("standard") or "") for case in cases for ref in case.get("standard_refs") or []
+                           if not ref.get("url"))
+    report: dict[str, Any] = {"references": sum(len(case.get("standard_refs") or []) for case in cases)}
+    try:
+        from partners.tavily_standards import StandardsSearch   # imported here: that module imports this one
+
+        search = StandardsSearch(cache_dir=cache_dir)
+        found = {standard: (search.cached(standard) or [{}])[0].get("url") for standard in wanted}
+    except Exception as error:   # the partner module is missing or broken: the run file does not depend on it
+        report["not_available"] = f"{type(error).__name__}: {error}"
+        found = {}
+    for case in cases:
+        for ref in case.get("standard_refs") or []:
+            url = found.get(str(ref.get("standard") or ""))
+            if not ref.get("url") and isinstance(url, str) and url:
+                ref["url"] = url
+    refs = [ref for case in cases for ref in case.get("standard_refs") or []]
+    report["with_source"] = sum(1 for ref in refs if ref.get("url"))
+    report["standards_without_source"] = sorted({str(ref.get("standard") or "") for ref in refs if not ref.get("url")})
+    return report
+
+
 def validate(run: dict) -> list[str]:
     """Schema errors plus replay inconsistencies. Empty means the file may be written."""
     from jsonschema import Draft202012Validator
@@ -1371,12 +1403,14 @@ def read_answers(cache_dir: Path, dataset_dir: Path, staff: dict[str, dict], sam
 
 
 def export(dataset_dir: Path, ledger_path: Path | None = None, cache_dir: Path | None = None, *,
-           offline: bool = False, out_dir: Path | None = None, config: dict | None = None) -> dict:
+           offline: bool = False, out_dir: Path | None = None, config: dict | None = None,
+           standards_cache: Path | None = None) -> dict:
     """Build and write the run file and its companions.
 
     Online (the default) the inputs come from ClickHouse and are saved to ``export_inputs.json``; ``offline`` rebuilds
     everything from that file, the signals file, the request ledger and the document cache: no database, no network.
     ``out_dir`` is where the results go (default: the dataset folder); the cockpit's mock mode writes to its own folder.
+    ``standards_cache`` is where the public sources of the cited standards are read from (default: ``cache/tavily``).
     """
     dataset_dir = Path(dataset_dir)
     out_dir = Path(out_dir) if out_dir else dataset_dir
@@ -1396,6 +1430,8 @@ def export(dataset_dir: Path, ledger_path: Path | None = None, cache_dir: Path |
     run, notes = build_run(dataset=dataset_dir.name, signals_doc=signals_doc, config=config, staff=inputs["staff"],
                            relations=inputs["relations"], request_ledger=ledger,
                            exoneration_quotes=inputs["exoneration_quotes"], currency=inputs["currency"], answers=answers)
+    # the public source of each cited standard, from the answers Tavily gave earlier: read from disk, nothing is sent
+    notes["standard_sources"] = fill_standard_sources(run["cases"], standards_cache)
     problems = validate(run)
     if problems:
         raise ValueError("run file does not meet the contract:\n  " + "\n  ".join(problems))

@@ -249,7 +249,10 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
    seven seconds between two accusations (the API refused the eleventh within a minute). In a rehearsal the same
    button goes to the mock; a rehearsal never hands out the terminal command. On the counted API way (b) is
    switched off until `cockpit.accuse_from_page_live` is true in `config/engine.json` (set it after his yes and
-   restart the server); until then the briefing shows the terminal command. An accusation the API refused does
+   restart the server); until then the briefing shows the terminal command. A second switch,
+   `cockpit.accuse_four_eyes_sms` (off), adds a one-time code by SMS to `APPROVER_PHONE` for each accusation sent
+   from the page (Vonage Verify; a code is bound to one draft; a mock or a rehearsal makes the code up and sends
+   no SMS). The terminal way does not know the code: with the switch on it stays the fallback if no SMS arrives. An accusation the API refused does
    not stand and is offered again; one that left without an answer (connection dropped) gets a red card "Did the
    accusation of ... arrive?", and "Check with the API" settles it against the API's list of standing
    accusations. A quote that a model read from an image is marked in the briefing: open that original first.

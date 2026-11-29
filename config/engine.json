@@ -53,8 +53,9 @@
     "default": 60
   },
   "cockpit": {
-    "_note": "accuse_from_page_live: whether the cockpit may send an accusation on the counted API (the auditor's click in the briefing, the employee number typed by hand, the PIN). Built in the night of 29 Nov after Marcel asked for it; false until he has confirmed it. A mock or a rehearsal always offers the button, so the flow can be practised.",
-    "accuse_from_page_live": false
+    "_note": "accuse_from_page_live: whether the cockpit may send an accusation on the counted API (the auditor's click in the briefing, the employee number typed by hand, the PIN). Built in the night of 29 Nov after Marcel asked for it; false until he has confirmed it. A mock or a rehearsal always offers the button, so the flow can be practised. accuse_four_eyes_sms: whether an accusation sent from the page also needs a one-time code that a second person received by SMS for exactly this draft (Vonage Verify; the number comes from APPROVER_PHONE in the environment). Off by default; the terminal command is not affected. A mock or a rehearsal simulates the code and sends no SMS.",
+    "accuse_from_page_live": false,
+    "accuse_four_eyes_sms": false
   },
   "schedule": {
     "_note": "Local times of the event day for the cockpit's timekeeper. 'requests_until' is the time by which document requests should be finished, so that accusations, the video and the form fit before the deadline; when the requests above the stop line would take longer at the measured pace, the timekeeper suggests budget mode, but only after 'hand_read_before_budget' answers were read one by one. A mock or a rehearsal has a clock of its own ('rehearsal_minutes' from its first request).",

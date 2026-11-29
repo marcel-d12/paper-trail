@@ -164,7 +164,8 @@ documents only; it never accuses.
 Accusations are drafted by the engine (`data/<dataset>/accusation_drafts.json`) from the facts and the cited
 documents, and sent by the auditor alone. There are two ways and no third: from the briefing sheet of the
 cockpit (behind the same gates as a request, and only after the auditor has typed the person's employee number;
-for the counted API this way is switched on in the config), or from his own terminal:
+for the counted API this way is switched on in the config, and a second switch adds four eyes: a one-time code
+that a second person received by SMS for exactly this draft), or from his own terminal:
 
 ```bash
 uv run python -m engine.accuse data/final --person <employee number>     # shows the draft; nothing is sent
@@ -226,16 +227,18 @@ renders one run file in the data contract (`contract/schema.json`, `CONTRACT.md`
 |---|---|---|
 | **ClickHouse** | The free data lives in it: about a million ledger lines, the company records, every rule as one SQL file, the matrices of who approves whom and who pays whom. | `engine/load.py`, `engine/rules.py`, `rules/*.sql` |
 | **Google Gemini** | Reads what code cannot read (scans, photos) as fields with verbatim text and may answer "unreadable"; code decides what counts. A second pass argues the innocent explanation for an accusation and names the document that would refute it. | `partners/gemini_reader.py`, `engine/vision_batch.py` |
-| **Vonage Verify** | Four eyes for accusations: a code by SMS to the approver's phone before an accusation is released. | `partners/vonage_verify.py` |
-| **Tavily** | Finds the public source of the auditing standard each finding type cites (for example ISA 240) on the standard setters' own sites. Only the name of a standard leaves the machine. | `partners/tavily_standards.py` |
-| **Gradium** | Ask a question aloud and hear the answer; the answer itself is written by the engine. | `partners/gradium_voice.py` |
+| **Vonage Verify** | Four eyes for an accusation sent from the cockpit: with `cockpit.accuse_four_eyes_sms` on, it also needs a one-time code that a second person received by SMS for exactly this draft; a code for one draft releases no other. Off by default. A mock or a rehearsal simulates the code and sends no SMS. | `partners/vonage_verify.py`, `server/app.py` |
+| **Tavily** | Searches the standard setters' own sites for the auditing standard each finding type cites (for example ISA 240). The export writes an address next to the standard in every case that cites it, and the case file shows it: the standard itself where the search found it, otherwise the setter's own page or publication on exactly that standard. News, proposals and pages on several standards are no source; a standard without such a page carries no address. Only the name of a standard leaves the machine. | `partners/tavily_standards.py`, `engine/export.py` |
+| **Gradium** | Speaks the narration of the demo video. The module also turns a spoken question into text and an answer written by the engine into speech; that part is not wired into the cockpit. | `partners/gradium_voice.py` |
 
 The four modules in `partners/` share four rules (`partners/_common.py`): each can be switched off and then
 answers "not available" without stopping the run; nothing is sent without an explicit approval, and sending a
 document to a model provider counts as a send; every answer is cached so the demo replays offline; no key is
 written anywhere. Status on Sunday morning: Gemini has read practice documents live and Gradium speaks the narration of the video
-(every answer is cached); Tavily and Vonage are tested offline against scripted answers, their first live call
-waits for the author's approval.
+(every answer is cached). Tavily has answered ten searches live, one per standard the rules cite: for three the
+standard itself was among the results, for five the setter's page or publication on that standard, and two
+(ISA 500, ISA 520) have no page of their own among the results and carry no address.
+Vonage has sent and confirmed one code live; in the cockpit the code stays switched off until the author turns it on.
 
 ## Where things are
 

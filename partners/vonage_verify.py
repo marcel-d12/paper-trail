@@ -26,6 +26,11 @@ be shown offline: ``VonageVerify(replay=True)`` answers from those files only
 and marks every answer as a replay. ``allows()`` says no to a replayed
 verification unless the caller accepts replays, which only a mock demo may.
 
+The cockpit (``server.app``) uses this as a gate when ``cockpit.accuse_four_eyes_sms`` is
+true: the code is asked for the digest of one accusation draft and checked before the
+accusation is handed to the client. A mock or a rehearsal gets ``SimulatedVerify``
+instead: the same calls, a code made up on this machine, no key, no number, no connection.
+
 Usage:
     uv run python -m partners.vonage_verify start                    # dry run: the request that would be sent
     uv run python -m partners.vonage_verify check REQUEST_ID CODE    # dry run
@@ -36,11 +41,13 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hmac
 import json
 import re
 import sys
 import time
 from pathlib import Path
+from secrets import randbelow, token_hex
 from typing import Callable
 
 from engine.env import env
@@ -219,6 +226,62 @@ class VonageVerify:
         key, secret = (env(name) or "" for name in KEYS)
         token = base64.b64encode(f"{key}:{secret}".encode("utf-8")).decode("ascii")
         return {"Authorization": f"Basic {token}"}, (key, secret, token)
+
+
+class SimulatedVerify:
+    """The same calls without Vonage, for a mock or a rehearsal: nothing may leave the machine there.
+
+    ``start`` makes up a code and hands it back (the page shows it where an SMS would arrive), ``check`` compares
+    it. It reads no key and no phone number and opens no connection, and every answer says ``simulated``. One
+    code is open at a time, as with one phone, and three wrong codes end it, so the flow feels like the real one.
+    """
+
+    simulated = True
+    WRONG_CODES = 3
+
+    def __init__(self, *, clock: Callable[[], float] = time.time, release_window_s: float = RELEASE_WINDOW_S,
+                 make_code: Callable[[], str] | None = None) -> None:
+        self.clock = clock
+        self.release_window_s = release_window_s
+        self.make_code = make_code or (lambda: f"{randbelow(10 ** CODE_LENGTH):0{CODE_LENGTH}d}")
+        self._open: dict | None = None        # the one started request: its ID, subject, code, end and wrong codes
+        self._verified: dict | None = None
+
+    def start(self, phone_number: str | None = None, *, subject: str = "", approved_by_marcel: bool = False) -> dict:
+        code = self.make_code()
+        self._open = {"request_id": f"simulated-{token_hex(8)}", "subject": subject, "code": code,
+                      "until": self.clock() + CODE_VALID_S, "wrong": 0}
+        return {"status": "sent", "request_id": self._open["request_id"], "code_valid_s": CODE_VALID_S, "replay": False,
+                "simulated": True, "code": code}
+
+    def check(self, request_id: str, code: str, *, approved_by_marcel: bool = False) -> dict:
+        started, request_id, code = self._open, str(request_id).strip(), str(code).strip()
+        if started is None or started["request_id"] != request_id or self.clock() >= started["until"]:
+            return {"status": "rejected", "reason": REJECTIONS[404], "replay": False, "simulated": True}
+        if not hmac.compare_digest(code, started["code"]):
+            started["wrong"] += 1
+            if started["wrong"] >= self.WRONG_CODES:
+                self._open = None
+                return {"status": "rejected", "reason": REJECTIONS[410], "replay": False, "simulated": True}
+            return {"status": "rejected", "reason": REJECTIONS[400], "replay": False, "simulated": True}
+        until = self.clock() + self.release_window_s
+        self._open, self._verified = None, {"subject": started["subject"], "until": until}
+        return {"status": "verified", "request_id": request_id, "verified_until": timestamp(until), "replay": False,
+                "simulated": True}
+
+    def allows(self, subject: str = "", *, accept_replay: bool = False) -> bool:
+        verified = self._verified
+        return bool(verified and self.clock() < verified["until"] and verified["subject"] == subject)
+
+    def state(self) -> dict:
+        verified = self._verified
+        if verified is None or self.clock() >= verified["until"]:
+            return {"verified": False, "verified_until": None, "subject": None, "replay": False, "simulated": True}
+        return {"verified": True, "verified_until": timestamp(verified["until"]), "subject": verified["subject"],
+                "replay": False, "simulated": True}
+
+    def close(self) -> None:
+        self._open = self._verified = None
 
 
 def _problem(status: int, body: dict, raw: bytes, *secrets: str) -> str:

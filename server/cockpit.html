@@ -222,7 +222,7 @@
 const SESSION = "__SESSION_TOKEN__";
 const ui = { confirming: null, showAllQueue: false, showAllProof: false, pin: "", busy: false, usage: null,
              budgetUnits: "", budgetPerKind: null, budgetConfirm: false, budgetBusy: false, queueSort: "priority",
-             open: {}, later: {}, noted: {}, held: {}, storeKey: null, briefing: null, accuseTyped: {}, accuseCase: {}, tk: null };
+             open: {}, later: {}, noted: {}, held: {}, storeKey: null, briefing: null, accuseTyped: {}, accuseCode: {}, codeHint: {}, accuseCase: {}, tk: null };
 let state = null, lastJson = "";
 const LEVELS = ["anomaly only", "control breach documented", "a document names the person",
                 "innocent explanation refuted", "two independent sources agree"];
@@ -305,14 +305,37 @@ async function accuse(key) {
   ui.busy = true; render();
   try {
     const sent = await post("/api/send/accusation", { employee_number: chosen.employee_number, typed: (ui.accuseTyped[key] || "").trim(),
-                                                      draft_sha256: chosen.draft.sha256, pin: ui.pin });
+                                                      draft_sha256: chosen.draft.sha256, pin: ui.pin, code: (ui.accuseCode[key] || "").trim() });
     const a = sent.answer || {};
     const verdict = a.correct === true ? "The practice API answers: correct." : a.correct === false ? "The practice API answers: not established."
       : a.status === "mock-accepted" ? "Recorded in the mock's own ledger; nothing left this machine." : (a.message ? String(a.message) : "Accepted; the result comes after the event.");
     flash(`Accusation of ${sent.name} (employee ${sent.employee_id}) sent (${sent.mode}): ${sent.entries} entries and ${sent.documents} documents cited. ${verdict}`, a.correct === false ? "err" : "good");
-    ui.accuseTyped = {}; ui.briefing = null;
-  } catch (error) { ui.accuseTyped = {}; flash("Accusation not sent: " + error.message, "err"); }
+    ui.accuseTyped = {}; ui.accuseCode = {}; ui.briefing = null;
+  } catch (error) { ui.accuseTyped = {}; ui.accuseCode = {}; flash("Accusation not sent: " + error.message, "err"); }
   ui.busy = false; await refresh(true);
+}
+
+// Four eyes: ask for the one-time code of the draft on screen. On the counted API this sends an SMS, so it is a send.
+async function askCode(key) {
+  if (ui.busy) return;
+  const chosen = state.proof.filter((p) => personKey(p) === key && p.status === "ready_to_accuse").find((p) => p.draft);
+  if (!chosen) return;
+  ui.busy = true; render();
+  try {
+    const sent = await post("/api/send/accusation/code", { employee_number: chosen.employee_number, draft_sha256: chosen.draft.sha256, pin: ui.pin });
+    ui.codeHint = {}; if (sent.simulated && sent.code) ui.codeHint[key] = String(sent.code);
+    flash(sent.status === "confirmed" ? String(sent.message || "A code for this draft is already confirmed.")
+      : sent.simulated ? "Rehearsal: no SMS was sent. The made-up code stands in the briefing."
+      : `A code was sent by SMS to the approver's phone. It can be entered for ${num(Math.round((sent.code_valid_s || 300) / 60))} minutes.`, "good");
+  } catch (error) { flash("No code: " + error.message, "err"); }
+  ui.busy = false; await refresh(true);
+}
+
+// Whether "Send the accusation" stays disabled, read from the fields on the sheet (typing must not redraw it).
+function accuseGoBlocked() {
+  const typed = $("accuse-typed"), code = $("accuse-code"), go = $("accuse-go");
+  if (accuseBlocker(state) || ui.busy || !typed || !typed.dataset.number || typed.value.trim() !== typed.dataset.number) return true;
+  return !!(go && go.dataset.needsCode) && (!code || code.value.trim().length < 4);       // four eyes on and no code confirmed yet
 }
 
 async function settle(number) {
@@ -757,9 +780,11 @@ function renderBriefing(s) {
   let html = "";
   if (kind === "accuse") {
     const ready = s.proof.filter((p) => personKey(p) === id && p.status === "ready_to_accuse");
-    if (!ready.length) { ui.briefing = null; ui.accuseTyped = {}; box.hidden = true; return; }
+    if (!ready.length) { ui.briefing = null; ui.accuseTyped = {}; ui.accuseCode = {}; box.hidden = true; return; }
     const p0 = ready[0], withDraft = ready.find((p) => p.draft), draft = withDraft ? withDraft.draft : null;
     const typed = ui.accuseTyped[id] || "";
+    const fe = !!(s.four_eyes && s.four_eyes.on), feAsked = fe && !!draft && (s.four_eyes.asked_for || []).includes(draft.sha256);
+    const feDone = fe && !!draft && s.four_eyes.confirmed_for === draft.sha256, code = ui.accuseCode[id] || "";
     const why = accuseBlocker(s) || (draft ? "" : "No draft is ready for this person") || (p0.employee_number ? "" : "The staff records give no employee number");
     const command = `uv run python -m engine.accuse data/${s.dataset} --person ${p0.employee_number}`;
     let n = 0;
@@ -795,7 +820,12 @@ function renderBriefing(s) {
               ${live ? "It stands until it is withdrawn, and a wrong one counts against us." : "On the real case the same button sends the real accusation, after the PIN."}</p>
             <p>To confirm, type the employee number <b>${esc(p0.employee_number)}</b> here:
               <input type="text" id="accuse-typed" inputmode="numeric" autocomplete="off" data-key="${esc(id)}" data-number="${esc(p0.employee_number)}" value="${esc(typed)}"></p>
-            <div class="acts"><button class="big danger" id="accuse-go" data-accuse="${esc(id)}" ${why || !p0.employee_number || typed.trim() !== String(p0.employee_number) || ui.busy ? "disabled" : ""} title="${esc(why || "Type the employee number first")}">Send the accusation</button>
+            ${!fe ? "" : `<p><b>Four eyes.</b> A second person confirms this draft with a one-time code${s.four_eyes.simulated ? " (rehearsal: no SMS is sent, the code is made up on this machine)" : " sent by SMS to the approver's phone (Vonage Verify)"}. A code releases this draft and no other.</p>
+            <p>${feDone ? `<span class="chip proven">code confirmed</span> <span class="small muted">valid until ${esc(s.four_eyes.confirmed_until || "")}</span>`
+              : `<button data-accuse-code="${esc(id)}" ${why || !draft || ui.busy ? "disabled" : ""}>${feAsked ? "Send a new code" : "Send the code"}</button>
+                 ${feAsked ? `Code <input type="text" id="accuse-code" inputmode="numeric" autocomplete="off" data-key="${esc(id)}" value="${esc(code)}">` : '<span class="small muted">The code field appears when a code was asked for this draft.</span>'}
+                 ${ui.codeHint[id] && s.four_eyes.simulated ? `<span class="small">Rehearsal code: <b>${esc(ui.codeHint[id])}</b></span>` : ""}`}</p>`}
+            <div class="acts"><button class="big danger" id="accuse-go" data-accuse="${esc(id)}" ${fe && !feDone ? 'data-needs-code="1"' : ""} ${why || !p0.employee_number || typed.trim() !== String(p0.employee_number) || ui.busy || (fe && !feDone && code.trim().length < 4) ? "disabled" : ""} title="${esc(why || (fe && !feDone ? "Type the employee number and the code first" : "Type the employee number first"))}">Send the accusation</button>
               <button data-hold="${esc(id)}" data-briefing-close="1">Hold for now</button>
               ${why ? `<span class="small warn">${esc(why)}.</span>` : ""}</div></div>
           <div class="acts"><a class="btn" href="${caseLink(p0)}" target="_blank" rel="noopener">Open the full case file ↗</a>
@@ -1028,11 +1058,12 @@ document.addEventListener("click", (event) => {
     setTimeout(() => { ui.open[box.dataset.key] = box.open; saveUi(); }, 0);
     return;
   }
-  if (event.target.id === "briefing") { ui.briefing = null; ui.accuseTyped = {}; return render(); }      // a click beside the sheet closes it
+  if (event.target.id === "briefing") { ui.briefing = null; ui.accuseTyped = {}; ui.accuseCode = {}; return render(); }      // a click beside the sheet closes it
   const b = event.target.closest("button"); if (!b) return;
-  if (b.dataset.briefing) { ui.briefing = b.dataset.briefing; ui.accuseTyped = {}; $("briefing").scrollTop = 0; return render(); }
-  if (b.dataset.briefingClose) { ui.briefing = null; ui.accuseTyped = {}; }         // and the button's own action follows
+  if (b.dataset.briefing) { ui.briefing = b.dataset.briefing; ui.accuseTyped = {}; ui.accuseCode = {}; $("briefing").scrollTop = 0; return render(); }
+  if (b.dataset.briefingClose) { ui.briefing = null; ui.accuseTyped = {}; ui.accuseCode = {}; }         // and the button's own action follows
   if (b.dataset.accuse) return void accuse(b.dataset.accuse);
+  if (b.dataset.accuseCode) return void askCode(b.dataset.accuseCode);
   if (b.dataset.settle) return void settle(b.dataset.settle);
   if (b.dataset.budgetfill) {
     ui.budgetUnits = b.dataset.budgetfill; ui.budgetConfirm = false; ui.open["req:budget"] = true; saveUi(); render();
@@ -1065,14 +1096,15 @@ document.addEventListener("click", (event) => {
   if (b.dataset.briefingClose) return render();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && ui.briefing && !(event.target.closest && event.target.closest("#pt-assistant"))) { ui.briefing = null; ui.accuseTyped = {}; render(); }
+  if (event.key === "Escape" && ui.briefing && !(event.target.closest && event.target.closest("#pt-assistant"))) { ui.briefing = null; ui.accuseTyped = {}; ui.accuseCode = {}; render(); }
 });
 document.addEventListener("input", (event) => {
   if (event.target.id === "pin") ui.pin = event.target.value;
-  if (event.target.id === "accuse-typed") {      // typing must not redraw the sheet; the button follows the typed number
-    const field = event.target; ui.accuseTyped[field.dataset.key] = field.value;
+  if (event.target.id === "accuse-typed" || event.target.id === "accuse-code") {      // typing must not redraw the sheet; the button follows the fields
+    const field = event.target;
+    if (field.id === "accuse-typed") ui.accuseTyped[field.dataset.key] = field.value; else ui.accuseCode[field.dataset.key] = field.value;
     const go = $("accuse-go");
-    if (go) { go.disabled = !!accuseBlocker(state) || !field.dataset.number || field.value.trim() !== field.dataset.number || ui.busy; go.title = go.disabled ? (accuseBlocker(state) || "Type the employee number first") : ""; }
+    if (go) { go.disabled = accuseGoBlocked(); go.title = go.disabled ? (accuseBlocker(state) || (go.dataset.needsCode ? "Type the employee number and the code first" : "Type the employee number first")) : ""; }
   }
   if (event.target.id === "budget-per-kind") { ui.budgetPerKind = event.target.value; ui.budgetConfirm = false; }
   if (event.target.id === "budget-units") {      // typing must not redraw the page (the field would lose its focus)

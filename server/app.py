@@ -22,6 +22,15 @@ a link that is ready to accuse, and the auditor types the person's employee
 number by hand. The page never sends one by itself, and no agent may: the path
 lies under ``/api/send/``, which the guard hook blocks for every agent command.
 
+Four eyes (off unless ``cockpit.accuse_four_eyes_sms`` in the config is true):
+an accusation then also needs a one-time code that a second person received
+by SMS for exactly this draft (Vonage Verify, ``partners.vonage_verify``).
+Asking for the code (``/api/send/accusation/code``) is a send too, an SMS to a
+private phone, and stands behind the same fence. The code is checked before
+anything is handed to the client; the phone number comes from the environment
+and neither it nor a code is written anywhere. A mock or a rehearsal uses a
+simulated verifier that makes up its own code and never opens a connection.
+
 Budget mode (``/api/send/budget``) is the same fence with one more bar: the
 auditor types a number of units. The server then sends the top entry of the
 queue, rebuilds the run file, re-ranks and repeats, until the budget is used,
@@ -75,7 +84,9 @@ UI_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", 
 SEND_PATH = "/api/send/request"
 BUDGET_PATH = "/api/send/budget"
 ACCUSE_PATH = "/api/send/accusation"
+ACCUSE_CODE_PATH = "/api/send/accusation/code"   # asks for the four-eyes code: an SMS is a send, so it lies under /api/send/ too
 ACCUSE_PAUSE_SECONDS = 7.0   # between two accusations: the API refused the eleventh within a minute
+CODE_PAUSE_SECONDS = 30.0    # between two codes: a second click must not send a second SMS at once
 PIN_ATTEMPTS = 8             # wrong PINs in a row before sending locks until the server is restarted (a new PIN)
 PROOF_ROWS = 60              # rows of the proof table sent to the page; nobody at proof level 3 or ready is ever cut
 MAX_BODY = 1_000_000
@@ -123,6 +134,7 @@ class Cockpit:
         cache_dir: Path | None = None,
         ledger_path: Path | None = None,
         config: dict | None = None,
+        verifier: Any | None = None,
     ) -> None:
         self.dataset_dir = Path(dataset_dir)
         self.dataset = self.dataset_dir.name
@@ -161,6 +173,13 @@ class Cockpit:
         self.accuse_from_page = self.mode == "mock" or (self.mode == "live" and bool((self.config.get("cockpit") or {}).get("accuse_from_page_live")))
         self._pin_failures = 0
         self.pin_lock = threading.Lock()
+        # Four eyes: with the switch off (the default) there is no verifier and the accusation path is what it was.
+        # A verifier passed in is used as it is; otherwise only the counted API gets the real service.
+        self.four_eyes = self.mode != "readonly" and bool((self.config.get("cockpit") or {}).get("accuse_four_eyes_sms"))
+        self.verifier = (verifier if verifier is not None else self._make_verifier()) if self.four_eyes else None
+        self.verify_lock = threading.Lock()
+        self._code_requests: dict[str, str] = {}     # digest of a draft -> the request ID of the code asked for it
+        self._last_code = 0.0
         self._shown_drafts: dict[str, str] = {}      # employee number -> digest of the draft the page was last given
         # The question box: a mock or a rehearsal keeps its own thread (so nothing practised shows up next to the
         # real case), and a read-only server writes nothing at all.
@@ -184,6 +203,12 @@ class Cockpit:
         else:
             transport = MockTransport()
         return SampleClient(transport, case=self.dataset, cap=cap, cache_dir=cache_dir, ledger_path=ledger_path)
+
+    def _make_verifier(self) -> Any:
+        """Who confirms the four-eyes code: Vonage on the counted API, a simulation that never opens a connection in a
+        mock or a rehearsal. Imported here, so that nothing of it is loaded while the switch is off."""
+        from partners import vonage_verify
+        return vonage_verify.VonageVerify() if self.mode == "live" else vonage_verify.SimulatedVerify()
 
     def _answers_on_disk(self) -> dict[str, Any]:
         """The answers already received for this dataset, per entry: what the rehearsal's mock hands out."""
@@ -484,6 +509,7 @@ class Cockpit:
             "damage_exponent": self.config.get("damage_weight", {}).get("exponent", 0),
             "schedule": self.config.get("schedule"),
             "accuse_from_page": self.accuse_from_page,
+            "four_eyes": self.four_eyes_state(),
             "accusations_open": [{"employee_id": a["employee_id"], "name": a["name"], "ts": a["ts"]}
                                  for a in self.accusations() if a["answer"] is None],
             "switches": dict(self.switches),
@@ -750,8 +776,116 @@ class Cockpit:
         self.refresh(wait=True)
         return {"employee_id": number, "name": waiting["name"], "stands": bool(standing), "answer": answer}
 
+    # ---- four eyes: a code by SMS for exactly one draft (off unless the config says so) ----------
+
+    def four_eyes_state(self) -> dict:
+        """For the page: whether the code gate is on and which draft has a code open or confirmed. Digests and a time
+        only: no phone number, no code, no request ID."""
+        if not self.four_eyes or self.verifier is None:
+            return {"on": False}
+        confirmed = self.verifier.state()
+        return {"on": True, "simulated": bool(getattr(self.verifier, "simulated", False)),
+                "asked_for": sorted(self._code_requests),
+                "confirmed_for": confirmed.get("subject") if confirmed.get("verified") else None,
+                "confirmed_until": confirmed.get("verified_until") if confirmed.get("verified") else None}
+
+    def _released(self, digest: str) -> bool:
+        """True while a confirmed code for exactly this draft is valid. A replayed recording releases only in a mock."""
+        return bool(self.verifier.allows(digest, accept_replay=self.mode == "mock"))
+
+    def start_accusation_code(self, employee_number: Any, case_id: Any = None, pin: str | None = None,
+                              draft_sha256: Any = None) -> dict:
+        """Ask for the four-eyes code of one draft. On the counted API this sends an SMS to the approver's phone, which
+        is a send (a cost, a private number): the caller is the auditor's click, behind the same fence as the
+        accusation. The number is read from the environment by the verifier; nothing of it comes from the page."""
+        if self.mode == "readonly":
+            raise Refused(403, "This cockpit is read-only: it shows the real state and cannot send.")
+        if not self.switches["cortea"]:
+            raise Refused(409, "The Cortea interface is switched off.")
+        self._check_pin(pin)
+        if not self.accuse_from_page:
+            raise Refused(403, "Sending an accusation from the page is switched off for the counted API "
+                               "(cockpit.accuse_from_page_live in config/engine.json). No code was sent.")
+        if not self.four_eyes or self.verifier is None:
+            raise Refused(409, "The four-eyes code is switched off (cockpit.accuse_four_eyes_sms in config/engine.json). No code was sent.")
+        number = str(employee_number or "").strip()
+        shown = self._shown_drafts.get(number)       # what the page was last given for this person, before any rebuild below
+        self.refresh_if_stale(wait=True)             # a code is bound to its draft: it must be asked for the current one
+        if self.refresh_info.get("error"):
+            raise Refused(409, "The run file could not be rebuilt after the last answer, so the draft on screen may be out of date. "
+                               f"No code was sent. ({self.refresh_info['error']})")
+        if not self.switches["cortea"]:
+            raise Refused(409, "The Cortea interface was switched off. No code was sent.")
+        stored = (self._json("accusation_drafts.json") or {}) if self._rebuilt("accusation_drafts.json") else {}
+        drafts = [d for d in stored.get("drafts", []) if number and str(d.get("employee_id") or "") == number and not d.get("probe")]
+        if case_id:
+            drafts = [d for d in drafts if case_id in (d.get("case_ids") or [d.get("case_id")])]
+        if len(drafts) != 1:
+            raise Refused(409, f"Expected exactly one draft that is ready for employee number {number}"
+                               f"{' and case ' + str(case_id) if case_id else ''}, found {len(drafts)}. No code was sent.")
+        digest = draft_digest(drafts[0])
+        seen = str(draft_sha256).strip() if draft_sha256 else shown
+        if seen and seen != digest:
+            raise Refused(409, "The draft changed since it was shown (a new answer arrived or the run was rebuilt). "
+                               "No code was sent: open the briefing again and read the draft as it is now.")
+        with self.verify_lock:
+            if self._released(digest):
+                return {"status": "confirmed", "simulated": bool(getattr(self.verifier, "simulated", False)),
+                        "message": "A code for this draft is already confirmed; no new one was sent."}
+            wait = CODE_PAUSE_SECONDS - (time.monotonic() - self._last_code)
+            if self._last_code and wait > 0:
+                raise Refused(429, f"Wait {wait:.0f} more second(s) before asking for another code. No code was sent.")
+            try:
+                started = self.verifier.start(subject=digest, approved_by_marcel=True)   # the auditor's click, behind the fence above
+            except Exception as error:               # the type only: a message could carry what must not be shown
+                raise Refused(502, f"The code could not be sent ({type(error).__name__}). Nothing was sent.") from error
+            status = started.get("status") if isinstance(started, dict) else None
+            request_id = started.get("request_id") if isinstance(started, dict) else None
+            if status != "sent" or not request_id:
+                if status == "in_progress":          # the service still holds an open code for this number
+                    raise Refused(409, "A code sent earlier is still open for the approver's phone. Use it for the draft it was "
+                                       "sent for, or wait until it has expired and ask again. No new code was sent.")
+                reason = str((started or {}).get("reason") or "no answer") if isinstance(started, dict) else "no answer"
+                raise Refused(503, f"No code was sent: {reason[:200]}. The terminal command still sends an accusation; "
+                                   "the four-eyes code can be switched off in the config.")
+            self._last_code = time.monotonic()
+            self._code_requests = {digest: str(request_id)}   # one phone, one open code: an older one is void
+            answer = {"status": "sent", "code_valid_s": started.get("code_valid_s"),
+                      "simulated": bool(getattr(self.verifier, "simulated", False))}
+            if answer["simulated"] and started.get("code"):
+                answer["code"] = started["code"]     # a rehearsal sends no SMS: the page shows the made-up code instead
+            return answer
+
+    def _check_code(self, digest: str, code: Any) -> None:
+        """Refuse unless the approver's code for exactly this draft is confirmed. Called before anything is handed to
+        the client, so a wrong or missing code sends nothing, starts no pause and marks nobody. The code is passed
+        to the verifier and kept nowhere."""
+        if self.verifier is None:
+            raise Refused(503, "The four-eyes code is switched on but has no verifier. Nothing was sent.")
+        with self.verify_lock:
+            if self._released(digest):
+                return
+            request_id = self._code_requests.get(digest)
+            if request_id is None:
+                raise Refused(409, "Four eyes: no code was asked for this draft, and a code releases only the draft it was "
+                                   "sent for. Ask for a code in the briefing. Nothing was sent.")
+            text = str(code or "").strip()
+            if not text:
+                raise Refused(400, "Four eyes: type the code the approver received. Nothing was sent.")
+            try:
+                checked = self.verifier.check(request_id, text, approved_by_marcel=True)
+            except Exception as error:
+                raise Refused(502, f"The code could not be checked ({type(error).__name__}). Nothing was sent.") from error
+            status = checked.get("status") if isinstance(checked, dict) else None
+            if status == "verified" and self._released(digest):
+                return
+            if status == "verified":                 # confirmed, but not for this draft or only as a replayed recording
+                raise Refused(403, "Four eyes: the confirmed code does not release this draft. Nothing was sent.")
+            reason = str(checked.get("reason") or "") if isinstance(checked, dict) else ""
+            raise Refused(403 if status == "rejected" else 503, f"Four eyes: {reason[:200] or 'the code was not confirmed'}. Nothing was sent.")
+
     def send_accusation(self, employee_number: Any, typed: Any, case_id: Any = None, pin: str | None = None,
-                        draft_sha256: Any = None) -> dict:
+                        draft_sha256: Any = None, code: Any = None) -> dict:
         """One accusation, after every gate has passed. The caller is the auditor's click in the briefing, with the
         person's employee number typed by hand. Only the exporter's own draft for a link that is ready can be sent."""
         if self.mode == "readonly":
@@ -790,6 +924,8 @@ class Cockpit:
                                "Nothing was sent. Check the API's list of accusations before sending it again.")
         if any(a["accepted"] for a in earlier):
             raise Refused(409, f"Employee {number} was already accused through this ledger. Nothing was sent.")
+        if self.four_eyes:                           # the approver's code, for the draft that is about to be sent
+            self._check_code(draft_digest(draft), code)
         with self.lock:
             if not self.switches["cortea"]:
                 raise Refused(409, "The Cortea interface was switched off. Nothing was sent.")
@@ -813,6 +949,10 @@ class Cockpit:
             raise Refused(502, f"The API refused the accusation (HTTP {status}): {str(detail)[:300]}. It does not stand; you can send it again.")
         if self.dataset != "practice" and isinstance(answer, dict) and answer.get("recorded") is False:
             raise Refused(502, f"The API answered that the accusation was not recorded: {str(answer.get('message'))[:300]}. It does not stand.")
+        if self.four_eyes and self.verifier is not None:     # the accusation is out: the next one needs a new code
+            with self.verify_lock:
+                self.verifier.close()
+                self._code_requests = {}
         refreshed = self.refresh(wait=True)
         return {"mode": self.mode, "name": draft["name"], "employee_id": number, "case_id": draft.get("case_id"),
                 "entries": len(draft["transaction_ids"]), "documents": len(draft["document_ids"]), "answer": answer, "refreshed": refreshed}
@@ -942,7 +1082,10 @@ def make_handler(app: Cockpit):
                     return self._send(200, app.send_budget(body.get("units"), body.get("pin"), body.get("per_kind")))
                 if path == ACCUSE_PATH:
                     return self._send(200, app.send_accusation(body.get("employee_number"), body.get("typed"), body.get("case_id"),
-                                                               body.get("pin"), body.get("draft_sha256")))
+                                                               body.get("pin"), body.get("draft_sha256"), body.get("code")))
+                if path == ACCUSE_CODE_PATH:
+                    return self._send(200, app.start_accusation_code(body.get("employee_number"), body.get("case_id"),
+                                                                     body.get("pin"), body.get("draft_sha256")))
                 if path == "/api/usage":
                     return self._send(200, app.usage(body.get("pin")))
                 if path == "/api/accusations/settle":
