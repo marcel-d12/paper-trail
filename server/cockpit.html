@@ -158,9 +158,9 @@
   details.fold { margin: var(--s-1) 0; }
   details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-2); border-radius: var(--radius); }
   details.fold > summary::-webkit-details-marker { display: none; }
-  details.fold > summary::before { content: "▸"; color: var(--muted); flex: none; width: 12px; }
-  details.fold[open] > summary::before { content: "▾"; }
-  details.fold > summary:hover { background: var(--chip); } details.fold > summary:hover::before { color: var(--ink); }
+  details.fold > summary::before { content: ""; flex: none; align-self: center; width: 0; height: 0; margin: 0 var(--s-1) 0 2px; border-style: solid; border-width: 4px 0 4px 6px; border-color: transparent transparent transparent var(--muted); }
+  details.fold[open] > summary::before { transform: rotate(90deg); }
+  details.fold > summary:hover { background: var(--chip); } details.fold > summary:hover::before { border-left-color: var(--ink); }
   details.fold > .fold-body { margin: var(--s-2) 0 var(--s-1) 20px; }
   details.fold.sec { margin: 0; }
   details.fold.sec > .fold-body { margin: var(--s-3) 0 var(--s-1) 20px; }
