@@ -143,6 +143,9 @@ class Cockpit:
         self._signature: tuple | None = None
         self.budget_report: dict | None = None
         self._last_accusation = 0.0
+        # Sending an accusation from the page is new (built in the night of 29 Nov): on the counted API it stays off
+        # until the auditor has said yes and the config says so. A mock or a rehearsal always has it, to practise.
+        self.accuse_from_page = self.mode == "mock" or (self.mode == "live" and bool((self.config.get("cockpit") or {}).get("accuse_from_page_live")))
         try:
             assistant.folder(self.dataset_dir).mkdir(parents=True, exist_ok=True)
         except OSError:
@@ -420,6 +423,7 @@ class Cockpit:
                                   "evidence_total": len(step["evidence_ids"]), "signals": len(step["signal_ids"]),
                                   "evidence": [{"statement": e["statement"], "quote": e["source"]["quote"], "kind": e["kind"],
                                                 "where": f"{e['source']['id']}, {e['source']['locator']['unit']} {e['source']['locator']['value']}",
+                                                "method": (e.get("verification") or {}).get("method"),
                                                 "source": {"type": e["source"].get("source_type"), "id": e["source"]["id"],
                                                            "unit": e["source"]["locator"]["unit"], "value": e["source"]["locator"]["value"],
                                                            "tx": e["source"].get("transaction_id") or ""}}
@@ -428,6 +432,8 @@ class Cockpit:
                 proof.append({
                     "person": person.get("name"), "employee_number": person.get("employee_number"), "role": person.get("role"),
                     "person_id": link["person_id"], "case_kind": case.get("kind"), "case_summary": case.get("summary"),
+                    "image_quotes": sum(1 for step in link.get("proof_steps", []) for e in step["evidence_ids"] if e in evidence
+                                        and (evidence[e].get("verification") or {}).get("method") not in (None, "copied_from_text")),
                     "case_amount": (case.get("amount") or {}).get("net"), "case_currency": (case.get("amount") or {}).get("currency"),
                     "case_id": link["case_id"], "case_title": case["title"],
                     "probability": link["suspicion"]["posterior_probability"], "proof_level": link["proof_level"],
@@ -444,7 +450,10 @@ class Cockpit:
             "preliminary": not self.config.get("calibrated", False), "config_note": self.config.get("_note", ""),
             "prior_odds": self.config["prior_odds"],
             "damage_exponent": self.config.get("damage_weight", {}).get("exponent", 0),
-            "schedule": self.config.get("schedule"), "now": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "schedule": self.config.get("schedule"),
+            "accuse_from_page": self.accuse_from_page,
+            "accusations_open": [{"employee_id": a["employee_id"], "name": a["name"], "ts": a["ts"]}
+                                 for a in self.accusations() if a["answer"] is None],
             "switches": dict(self.switches),
             "interfaces": {
                 "cortea": {"on": self.switches["cortea"], "mode": self.mode,
@@ -649,8 +658,37 @@ class Cockpit:
                     answer = entry.get("answer") or {}
                     status = answer.get("http_status")
                     waiting["answer"] = answer
-                    waiting["accepted"] = not (isinstance(status, int) and status >= 400)
+                    waiting["accepted"] = not (isinstance(status, int) and status >= 400) and not (
+                        self.dataset != "practice" and answer.get("recorded") is False)
         return out
+
+    def settle_accusation(self, employee_number: Any, pin: str | None = None) -> dict:
+        """An accusation left this machine and no answer was recorded. Ask the API for the list of standing accusations
+        (not metered) and write down what it says: it stands, or it never arrived and may be sent again."""
+        if self.mode != "live":
+            raise Refused(409, "Only the counted API has a list of standing accusations; this server does not talk to it.")
+        if not self.switches["cortea"]:
+            raise Refused(409, "The Cortea interface is switched off.")
+        self._check_pin(pin)
+        number = str(employee_number or "").strip()
+        waiting = next((a for a in self.accusations() if a["employee_id"] == number and a["answer"] is None), None)
+        if waiting is None:
+            raise Refused(409, f"No accusation of employee {number} is waiting for an answer.")
+        try:
+            listed = self.client.transport.list_accusations()
+        except Exception as error:
+            raise Refused(502, f"{type(error).__name__}: {error}") from error
+        standing = [a for a in (listed.get("accusations") or []) if isinstance(a, dict)
+                    and (str(a.get("employee_id")) == number or (a.get("name") and a.get("name") == waiting["name"]))]
+        if standing:
+            answer = {"http_status": 200, "recorded": True, "accusation_id": standing[0].get("accusation_id"),
+                      "settled_from_list": True, "message": "found in the API's list of standing accusations"}
+        else:
+            answer = {"http_status": 599, "recorded": False, "settled_from_list": True,
+                      "message": "not in the API's list of standing accusations: it never arrived"}
+        self.client.settle_accusation(number, answer)
+        self.refresh(wait=True)
+        return {"employee_id": number, "name": waiting["name"], "stands": bool(standing), "answer": answer}
 
     def send_accusation(self, employee_number: Any, typed: Any, case_id: Any = None, pin: str | None = None) -> dict:
         """One accusation, after every gate has passed. The caller is the auditor's click in the briefing, with the
@@ -660,6 +698,9 @@ class Cockpit:
         if not self.switches["cortea"]:
             raise Refused(409, "The Cortea interface is switched off.")
         self._check_pin(pin)
+        if not self.accuse_from_page:
+            raise Refused(403, "Sending an accusation from the page is switched off for the counted API until the auditor "
+                               "confirms it (cockpit.accuse_from_page_live in config/engine.json). Use the terminal command. Nothing was sent.")
         number = str(employee_number or "").strip()
         if not number or str(typed or "").strip() != number:
             raise Refused(400, "To confirm, type the person's employee number exactly as the briefing shows it. Nothing was sent.")
@@ -697,6 +738,8 @@ class Cockpit:
         if isinstance(status, int) and status >= 400:        # the API did not take it: it does not stand, and it may be sent again
             detail = answer.get("message") or answer.get("detail") or answer.get("error") or answer
             raise Refused(502, f"The API refused the accusation (HTTP {status}): {str(detail)[:300]}. It does not stand; you can send it again.")
+        if self.dataset != "practice" and isinstance(answer, dict) and answer.get("recorded") is False:
+            raise Refused(502, f"The API answered that the accusation was not recorded: {str(answer.get('message'))[:300]}. It does not stand.")
         refreshed = self.refresh(wait=True)
         return {"mode": self.mode, "name": draft["name"], "employee_id": number, "case_id": draft.get("case_id"),
                 "entries": len(draft["transaction_ids"]), "documents": len(draft["document_ids"]), "answer": answer, "refreshed": refreshed}
@@ -820,6 +863,8 @@ def make_handler(app: Cockpit):
                     return self._send(200, app.send_accusation(body.get("employee_number"), body.get("typed"), body.get("case_id"), body.get("pin")))
                 if path == "/api/usage":
                     return self._send(200, app.usage(body.get("pin")))
+                if path == "/api/accusations/settle":
+                    return self._send(200, app.settle_accusation(body.get("employee_number"), body.get("pin")))
                 if path == "/api/ask":
                     try:
                         stored = assistant.ask(app.dataset_dir, body.get("text"), body.get("context"),

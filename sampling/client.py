@@ -472,6 +472,11 @@ class SampleClient:
                 ids.update(d["document_id"] for d in payload.get("documents") or [] if isinstance(d, dict) and "document_id" in d)
         return ids
 
+    def settle_accusation(self, employee_id: str, answer: dict[str, Any]) -> None:
+        """Record what became of an accusation that left without an answer (the connection dropped): the auditor
+        compared it with the API's list of standing accusations. Writes one ledger line; sends nothing."""
+        self._append({"event": "accusation_answer", "employee_id": str(employee_id), "answer": answer})
+
     def accuse(
         self,
         *,

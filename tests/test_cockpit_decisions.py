@@ -11,6 +11,7 @@ from server.app import ACCUSE_PATH, Cockpit
 from tests.synthetic import CONFIG
 from tests.test_server import FakeLive, call, dataset, mock_app, serve  # noqa: F401  (serve is a fixture)
 
+LIVE_CONFIG = {**CONFIG, "cockpit": {"accuse_from_page_live": True}}     # the auditor's yes to the button on the counted API
 DRAFT = {"case_id": "C-001", "person_id": "P-1", "name": "Alex Example", "employee_id": "4711", "transaction_ids": ["TX-0001"],
          "document_ids": ["DOC-1"], "reasoning": "A reasoning of more than fifty characters, assembled from quoted documents only.",
          "proof_level": 4, "probability": 0.99}
@@ -126,7 +127,7 @@ def test_an_accusation_may_only_cite_documents_we_received(tmp_path, serve):
 def test_a_live_accusation_needs_the_pin_and_readonly_refuses(tmp_path, serve):
     transport = FakeLive()
     client = SampleClient(transport, case="t", cap=5, cache_dir=tmp_path / "cache", ledger_path=tmp_path / "ledger.jsonl")
-    app = with_draft(Cockpit(dataset(tmp_path), live=True, client=client, pin="246810", config=CONFIG))
+    app = with_draft(Cockpit(dataset(tmp_path), live=True, client=client, pin="246810", config=LIVE_CONFIG))
     base = switched_on(app, serve)
     body = {"employee_number": "4711", "typed": "4711"}
     assert call(base, ACCUSE_PATH, body, token=app.session_token)[0] == 403
@@ -180,7 +181,7 @@ def test_an_accusation_the_api_refused_does_not_stand_and_may_be_sent_again(tmp_
 
     transport = Refusing()
     client = SampleClient(transport, case="t", cap=5, cache_dir=tmp_path / "cache", ledger_path=tmp_path / "ledger.jsonl")
-    app = with_draft(Cockpit(dataset(tmp_path), live=True, client=client, pin="246810", config=CONFIG))
+    app = with_draft(Cockpit(dataset(tmp_path), live=True, client=client, pin="246810", config=LIVE_CONFIG))
     base = switched_on(app, serve)
     body = {"employee_number": "4711", "typed": "4711", "pin": "246810"}
     status, answer = call(base, ACCUSE_PATH, body, token=app.session_token)
@@ -193,3 +194,55 @@ def test_an_accusation_the_api_refused_does_not_stand_and_may_be_sent_again(tmp_
     app._last_accusation = 0.0
     assert call(base, ACCUSE_PATH, body, token=app.session_token)[0] == 409      # taken once: never a second time
     assert len(transport.sent_accusations) == 2
+
+
+def test_on_the_counted_api_the_page_sends_no_accusation_until_the_config_says_so(tmp_path, serve):
+    transport = FakeLive()
+    client = SampleClient(transport, case="t", cap=5, cache_dir=tmp_path / "cache", ledger_path=tmp_path / "ledger.jsonl")
+    app = with_draft(Cockpit(dataset(tmp_path), live=True, client=client, pin="246810", config=CONFIG))   # no yes in the config
+    base = switched_on(app, serve)
+    status, answer = call(base, ACCUSE_PATH, {"employee_number": "4711", "typed": "4711", "pin": "246810"}, token=app.session_token)
+    assert status == 403 and "switched off" in answer["error"] and transport.sent_accusations == [] and app.client.ledger() == []
+    assert call(base, "/api/state")[1]["accuse_from_page"] is False
+    other = tmp_path / "m"
+    other.mkdir()
+    assert mock_app(other).state()["accuse_from_page"] is True                    # a mock always offers it: the flow can be practised
+
+
+def test_an_accusation_without_an_answer_is_settled_against_the_list_of_the_api(tmp_path, serve):
+    class Dropping(FakeLive):
+        """The connection drops after the accusation left; later the API's list shows whether it arrived."""
+        listed: list = []
+
+        def send_accusation(self, accusation):
+            self.sent_accusations.append(accusation)
+            raise ConnectionError("connection dropped")
+
+        def list_accusations(self):
+            return {"limit": 200, "accusations": self.listed}
+
+    transport = Dropping()
+    client = SampleClient(transport, case="t", cap=5, cache_dir=tmp_path / "cache", ledger_path=tmp_path / "ledger.jsonl")
+    app = with_draft(Cockpit(dataset(tmp_path), live=True, client=client, pin="246810", config=LIVE_CONFIG))
+    base = switched_on(app, serve)
+    body = {"employee_number": "4711", "typed": "4711", "pin": "246810"}
+    assert call(base, ACCUSE_PATH, body, token=app.session_token)[0] == 502
+    state = call(base, "/api/state")[1]
+    assert [a["employee_id"] for a in state["accusations_open"]] == ["4711"]     # its own card on the page
+    app._last_accusation = 0.0
+    status, answer = call(base, ACCUSE_PATH, body, token=app.session_token)
+    assert status == 409 and "no answer was recorded" in answer["error"] and len(transport.sent_accusations) == 1   # never blindly again
+
+    assert call(base, "/api/accusations/settle", {"employee_number": "4711"}, token=app.session_token)[0] == 403   # the PIN
+    status, settled = call(base, "/api/accusations/settle", {"employee_number": "4711", "pin": "246810"}, token=app.session_token)
+    assert status == 200 and settled["stands"] is False                           # the API does not list it: it never arrived
+    state = call(base, "/api/state")[1]
+    assert state["accusations_open"] == [] and state["accused"] == []
+
+    transport.listed = [{"accusation_id": "A-9", "name": "Alex Example", "employee_id": "4711"}]
+    transport.send_accusation = lambda accusation: (_ for _ in ()).throw(ConnectionError("dropped again"))
+    app._last_accusation = 0.0
+    assert call(base, ACCUSE_PATH, body, token=app.session_token)[0] == 502
+    status, settled = call(base, "/api/accusations/settle", {"employee_number": "4711", "pin": "246810"}, token=app.session_token)
+    assert status == 200 and settled["stands"] is True and settled["answer"]["accusation_id"] == "A-9"
+    assert [a["employee_id"] for a in call(base, "/api/state")[1]["accused"]] == ["4711"]

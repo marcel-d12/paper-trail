@@ -314,6 +314,14 @@ async function accuse(key) {
   ui.busy = false; await refresh(true);
 }
 
+async function settle(number) {
+  try {
+    const result = await post("/api/accusations/settle", { employee_number: number, pin: ui.pin });
+    flash(result.stands ? `The accusation of ${result.name} stands: the API lists it.` : `The accusation of ${result.name} never arrived: the API does not list it. The person is proposed again.`, result.stands ? "good" : "err");
+  } catch (error) { flash("Could not check: " + error.message, "err"); }
+  await refresh(true);
+}
+
 async function readUsage() {
   try { ui.usage = await post("/api/usage", { pin: ui.pin }); flash("", ""); render(); }
   catch (error) { flash(error.message, "err"); }
@@ -533,6 +541,15 @@ function renderInbox(s) {
         <div class="why">Cap ${num(s.requests.cap)}, used ${num(s.requests.counted)}. The cap is <code>request_cap.${esc(s.dataset)}</code> in <code>config/engine.json</code>; the server reads it at start.</div></div>`);
     }
   }
+  for (const a of s.accusations_open || []) {
+    counts.gate++;
+    next = next || `Check what became of the accusation of ${a.name}.`;
+    cards.push(`<div class="card gate"><div class="from">Gatekeeper · an accusation without an answer</div>
+      <h3>Did the accusation of ${esc(a.name)} arrive?</h3>
+      <div class="why">It left this machine at ${esc((a.ts || "").slice(11, 16))} and no answer was recorded (the connection may have dropped). Until this is settled the tool treats it as sent and will not send it again.
+        The API's list of standing accusations says which it is; asking costs no unit.</div>
+      <div class="acts"><button class="primary" data-settle="${esc(a.employee_id)}" ${live && s.switches.cortea && ui.pin ? "" : `disabled title="Needs the live server, the interface on and the PIN"`}>Check with the API</button></div></div>`);
+  }
   if (s.refresh && s.refresh.error) {
     counts.gate++;
     cards.push(`<div class="card gate"><div class="from">Engine</div><h3>The run file could not be rebuilt after the last answer</h3><div class="why bad">${esc(s.refresh.error)}</div></div>`);
@@ -564,6 +581,7 @@ function renderInbox(s) {
     cards.push(`<div class="card accuse"><div class="from">Case officer · proposes an accusation</div>
       <h3>Accuse ${esc(p0.person)}? <small>${esc(p0.role || "")} · employee ${esc(p0.employee_number)}</small></h3>
       ${ready.map((p) => `<div class="why">${squares(p.proof_level)}<b>proof level ${esc(p.proof_level)} of 4</b> · suspicion ${pct(p.probability)} · <span class="small">${esc(p.case_id)} ${esc(p.case_title)}</span>
+        ${p.image_quotes ? `<span class="chip alarm">${num(p.image_quotes)} quote(s) read from an image by a model: open the original first</span>` : ""}
         ${p.proof_steps.filter((st) => st.level >= 3).map((st) => `<div class="small">${esc(st.statement)}</div>`).join("")}
         ${noteFold("acc:note:" + key + ":" + p.case_id, p.proof_note)}
         ${fold("acc:steps:" + key + ":" + p.case_id, '<span class="small">The evidence chain, with the quoted passages</span>', proofSteps(p))}
@@ -672,7 +690,7 @@ function renderInbox(s) {
         ${top.documents_held ? `<span class="chip">${num(top.documents_held)} document(s) held</span>` : ""}
         <span class="chip">${num(s.requests.remaining)} unit(s) left</span></div>
       ${fold("req:top:" + top.transaction_id, '<span class="small">Why this entry, what the answer should tell, and how the suspicion is computed</span>', requestDetail(top, s))}
-      ${tk && !tk.late && tk.until ? `<div class="small muted">Timekeeper: at ${span(tk.pace)} per request the ${num(counts.request)} request(s) above the stop line are done by about ${hhmm(tk.finish)} (${esc(tk.label)}).</div>` : ""}
+      ${tk && !tk.late && tk.until && !tk.waitingToStart ? `<div class="small muted">Timekeeper: at ${span(tk.pace)} per request the ${num(counts.request)} request(s) above the stop line are done by about ${hhmm(tk.finish)} (${esc(tk.label)}).</div>` : ""}
       <div class="acts">${sendControl(top, s, true)} <button data-later="${esc(top.transaction_id)}">Later</button> <button data-briefing="request:${esc(top.transaction_id)}">Briefing</button> ${askButton("the proposed request for entry " + top.transaction_id + ", case " + top.case_id + " (" + top.case_title + ")")}</div>
       ${waiting.length > 1 ? fold("req:next", `<span><b>Next in line</b> <span class="muted small">${num(counts.request - 1)} more above the stop line</span></span>`,
           waiting.slice(1, 6).map((q, i) => miniRow(q, i + 2)).join("") + `<div class="small muted" style="margin-top:6px"><a href="#sec-queue" data-jump="sec:queue">Open the whole queue</a></div>`) : ""}
@@ -750,6 +768,7 @@ function renderBriefing(s) {
           ${p.case_summary ? `<p class="small muted">${esc(p.case_summary)}</p>` : ""}`)
         + slide(++n, "What the documents show", p.proof_steps.map((st) => `<p><b>Level ${esc(st.level)} · ${esc(LEVELS[st.level] || "")}.</b> ${esc(st.statement)}</p>
             ${st.evidence.map((e) => `<div class="quote"><div class="small">${esc(e.statement)}</div><q>${esc(e.quote.length > 260 ? e.quote.slice(0, 260) + "…" : e.quote)}</q>
+              ${e.method && e.method !== "copied_from_text" ? `<div><span class="chip alarm">read from an image by a model (${esc(e.method.replace(/_/g, " "))}): open the original before you rely on it</span></div>` : ""}
               <div><span class="where">${esc(e.where)}</span>${sourceLink(e) ? ` · <a href="${sourceLink(e)}" target="_blank" rel="noopener">open the original, passage marked ↗</a>` : ""}</div></div>`).join("")}
             ${st.evidence_total > st.evidence.length ? `<p class="small muted">and ${num(st.evidence_total - st.evidence.length)} more quote(s) in the case file</p>` : ""}`).join(""))
         + slide(++n, "The innocent explanation", `${p.proof_steps.filter((st) => st.level === 3).map((st) => `<p>${esc(st.statement)}</p>`).join("") || '<p class="warn">No step says that the innocent explanation is refuted.</p>'}
@@ -758,7 +777,14 @@ function renderBriefing(s) {
               <li>The person is not merely doing the job the ledger line shows (an override in one's role is not guilt).</li></ul>`)
         + slide(++n, "How strong the suspicion is", `<p>Suspicion ${pct(p.probability)} (threshold ${pct(s.thresholds.accuse_min_probability)}). It steered the requests; the proof level above is what carries the accusation.</p>${calc(p.calculation)}`)
         + slide(++n, "The accusation as it would be sent", draftBlock(p))).join("")
-      + slide(++n, "Your decision", `<div class="sendbox">
+      + slide(++n, "Your decision", !s.accuse_from_page ? `<div class="sendbox">
+            <p><b>Nothing is sent from this page.</b> ${s.mode === "readonly" ? "This is the read-only view." : "On the counted API the send button stays off until you have confirmed it (cockpit.accuse_from_page_live in the config)."}
+              To send, run this in your own terminal (in the assistant's prompt: an exclamation mark, then paste). Without <code>--send</code> it only shows the draft.</p>
+            <code class="cmd">${esc(command)} --send</code>
+            <div class="acts"><button data-hold="${esc(id)}" data-briefing-close="1">Hold for now</button>
+              <a class="btn" href="${caseLink(p0)}" target="_blank" rel="noopener">Open the full case file ↗</a>
+              ${askButton("the proposed accusation of " + p0.person + " (employee " + p0.employee_number + "), case " + p0.case_id)}</div></div>`
+        : `${ready.some((p) => p.image_quotes) ? '<p class="warn">Part of this rests on values a model read from an image. Open each of those originals before you send.</p>' : ""}<div class="sendbox">
             <p><b>${live ? "This sends a real accusation to the counted API." : "Rehearsal: this goes to the mock; nothing leaves this machine."}</b>
               ${live ? "It stands until it is withdrawn, and a wrong one counts against us." : "On the real case the same button sends the real accusation, after the PIN."}</p>
             ${ready.length > 1 ? `<p>Case to cite (one accusation per person): ${ready.map((p) => `<label style="margin-right:12px"><input type="radio" name="accuse-case" value="${esc(p.case_id)}" ${p.case_id === chosen.case_id ? "checked" : ""}> ${esc(p.case_id)} ${esc(p.case_title)}</label>`).join("")}</p>` : ""}
@@ -1002,6 +1028,7 @@ document.addEventListener("click", (event) => {
   if (b.dataset.briefing) { ui.briefing = b.dataset.briefing; $("briefing").scrollTop = 0; return render(); }
   if (b.dataset.briefingClose) ui.briefing = null;                                  // and the button's own action follows
   if (b.dataset.accuse) return void accuse(b.dataset.accuse);
+  if (b.dataset.settle) return void settle(b.dataset.settle);
   if (b.dataset.budgetfill) {
     ui.budgetUnits = b.dataset.budgetfill; ui.budgetConfirm = false; ui.open["req:budget"] = true; saveUi(); render();
     const field = $("budget-units"); if (field) field.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1039,7 +1066,8 @@ document.addEventListener("input", (event) => {
   if (event.target.id === "pin") ui.pin = event.target.value;
   if (event.target.id === "accuse-typed") {      // typing must not redraw the sheet; the button follows the typed number
     const field = event.target; ui.accuseTyped[field.dataset.key] = field.value;
-    const go = $("accuse-go"); if (go) go.disabled = !!accuseBlocker(state) || field.value.trim() !== field.dataset.number || ui.busy;
+    const go = $("accuse-go");
+    if (go) { go.disabled = !!accuseBlocker(state) || field.value.trim() !== field.dataset.number || ui.busy; go.title = go.disabled ? (accuseBlocker(state) || "Type the employee number first") : ""; }
   }
   if (event.target.id === "budget-per-kind") { ui.budgetPerKind = event.target.value; ui.budgetConfirm = false; }
   if (event.target.id === "budget-units") {      // typing must not redraw the page (the field would lose its focus)

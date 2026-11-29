@@ -839,6 +839,8 @@ def build_run(
         # ledger may have arrived (the connection dropped after it left), so it keeps counting as sent.
         if isinstance(answer.get("http_status"), int) and answer["http_status"] >= 400:
             continue
+        if dataset != "practice" and answer.get("recorded") is False:     # taken by HTTP, but not recorded: it does not stand
+            continue
         labelled = dataset == "practice" and isinstance(answer.get("correct"), bool) and answer.get("http_status") != 429
         record = {"sent_at": item["entry"].get("ts"), "entries_cited": len(cited),
                   "documents_cited": len(item["entry"].get("document_ids") or []), "requests_made_before": item["requests"]}
