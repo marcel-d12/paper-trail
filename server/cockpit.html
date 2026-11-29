@@ -29,8 +29,9 @@
     }
   }
   * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; padding: 14px 28px; background: var(--brand); color: var(--brand-ink); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding: 12px 28px; background: var(--brand); color: var(--brand-ink); }
   h1 { display: flex; align-items: center; gap: 12px; font-family: var(--display); font-size: 23px; font-weight: 700; margin: 0; letter-spacing: -.02em; }
   .brandmark { flex: none; color: var(--brand-ink); } .brandmark .trail { fill: var(--brand-accent); }
   .sub { color: var(--muted); }
@@ -42,36 +43,56 @@
   .badge.live { color: #fffdf8; background: #b3261e; border-color: #f0776f; }
   .badge.ro { color: #14213d; background: #c0c9da; border-color: #c0c9da; }
   .motto { font-weight: 600; color: var(--brand-accent); padding-left: 14px; border-left: 1px solid #33456e; }
-  .notice { margin: 18px 28px 0; padding: 12px 16px; border-left: 4px solid var(--accent); background: var(--panel); border-radius: 8px; box-shadow: var(--shadow); }
-  .notice b { white-space: nowrap; }
-  main { padding: 18px 28px 48px; display: grid; gap: 18px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; min-width: 0; box-shadow: var(--shadow); }
-  section.wide { grid-column: 1 / -1; }
-  section.half { grid-column: span 2; }
-  @media (max-width: 1200px) { main { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 720px) { main { grid-template-columns: minmax(0, 1fr); } section.half { grid-column: 1 / -1; } }
-  h2 { font-family: var(--display); font-size: 18px; font-weight: 600; margin: 0 0 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; letter-spacing: -.01em; }
-  h2 .n { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: var(--panel); font-size: 14px; flex: none; }
-  h2 small { font-family: "Inter", system-ui, sans-serif; font-size: 13px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+
+  /* The flow bar stays on screen: where am I, what is waiting for me, what is the next step. */
+  .flow { position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid var(--line); padding: 8px 28px 9px; box-shadow: 0 4px 12px rgb(20 33 61 / .06); }
+  .flow .row { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+  .flow a.step { text-decoration: none; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 2px 12px; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+  .flow a.step:hover { border-color: var(--accent); }
+  .flow a.step b { font-variant-numeric: tabular-nums; }
+  .flow a.step.hot { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .flow a.step.alarm { border-color: var(--bad); color: var(--bad); }
+  .flow .nums { margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13.5px; color: var(--muted); }
+  .flow .nums b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .flow .next { margin-top: 5px; font-size: 14.5px; } .flow .next b { font-family: var(--display); }
+  #flash { margin-top: 6px; padding: 7px 12px; border-radius: 8px; display: none; border: 1px solid var(--line); background: var(--panel); font-size: 14px; }
+  #flash.err { border-color: var(--bad); } #flash.good { border-color: var(--ok); }
+
+  main { padding: 18px 28px 120px; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); max-width: 1500px; margin: 0 auto; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; min-width: 0; box-shadow: var(--shadow); scroll-margin-top: 96px; }
+  section.bare { background: none; border: 0; box-shadow: none; padding: 0; }
+  h2 { font-family: var(--display); font-size: 18px; font-weight: 600; margin: 0; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; letter-spacing: -.01em; }
+  h2.top { font-size: 21px; margin: 2px 0 10px; display: flex; }
+  h2 small, .sum { font-family: "Inter", system-ui, sans-serif; font-size: 13.5px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+  .divider { font-family: var(--display); font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 12px 2px 0; }
   table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 8px 7px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th, td { text-align: left; padding: 7px 7px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.more td { background: var(--chip); border-bottom: 2px solid var(--line); }
   .scroll { overflow-x: auto; }
-  /* The list of rules is long: it scrolls inside its card, so that the request queue stays on the first screen. */
-  #s3 { max-height: 330px; overflow-y: auto; }
+  .tall { max-height: 420px; overflow-y: auto; }
   .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
   .kv dt { color: var(--muted); } .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); } .small { font-size: 13px; }
   .ok { color: var(--ok); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; } .warn { color: var(--warn); font-weight: 600; }
   .chip { display: inline-block; padding: 1px 9px; border-radius: 999px; background: var(--chip); border: 1px solid var(--line); font-size: 12.5px; white-space: nowrap; }
+  .chip.proven { background: var(--ok); border-color: var(--ok); color: var(--on-accent); font-weight: 600; }
+  .chip.requested, .chip.followup { background: var(--warn-bg); border-color: var(--warn-bg); color: var(--warn); font-weight: 600; }
+  .chip.alarm { border-color: var(--bad); color: var(--bad); font-weight: 600; }
   button { font: inherit; font-weight: 600; padding: 6px 13px; border-radius: 6px; border: 1px solid #cfc6b0; background: var(--panel); color: var(--ink); cursor: pointer; }
   @media (prefers-color-scheme: dark) { button { border-color: #3a4d75; } }
   button:hover:not(:disabled) { border-color: var(--accent); }
   button:disabled { opacity: .5; cursor: not-allowed; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+  button.big { padding: 9px 18px; font-size: 16px; }
+  button.quiet { border-color: transparent; background: none; color: var(--muted); font-weight: 600; padding: 6px 8px; }
+  button.quiet:hover:not(:disabled) { color: var(--ink); border-color: var(--line); }
   button.switch { min-width: 64px; font-weight: 700; }
   button.switch.on { background: var(--ok); border-color: var(--ok); color: var(--on-accent); }
+  a.btn { display: inline-block; font-weight: 600; padding: 6px 13px; border-radius: 6px; border: 1px solid #cfc6b0; color: var(--ink); text-decoration: none; }
+  a.btn:hover { border-color: var(--accent); }
+  @media (prefers-color-scheme: dark) { a.btn { border-color: #3a4d75; } }
   .iface { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .iface:last-child { border-bottom: 0; }
   .iface .name { font-weight: 600; }
@@ -88,25 +109,19 @@
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
   .tile { background: var(--chip); border-radius: 8px; padding: 10px 12px; }
   .tile b { display: block; font-family: var(--display); font-size: 26px; line-height: 1.15; font-variant-numeric: tabular-nums; }
-  .confirm { background: var(--warn-bg); border: 1px solid var(--warn); border-radius: 6px; padding: 8px 10px; }
-  #flash { margin: 14px 28px 0; padding: 10px 14px; border-radius: 8px; display: none; border: 1px solid var(--line); background: var(--panel); }
-  #flash.err { border-color: var(--bad); } #flash.good { border-color: var(--ok); }
-  .chip.proven { background: var(--ok); border-color: var(--ok); color: var(--on-accent); font-weight: 600; }
-  .chip.requested, .chip.followup { background: var(--warn-bg); border-color: var(--warn-bg); color: var(--warn); font-weight: 600; }
+  .confirm { display: inline-block; background: var(--warn-bg); border: 1px solid var(--warn); border-radius: 6px; padding: 8px 10px; }
   q { quotes: "\201C" "\201D"; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  .cmd { display: block; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; margin: 4px 0; user-select: all; }
   .where { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
-  details { margin: 4px 0; } summary { cursor: pointer; }
   .steps { margin: 6px 0 0; padding: 0; list-style: none; }
   .steps > li { margin: 0 0 8px; padding-left: 12px; border-left: 3px solid var(--accent); }
   .steps .ev { margin: 2px 0 0 0; }
   .facts { margin: 4px 0 4px 16px; padding: 0; } .facts li { margin: 0 0 4px; }
   .draft { white-space: pre-wrap; background: var(--bg); border: 1.5px dashed #cfc6b0; border-radius: 8px; padding: 10px 12px; font-size: 13px; }
-  .cases { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-  .case { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; max-width: 460px; background: var(--chip); }
-  .reason { max-width: 520px; } .clip { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   tr.stopline td { border-top: 2px dashed var(--bad); color: var(--bad); font-size: 12px; font-weight: 600; padding: 4px 6px; }
   tr.below td { opacity: 0.62; }
-  .budget { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: var(--chip); }
   .budget input { width: 70px; }
   .curve { margin-top: 10px; } .curve svg { width: 100%; max-width: 460px; height: auto; display: block; }
   .curve text { font-size: 10px; fill: var(--muted); } .curve .axis { stroke: var(--line); stroke-width: 1; }
@@ -114,6 +129,32 @@
   .curve .resolved { stroke: var(--muted); stroke-dasharray: 4 3; } .curve .base { stroke: var(--warn); stroke-dasharray: 1 3; }
   .key { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--bar-fill); vertical-align: middle; margin: 0 3px 0 8px; }
   .key.resolved { border-top: 2px dashed var(--muted); } .key.base { border-top: 2px dotted var(--warn); }
+
+  /* Everything that is detail folds: a closed fold shows one line, a click opens it in place. */
+  details.fold { margin: 4px 0; }
+  details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+  details.fold > summary::-webkit-details-marker { display: none; }
+  details.fold > summary::before { content: "▸"; color: var(--muted); flex: none; width: 12px; }
+  details.fold[open] > summary::before { content: "▾"; }
+  details.fold > summary:hover { color: var(--accent); }
+  details.fold > .fold-body { margin: 8px 0 4px 22px; }
+  details.fold.sec > .fold-body { margin: 12px 0 2px 0; }
+  details.fold.sec > summary { align-items: center; }
+
+  /* The inbox: one card per decision, the sender on top, the buttons at the bottom. */
+  .inbox { display: grid; gap: 12px; }
+  .card { border: 1px solid var(--line); border-left: 6px solid var(--accent); border-radius: 10px; padding: 13px 18px 14px; background: var(--panel); box-shadow: var(--shadow); }
+  .card.accuse { border-left-color: var(--bad); } .card.report { border-left-color: var(--bar-fill); }
+  .card.gate { border-left-color: var(--warn); background: var(--warn-bg); } .card.quiet { border-left-color: var(--line); box-shadow: none; padding: 9px 18px; }
+  .card .from { font-size: 11.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .card h3 { font-family: var(--display); font-size: 19px; font-weight: 600; margin: 1px 0 5px; letter-spacing: -.01em; }
+  .card h3 small { font-family: "Inter", system-ui, sans-serif; font-size: 13.5px; font-weight: 400; color: var(--muted); }
+  .card .why { margin: 3px 0; max-width: 1050px; }
+  .card .meta { display: flex; flex-wrap: wrap; gap: 5px 8px; align-items: center; margin: 6px 0 2px; }
+  .card .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 11px; align-items: center; }
+  .mini { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
+  .mini .t { min-width: 0; } .mini .t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .empty { padding: 18px; text-align: center; color: var(--muted); border: 1.5px dashed var(--line); border-radius: 10px; }
 </style>
 </head>
 <body>
@@ -133,28 +174,29 @@
   <span id="badge-note" class="sub"></span>
   <a class="to-ui" href="/ui/">Open the case files and the replay →</a>
 </header>
-<div class="notice">
-  <b>How to read this page.</b>
-  Rules and statistics produce candidates, never verdicts. A language model may read documents and argue the innocent explanation;
-  whether something is <b>proven</b> is computed by code from quoted documents, and every send needs the auditor's click.
-  <span id="prelim"></span>
+<div class="flow">
+  <div class="row" id="flow-row"></div>
+  <div class="next" id="flow-next"></div>
+  <div id="flash"></div>
 </div>
-<div id="flash"></div>
 <main>
-  <section><h2><span class="n">1</span>Interfaces <small>off at every start</small></h2><div id="s1"></div></section>
-  <section><h2><span class="n">2</span>Data collected</h2><div id="s2"></div></section>
-  <section><h2><span class="n">3</span>Rules <small>free data only</small></h2><div id="s3" class="scroll"></div></section>
-  <section><h2><span class="n">4</span>LLM pre-assessment</h2><div id="s4"></div></section>
-  <section class="wide"><h2><span class="n">5</span>Request queue <small>one entry per open case, ranked by score = (expected persons per unit + optimism bonus) × damage weight; cost is one unit per entry</small></h2><div id="s5" class="scroll"></div></section>
-  <section class="half"><h2><span class="n">6</span>Documents received and LLM assessment</h2><div id="s6" class="scroll"></div></section>
-  <section class="half"><h2><span class="n">8</span>Metrics</h2><div id="s8"></div></section>
-  <section class="wide"><h2><span class="n">7</span>Proof <small>two separate measures per person and case</small></h2><div id="s7" class="scroll"></div></section>
+  <section class="bare" id="sec-inbox"><h2 class="top">Your decisions <small id="inbox-sub"></small></h2><div class="inbox" id="inbox"></div></section>
+  <div class="divider">Everything behind it · click a line to open it</div>
+  <section id="sec-queue"></section>
+  <section id="sec-docs"></section>
+  <section id="sec-proof"></section>
+  <section id="sec-rules"></section>
+  <section id="sec-data"></section>
+  <section id="sec-ifaces"></section>
+  <section id="sec-metrics"></section>
+  <section id="sec-help"></section>
 </main>
 <script>
 "use strict";
 const SESSION = "__SESSION_TOKEN__";
 const ui = { confirming: null, showAllQueue: false, showAllProof: false, pin: "", busy: false, usage: null,
-             budgetUnits: "", budgetConfirm: false, budgetBusy: false };
+             budgetUnits: "", budgetConfirm: false, budgetBusy: false, queueSort: "priority",
+             open: {}, later: {}, noted: {}, held: {}, storeKey: null };
 let state = null, lastJson = "";
 const LEVELS = ["anomaly only", "control breach documented", "a document names the person",
                 "innocent explanation refuted", "two independent sources agree"];
@@ -164,6 +206,22 @@ const pct = (p) => (p == null ? "–" : (p * 100).toFixed(p < 0.1 || (p > 0.99 &
 const num = (v) => (v == null ? "–" : Number(v).toLocaleString("en-US"));
 const money = (v) => (v == null ? "–" : Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const $ = (id) => document.getElementById(id);
+
+// What the auditor opened, set aside or noted is a view setting, kept in this browser only. A mock or a rehearsal
+// starts from nothing at every server start, so its settings are tied to the session; the real ledger keeps them.
+function loadUi(s) {
+  const key = "pt-cockpit:" + s.dataset + ":" + (s.mode === "mock" ? "mock:" + SESSION : s.mode);
+  if (ui.storeKey === key) return;
+  ui.storeKey = key;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || "{}");
+    for (const name of ["open", "later", "noted", "held"]) ui[name] = saved[name] || {};
+  } catch (error) { /* a private window: the settings live as long as the page */ }
+}
+function saveUi() {
+  if (!ui.storeKey) return;
+  try { localStorage.setItem(ui.storeKey, JSON.stringify({ open: ui.open, later: ui.later, noted: ui.noted, held: ui.held })); } catch (error) { /* see above */ }
+}
 
 function flash(text, kind) {
   const el = $("flash");
@@ -195,7 +253,7 @@ async function send(tid) {
   ui.busy = true; render();
   try {
     const answer = await post("/api/send/request", { transaction_id: tid, pin: ui.pin });
-    flash(`Requested ${answer.transaction_id} (${answer.mode}): ${answer.documents} document(s), status ${answer.status}. ${answer.remaining} unit(s) left under the cap.`, "good");
+    flash(`Requested ${answer.transaction_id} (${answer.mode}): ${answer.documents} document(s), status ${answer.status}. ${answer.remaining} unit(s) left under the cap. The report is at the top of your decisions.`, "good");
     ui.confirming = null;
   } catch (error) { flash("Not sent: " + error.message, "err"); }
   ui.busy = false; await refresh(true);
@@ -218,16 +276,44 @@ async function readUsage() {
   catch (error) { flash(error.message, "err"); }
 }
 
+async function copyText(text, what) {
+  try { await navigator.clipboard.writeText(text); flash(`Copied: ${what}. Paste it into your terminal (in the assistant's prompt after an exclamation mark).`, "good"); }
+  catch (error) { flash("Could not copy by itself: open the card's last line, select the command and copy it by hand.", "err"); }
+}
+
+// ---- small pieces -------------------------------------------------------------------
+
+const isOpen = (key, byDefault) => (key in ui.open ? ui.open[key] : !!byDefault);
+// A fold keeps its state across redraws: the page is redrawn on every answer and every click.
+function fold(key, summary, body, o) {
+  o = o || {};
+  const open = o.force || isOpen(key, o.open);
+  return `<details class="fold ${o.cls || ""}" data-key="${esc(key)}"${open ? " open" : ""}><summary>${summary}</summary><div class="fold-body">${body}</div></details>`;
+}
+const section = (id, key, title, summary, body, o) => { $(id).innerHTML = fold(key, `<h2>${title}</h2> <span class="sum">${summary}</span>`, body, { cls: "sec", ...(o || {}) }); };
+
 function bar(p, threshold) {
   const mark = threshold == null ? "" : `<b style="left:${Math.min(100, threshold * 100)}%" title="accusation threshold"></b>`;
   return `<div class="bar"><i style="width:${Math.min(100, (p || 0) * 100)}%"></i>${mark}</div>`;
 }
+const squares = (level) => `<span class="levels" title="${esc(LEVELS[level] || "")}">${[1, 2, 3, 4].map((i) => `<i class="${level >= i ? "f" : ""}"></i>`).join("")}</span>`;
 
 function calc(c) {
   if (!c) return '<span class="muted small">no person in the staff records</span>';
   const parts = c.likelihood_ratios.map((r) => `<span>× ${esc(r.name.replace(/_/g, " "))} ${esc(r.ratio)}</span>`).join(" ");
   return `<div class="calc"><span>prior odds ${esc(c.prior_odds)}</span> ${parts} <span>→ ${pct(c.posterior_probability)}</span></div>`;
 }
+const calcFold = (key, c) => fold(key, '<span class="small">How this suspicion is computed</span>',
+  calc(c) + '<div class="small muted">Odds = prior odds × each named ratio; probability = odds / (1 + odds). Suspicion steers which document is asked for next; it is never proof.</div>');
+
+const caseLink = (p) => `/ui/?${p.person_id ? "person=" + encodeURIComponent(p.person_id) + "&" : ""}case=${encodeURIComponent(p.case_id)}#cases`;
+// A note of the proof table says why a link is not higher: its first clause stays visible, the rest opens on a click.
+function noteFold(key, note) {
+  if (!note) return "";
+  const cut = note.indexOf(": "), head = cut > 0 && cut < 90 ? note.slice(0, cut) : note.slice(0, 80) + (note.length > 80 ? "…" : "");
+  return fold(key, `<span class="small warn">${esc(head)}</span> <span class="small muted">why, and what would decide it</span>`, `<div class="small">${esc(note)}</div>`);
+}
+const askButton = (about) => (window.ptAsk ? `<button class="quiet" data-ask="${esc(about)}" title="Ask the assistant about this card">Ask Claude</button>` : "");
 
 // The curve "persons found against requests", from the event log. Comparison lines are drawn only if they were measured.
 function curveBlock(curve) {
@@ -256,42 +342,368 @@ function curveBlock(curve) {
         : "· comparison lines (random sampling, monetary unit sampling) are not measured yet and therefore not drawn"}</div></div>`;
 }
 
-function render() {
-  if (!state) return;
-  const s = state, live = s.mode === "live", readonly = s.mode === "readonly";
-  $("dataset").textContent = s.dataset;
-  $("badge").textContent = live ? "LIVE" : readonly ? "READ ONLY" : s.rehearsal ? "REHEARSAL" : "MOCK";
-  $("badge").className = "badge " + (live ? "live" : readonly ? "ro" : "mock");
-  $("badge-note").textContent = live ? "Confirmed sends are real, counted requests."
-    : readonly ? "The real request ledger and the real documents. This server cannot send anything."
-    : s.rehearsal ? "Nothing leaves this machine. Requests are answered from the documents already on disk, from an empty ledger."
-    : "Nothing leaves this machine. Sends go to a mock with its own ledger.";
-  $("prelim").innerHTML = s.preliminary ? '<span class="warn">Likelihood ratios are counted on one practice company where a count exists and are first guesses elsewhere.</span>' : "";
+const factLine = (f) => `<li class="small">${esc(f.statement)} <q>${esc(f.quote)}</q> <span class="where">${esc(f.unit)} ${esc(f.locator)}</span></li>`;
+function docBlock(f, prefix) {
+  const unread = String(f.read_status || "").startsWith("unreadable");
+  const decisive = (f.facts || []).filter((x) => x.type === "control" || x.type === "link" || x.type === "register" || x.type === "person_named");
+  const other = (f.facts || []).filter((x) => !decisive.includes(x));
+  return fold(prefix + ":" + (f.document_id || f.filename), `<b>${esc(f.filename)}</b> <span class="muted small">${esc(f.title || f.content_type || "")}</span>
+      <span class="chip ${unread ? "alarm" : ""}">${esc(f.read_status || "stored")}</span>
+      ${f.fields != null ? `<span class="muted small">${num(f.fields)} field(s) · ${num((f.facts || []).length + (f.roles || []).length)} fact(s)</span>` : ""}`,
+    `${decisive.length ? `<ul class="facts">${decisive.map(factLine).join("")}</ul>` : ""}
+     ${(f.roles || []).length ? `<div class="small">Persons named: ${f.roles.map((r) => `<span class="chip">${esc(r)}</span>`).join(" ")}</div>` : ""}
+     ${other.length ? `<ul class="facts">${other.map(factLine).join("")}</ul>` : ""}
+     ${f.messages ? `<div class="small muted">${num(f.messages)} message(s): read as text, not interpreted by code</div>` : ""}
+     <div class="small muted">${esc(f.document_id || "")}</div>`, { open: unread });
+}
+function entryDocs(x, prefix) {
+  const unread = x.documents.filter((f) => String(f.read_status || "").startsWith("unreadable")).length;
+  return `<div style="margin-bottom:8px"><div><code>${esc(x.transaction_id)}</code> <span class="chip">${esc(x.status)}</span>
+      <span class="muted small">${num(x.documents.length)} document(s)${x.facts_total != null ? ` · ${num(x.facts_total)} fact(s) read by code` : ""}</span>
+      ${unread ? `<span class="chip alarm">${num(unread)} unreadable by code</span>` : ""}</div>
+    ${x.documents.length ? x.documents.map((f) => docBlock(f, prefix + ":" + x.transaction_id)).join("") : `<span class="muted small">${esc(x.note || "no documents")}</span>`}
+    ${(x.unavailable || []).length ? `<div class="small warn">Not available: ${x.unavailable.map((u) => esc(u.reference + " (" + u.status + ")")).join("; ")}</div>` : ""}</div>`;
+}
 
-  // 1 interfaces
-  const c = s.interfaces.cortea, l = s.interfaces.llm, ch = s.interfaces.clickhouse;
-  $("s1").innerHTML = `
-    <div class="iface"><span class="name">Cortea API <span class="chip">${live ? "live transport" : readonly ? "read-only view" : "mock transport"}</span></span>
-      <button class="switch ${c.on ? "on" : ""}" data-switch="cortea" ${readonly ? 'disabled title="Read-only cockpit"' : ""}>${c.on ? "ON" : "OFF"}</button>
-      <span class="detail small muted">host ${c.host_configured ? '<span class="ok">✓ configured</span>' : '<span class="bad">✗ not set</span>'} ·
-        token ${c.token_present ? '<span class="ok">✓ present</span>' : '<span class="bad">✗ missing</span>'} ·
-        ${readonly ? "this server refuses every send" : c.on ? "sends are possible after confirmation" : "no send is possible while off"}</span>
-      ${live ? `<span class="detail small">PIN from the server terminal <input type="password" id="pin" autocomplete="off" value="${esc(ui.pin)}">
-        <button data-usage="1" ${c.on ? "" : "disabled"}>Read usage</button>
-        ${ui.usage ? `<span class="chip">metered units ${esc(ui.usage.metered_units)}</span>` : ""}</span>` : ""}
-    </div>
-    <div class="iface"><span class="name">LLM (Gemini)</span>
-      <button class="switch ${l.on ? "on" : ""}" data-switch="llm" ${readonly ? 'disabled title="Read-only cockpit"' : ""}>${l.on ? "ON" : "OFF"}</button>
-      <span class="detail small muted">${esc(l.status)} · calls made: ${esc(l.calls)} · reading and arguing only, not wired in this version</span>
-    </div>
-    <div class="iface"><span class="name">ClickHouse</span>
-      <span class="${ch.loaded ? "ok" : "bad"}">${ch.loaded ? "✓ loaded" : "✗ no load report"}</span>
-      <span class="detail small muted">${esc(ch.database || "")} · ${esc(ch.note)}</span>
-    </div>`;
+function proofSteps(p) {
+  return p.proof_steps.length ? `<ul class="steps">${p.proof_steps.map((st) => `<li><span class="small"><b>Level ${esc(st.level)}.</b> ${esc(st.statement)}</span>
+      ${st.evidence.map((e) => `<div class="ev small"><q>${esc(e.quote.length > 150 ? e.quote.slice(0, 150) + "…" : e.quote)}</q> <span class="where">${esc(e.where)}</span></div>`).join("")}
+      ${st.evidence_total > st.evidence.length ? `<div class="small muted">and ${num(st.evidence_total - st.evidence.length)} more quote(s)</div>` : ""}
+      ${st.signals ? `<div class="small muted">${num(st.signals)} ledger signal(s) whose free-data test was refuted</div>` : ""}</li>`).join("")}</ul>`
+    : '<div class="small muted">No requested document names this person yet: the proof level stays 0.</div>';
+}
+function draftBlock(p) {
+  return p.draft ? `<div class="small">Assembled by code from the quoted documents. Nothing is sent from this page.</div>
+      <dl class="kv small"><dt>Name</dt><dd>${esc(p.draft.name)}</dd><dt>Employee ID</dt><dd>${esc(p.draft.employee_id)}</dd>
+        <dt>Entries</dt><dd>${p.draft.transaction_ids.map((e) => `<code>${esc(e)}</code>`).join(" ")}</dd>
+        <dt>Documents</dt><dd>${p.draft.document_ids.map((e) => `<code>${esc(e)}</code>`).join(" ")}</dd></dl>
+      <div class="draft">${esc(p.draft.reasoning)}</div>` : '<div class="small muted">No draft yet.</div>';
+}
 
-  // 2 data
-  const d = s.data;
-  $("s2").innerHTML = d.loaded ? `
+// Why a send button is disabled, in words the next-step line can use as well.
+function blocker(s) {
+  if (s.mode === "readonly") return "Read-only view: this server cannot send";
+  if (!s.switches.cortea) return "Switch the Cortea interface on first";
+  if (s.mode === "live" && !ui.pin) return "Type the PIN from the server terminal first";
+  if (s.requests.remaining <= 0) return "No unit left under the cap";
+  return "";
+}
+function sendControl(q, s, big) {
+  const live = s.mode === "live", why = blocker(s);
+  if (q.already_sent) return '<span class="chip">requested</span>';
+  if (ui.confirming === q.transaction_id)
+    return `<span class="confirm small">Send <code>${esc(q.transaction_id)}</code>${live ? " to the counted API" : " to the mock"}? ${esc(q.cost)} unit.
+      <button class="primary" data-send="${esc(q.transaction_id)}" ${ui.busy ? "disabled" : ""}>Yes, send</button> <button data-cancel="1">Cancel</button></span>`;
+  return `<button class="primary ${big ? "big" : ""}" data-confirm="${esc(q.transaction_id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Approve · ${esc(q.cost)} unit</button>`;
+}
+function requestDetail(q, s) {
+  return `<div class="small"><b>Why this entry.</b> ${esc(q.reason)}</div>
+    <div class="small" style="margin-top:4px"><b>What the answer should tell.</b> ${esc(q.expected)}</div>
+    ${q.on_the_lines.length ? `<div class="small muted" style="margin-top:4px">On the ledger lines, may only be doing their job: ${esc(q.on_the_lines.join(", "))}</div>` : ""}
+    <div class="small" style="margin-top:4px"><b>Suspicion ${pct(q.probability)}.</b> It steers the order of requests and is never proof.${calc(q.calculation)}</div>
+    <div class="small muted" style="margin-top:4px">score <b>${Number(q.priority).toFixed(2)}</b>${q.expected_persons != null && q.damage_weight != null ? ` = (${pct(q.expected_persons)}${q.optimism_bonus ? " + bonus " + pct(q.optimism_bonus) : ""}) × ${Number(q.damage_weight).toFixed(2)}` : ""}
+      ${q.flagged_amount != null ? ` · flagged ${money(q.flagged_amount)} · expected loss ${money(q.probability * q.flagged_amount)}` : ""}</div>
+    ${q.family ? `<div class="small muted">Kind of case: ${esc(q.family)} · <span class="chip ${q.family_evidence && q.family_evidence !== "untested" ? "requested" : ""}">${esc(q.family_evidence || "untested")}</span>${q.answers_held ? ` · this case was asked ${num(q.answers_held)} time(s)` : ""}</div>` : ""}`;
+}
+
+// ---- the inbox: what needs the auditor ------------------------------------------------
+
+function renderInbox(s) {
+  const live = s.mode === "live", readonly = s.mode === "readonly", t = s.thresholds, cards = [];
+  const counts = { gate: 0, accuse: 0, request: 0, report: 0 };
+  let next = "";
+
+  // gatekeeper: what stands between a click and a send
+  const c = s.interfaces.cortea;
+  if (readonly) {
+    cards.push(`<div class="card quiet"><span class="from">Gatekeeper</span> &nbsp;Read-only view of the real ledger and documents: nothing can be sent from this server. Proposals are shown, their buttons are off.</div>`);
+    next = "Look around: this view cannot send anything.";
+  } else {
+    const pinLine = live ? `PIN from the server terminal <input type="password" id="pin" autocomplete="off" value="${esc(ui.pin)}"> <button data-pinset="1">Use this PIN</button>
+        <button data-usage="1" ${c.on ? "" : "disabled"}>Read usage</button> ${ui.usage ? `<span class="chip">metered units ${esc(ui.usage.metered_units)}</span>` : ""}` : "";
+    if (!c.on) {
+      counts.gate++;
+      next = next || "Switch the Cortea interface on: nothing can be requested while it is off.";
+      cards.push(`<div class="card gate"><div class="from">Gatekeeper</div><h3>The Cortea interface is off</h3>
+        <div class="why">It is off at every start, so that nothing can be requested by accident. ${live ? "Switched on, every approved request is a real, counted unit." : "This is a mock: switched on, nothing leaves this machine."}</div>
+        <div class="acts"><button class="primary big" data-switch="cortea">Switch on</button> <span class="small">${pinLine}</span></div></div>`);
+    } else if (live && !ui.pin) {
+      counts.gate++;
+      next = next || "Type the PIN that the server printed in your terminal.";
+      cards.push(`<div class="card gate"><div class="from">Gatekeeper</div><h3>Type the PIN</h3>
+        <div class="why">Every send needs the PIN that the server printed in your terminal when it started.</div><div class="acts"><span>${pinLine}</span></div></div>`);
+    } else {
+      cards.push(`<div class="card quiet"><span class="from">Gatekeeper</span> &nbsp;Cortea interface <b class="ok">ON</b> <span class="chip">${live ? "live transport" : "mock transport"}</span>
+        <button class="quiet" data-switch="cortea">switch off</button> ${live ? `<span class="small">${pinLine}</span>` : ""}</div>`);
+    }
+    if (s.requests.remaining <= 0) {
+      counts.gate++;
+      next = next || "No unit can be spent: the cap is reached.";
+      cards.push(`<div class="card gate"><div class="from">Gatekeeper</div><h3>No unit left under the cap</h3>
+        <div class="why">Cap ${num(s.requests.cap)}, used ${num(s.requests.counted)}. The cap is <code>request_cap.${esc(s.dataset)}</code> in <code>config/engine.json</code>; the server reads it at start.</div></div>`);
+    }
+  }
+  if (s.refresh && s.refresh.error) {
+    counts.gate++;
+    cards.push(`<div class="card gate"><div class="from">Engine</div><h3>The run file could not be rebuilt after the last answer</h3><div class="why bad">${esc(s.refresh.error)}</div></div>`);
+  }
+  const failed = (s.data.checks || []).filter((k) => !k.ok);
+  if (!s.data.loaded || failed.length || (s.data.not_testable || []).length) {
+    counts.gate++;
+    cards.push(`<div class="card gate"><div class="from">Loader</div><h3>${!s.data.loaded ? "No data loaded" : failed.length ? "A data check differs" : "Some checks are not testable on this dataset"}</h3>
+      <div class="why">${!s.data.loaded ? "Run the pipeline first." : esc([...failed.map((k) => k.name + " (" + k.detail + ")"), ...(s.data.not_testable || [])].join("; "))}</div>
+      <div class="acts"><a class="btn" href="#sec-data" data-jump="sec:data">Open the data card</a></div></div>`);
+  }
+
+  // accusations: a person whose innocent explanation is refuted by documents
+  const groups = new Map();
+  for (const p of s.proof) {
+    const key = String(p.employee_number || p.person);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(p);
+  }
+  const heldLines = [];
+  for (const [key, list] of groups) {
+    const ready = list.filter((p) => p.status === "ready_to_accuse");
+    if (!ready.length) continue;
+    const p0 = ready[0];
+    if (ui.held[key]) { heldLines.push(`<span class="chip">${esc(p0.person)}</span> <button class="quiet" data-unhold="${esc(key)}">take up again</button>`); continue; }
+    counts.accuse++;
+    next = next || `Decide on the proposed accusation of ${p0.person}.`;
+    const command = `uv run python -m engine.accuse data/${s.dataset} --person ${p0.employee_number}`;
+    cards.push(`<div class="card accuse"><div class="from">Case officer · proposes an accusation</div>
+      <h3>Accuse ${esc(p0.person)}? <small>${esc(p0.role || "")} · employee ${esc(p0.employee_number)}</small></h3>
+      ${ready.map((p) => `<div class="why">${squares(p.proof_level)}<b>proof level ${esc(p.proof_level)} of 4</b> · suspicion ${pct(p.probability)} · <span class="small">${esc(p.case_id)} ${esc(p.case_title)}</span>
+        ${p.proof_steps.filter((st) => st.level >= 3).map((st) => `<div class="small">${esc(st.statement)}</div>`).join("")}
+        ${noteFold("acc:note:" + key + ":" + p.case_id, p.proof_note)}
+        ${fold("acc:steps:" + key + ":" + p.case_id, '<span class="small">The evidence chain, with the quoted passages</span>', proofSteps(p))}
+        ${fold("acc:draft:" + key + ":" + p.case_id, '<span class="small">The accusation as it would be sent</span>', draftBlock(p))}
+        ${calcFold("acc:calc:" + key + ":" + p.case_id, p.calculation)}</div>`).join("")}
+      ${fold("acc:how:" + key, '<span class="small">How it is sent</span>', `<div class="small">An accusation is scored and may be final, so this page has no send button. Read the draft, then run this in your terminal
+        (in the assistant's prompt: type an exclamation mark, then paste). Without <code>--send</code> it only shows the draft.</div>
+        <code class="cmd">${esc(command)} --send</code>`)}
+      <div class="acts"><a class="btn" href="${caseLink(p0)}" target="_blank" rel="noopener">Open the case file ↗</a>
+        <button class="primary" data-copy="${esc(command + " --send")}" data-copywhat="the send command for ${esc(p0.person)}">Copy the send command</button>
+        <button data-copy="${esc(command)}" data-copywhat="the command that shows the draft">Copy: show the draft only</button>
+        <button class="quiet" data-hold="${esc(key)}">Hold</button> ${askButton("the proposed accusation of " + p0.person + " (employee " + p0.employee_number + "), case " + p0.case_id)}</div></div>`);
+  }
+  // proven by documents but held back by the suspicion threshold: the auditor's judgement
+  const heldBack = s.proof.filter((p) => p.proof_level >= t.accuse_min_proof_level && !["ready_to_accuse", "accused", "cleared"].includes(p.status));
+  if (heldBack.length) {
+    counts.accuse++;
+    cards.push(`<div class="card accuse"><div class="from">Case officer · needs your judgement</div>
+      <h3>${num(heldBack.length)} link(s) at proof level ${esc(t.accuse_min_proof_level)} or higher without a draft</h3>
+      <div class="why small">The documents refute the innocent explanation, but the suspicion is below the threshold of ${pct(t.accuse_min_probability)} or something else holds the draft back. The tool asks a further document first where it can.</div>
+      ${heldBack.map((p) => `<div class="mini"><span>${squares(p.proof_level)}</span><span class="t"><b>${esc(p.person)} <span class="muted small">· ${esc(p.case_id)} ${esc(p.case_title)}</span></b>
+        <span class="small muted">suspicion ${pct(p.probability)} · ${esc(p.status.replace(/_/g, " "))}</span>${noteFold("held:note:" + p.employee_number + ":" + p.case_id, p.proof_note)}</span>
+        <a class="btn" href="${caseLink(p)}" target="_blank" rel="noopener">Case file ↗</a></div>`).join("")}</div>`);
+  }
+
+  // reports: what came back for a request
+  const order = {};
+  (s.requests.entries || []).forEach((e, i) => { if (e.transaction_id) order[e.transaction_id] = i; });
+  const docsOf = Object.fromEntries(s.documents.map((d) => [d.transaction_id, d]));
+  const inCase = new Set(), reports = [];
+  for (const k of s.requested_cases || []) {
+    k.requested_entries.forEach((e) => inCase.add(e));
+    reports.push({ id: "case:" + k.case_id, sig: [k.status, k.proof_level, k.documents_held, k.requested_entries.length].join("|"), k,
+                   at: Math.max(-1, ...k.requested_entries.map((e) => order[e] ?? -1)) });
+  }
+  for (const d of s.documents) if (!inCase.has(d.transaction_id))
+    reports.push({ id: "entry:" + d.transaction_id, sig: d.status + "|" + d.documents.length, d, at: order[d.transaction_id] ?? -1 });
+  reports.sort((a, b) => b.at - a.at);
+  const fresh = reports.filter((r) => ui.noted[r.id] !== r.sig);
+  const reportCard = (r) => {
+    if (r.k) {
+      const k = r.k, people = s.proof.filter((p) => p.case_id === k.case_id);
+      const docs = k.requested_entries.map((e) => docsOf[e]).filter(Boolean);
+      const unread = docs.reduce((n, x) => n + x.documents.filter((f) => String(f.read_status || "").startsWith("unreadable")).length, 0);
+      const first = people[0] || { case_id: k.case_id };
+      return `<div class="card report"><div class="from">Document reader · reports on ${k.requested_entries.map((e) => esc(e)).join(", ")}</div>
+        <h3>${esc(k.title)}</h3>
+        <div class="why"><span class="chip ${esc(k.status)}">${esc(k.status)}</span> ${squares(k.proof_level || 0)}<b>proof level ${esc(k.proof_level || 0)}</b>
+          <span class="muted small">· suspicion ${pct(k.probability)} · ${num(k.documents_held)} document(s) read</span>
+          ${unread ? `<span class="chip alarm">${num(unread)} unreadable by code: needs the vision read</span>` : ""}</div>
+        ${people.slice(0, 4).map((p) => `<div class="small" style="margin-top:3px"><b>${esc(p.person)}</b> <span class="muted">${esc(p.role || "")}</span>: level ${esc(p.proof_level)} · ${esc(p.status.replace(/_/g, " "))}${p.cleared_reason ? " · " + esc(p.cleared_reason) : ""}</div>${noteFold("rep:note:" + k.case_id + ":" + p.employee_number, p.proof_note)}`).join("")}
+        ${people.length > 4 ? `<div class="small muted">and ${num(people.length - 4)} more person(s) on this case</div>` : ""}
+        ${fold("rep:docs:" + k.case_id, `<span class="small">The documents and what code read from them (${num(docs.reduce((n, x) => n + x.documents.length, 0))})</span>`, docs.map((x) => entryDocs(x, "rep")).join("") || '<span class="muted small">no documents</span>', { open: unread > 0 })}
+        <div class="acts"><button class="primary" data-note="${esc(r.id)}" data-sig="${esc(r.sig)}">Noted</button>
+          <a class="btn" href="${caseLink(first)}" target="_blank" rel="noopener">Open the case file ↗</a> ${askButton("the report on case " + k.case_id + " (" + k.title + "), entries " + k.requested_entries.join(", "))}</div></div>`;
+    }
+    const d = r.d;
+    return `<div class="card report"><div class="from">Document reader · reports on ${esc(d.transaction_id)}</div>
+      <h3>${num(d.documents.length)} document(s), not tied to an open case</h3>
+      ${fold("rep:docs:" + d.transaction_id, '<span class="small">The documents and what code read from them</span>', entryDocs(d, "rep"))}
+      <div class="acts"><button class="primary" data-note="${esc(r.id)}" data-sig="${esc(r.sig)}">Noted</button> ${askButton("the answer for entry " + d.transaction_id)}</div></div>`;
+  };
+  counts.report = fresh.length;
+  if (fresh.length) next = next || `Read the report on ${fresh[0].k ? fresh[0].k.title : fresh[0].d.transaction_id}.`;
+  fresh.slice(0, 3).forEach((r) => cards.push(reportCard(r)));
+  if (fresh.length > 3) {
+    cards.push(`<div class="card quiet">${fold("rep:older", `<span><b>${num(fresh.length - 3)} more report(s)</b> not noted yet</span>`,
+      fresh.slice(3).map((r) => `<div class="mini"><span>${r.k ? `<span class="chip ${esc(r.k.status)}">${esc(r.k.status)}</span>` : '<span class="chip">answer</span>'}</span>
+        <span class="t"><b>${esc(r.k ? r.k.title : r.d.transaction_id)}</b><span class="small muted">${r.k ? "proof level " + esc(r.k.proof_level || 0) + " · " + num(r.k.documents_held) + " document(s)" : num(r.d.documents.length) + " document(s)"}</span></span>
+        <button data-note="${esc(r.id)}" data-sig="${esc(r.sig)}">Noted</button></div>`).join(""))}
+      <div class="acts" style="margin-top:4px"><button class="quiet" data-noteall="1">Mark all reports as noted</button></div></div>`);
+  }
+
+  // requests: the planner's next proposal, and the ones behind it
+  const byPriority = (a, b) => (b.follow_up ? 1 : 0) - (a.follow_up ? 1 : 0) || (a.below_stop_line ? 1 : 0) - (b.below_stop_line ? 1 : 0) || b.priority - a.priority;
+  const open = [...s.queue].filter((q) => !q.already_sent).sort(byPriority);
+  const waiting = open.filter((q) => !ui.later[q.transaction_id]), aside = open.filter((q) => ui.later[q.transaction_id]);
+  const top = waiting[0];
+  const miniRow = (q, i) => `<div class="mini"><span class="muted">${i}.</span>
+      <span class="t"><b>${q.follow_up ? '<span class="chip followup">follow-up</span> ' : ""}${esc(q.case_title || q.reason)}</b>
+        <span class="small muted"><code>${esc(q.transaction_id)}</code> · suspicion ${pct(q.probability)}${q.kind ? " · " + esc(q.kind.replace(/_/g, " ")) : ""}${q.below_stop_line ? " · below the stop line" : ""}</span></span>
+      <span>${sendControl(q, s)} <button class="quiet" data-later="${esc(q.transaction_id)}">Later</button></span></div>
+    ${fold("req:mini:" + q.transaction_id, '<span class="small muted">why, and what the answer should tell</span>', requestDetail(q, s))}`;
+  if (top && !top.below_stop_line) {
+    counts.request = Math.max(waiting.filter((q) => !q.below_stop_line).length, s.stop && s.stop.requests_above != null ? s.stop.requests_above - aside.filter((q) => !q.below_stop_line).length : 0);
+    next = next || (blocker(s) && !readonly ? blocker(s) + "." : `Approve or set aside the request for ${top.transaction_id}.`);
+    cards.push(`<div class="card"><div class="from">Request planner · asks for ${esc(top.cost)} unit${top.follow_up ? " · follow-up on a case that is half proven" : ""}</div>
+      <h3>Request the documents behind <code>${esc(top.transaction_id)}</code>? <small>${esc(top.case_id || "")}</small></h3>
+      ${top.case_title ? `<div class="why"><b>${esc(top.case_title)}</b></div>` : ""}
+      <div class="why small clip" title="${esc(top.reason)}">${esc(top.reason)}</div>
+      <div class="meta">${squares(top.proof_level || 0)}<span class="small">proof level ${esc(top.proof_level || 0)}</span>
+        <span class="chip">suspicion ${pct(top.probability)}</span>${top.kind ? `<span class="chip">${esc(top.kind.replace(/_/g, " "))}</span>` : ""}
+        ${top.family ? `<span class="chip ${top.family_evidence && top.family_evidence !== "untested" ? "requested" : ""}">this kind of case: ${esc(top.family_evidence || "untested")}</span>` : ""}
+        ${top.documents_held ? `<span class="chip">${num(top.documents_held)} document(s) held</span>` : ""}
+        <span class="chip">${num(s.requests.remaining)} unit(s) left</span></div>
+      ${fold("req:top:" + top.transaction_id, '<span class="small">Why this entry, what the answer should tell, and how the suspicion is computed</span>', requestDetail(top, s))}
+      <div class="acts">${sendControl(top, s, true)} <button data-later="${esc(top.transaction_id)}">Later</button> ${askButton("the proposed request for entry " + top.transaction_id + ", case " + top.case_id + " (" + top.case_title + ")")}</div>
+      ${waiting.length > 1 ? fold("req:next", `<span><b>Next in line</b> <span class="muted small">${num(counts.request - 1)} more above the stop line</span></span>`,
+          waiting.slice(1, 6).map((q, i) => miniRow(q, i + 2)).join("") + `<div class="small muted" style="margin-top:6px"><a href="#sec-queue" data-jump="sec:queue">Open the whole queue</a></div>`) : ""}
+      ${budgetBox(s)}</div>`);
+  } else if (s.queue.length) {
+    cards.push(`<div class="card quiet"><div class="from">Request planner</div><h3>${top ? "I would stop here" : "Nothing left to ask in the queue shown"}</h3>
+      <div class="why small">${esc(s.stop ? s.stop.sentence : "")}</div>
+      ${top ? fold("req:below", `<span class="small">Requests below the stop line (${num(waiting.length)}): the auditor may still spend a unit</span>`, waiting.slice(0, 5).map((q, i) => miniRow(q, i + 1)).join("")) : ""}</div>`);
+    next = next || "The planner would stop: no request is expected to pay its unit.";
+  }
+  if (aside.length || heldLines.length) {
+    cards.push(`<div class="card quiet"><span class="from">Set aside</span> &nbsp;
+      ${aside.length ? `<span class="small">${num(aside.length)} request(s) for later</span> <button class="quiet" data-laterclear="1">bring back</button>` : ""}
+      ${heldLines.length ? `<span class="small">· accusations on hold: ${heldLines.join(" ")}</span>` : ""}</div>`);
+  }
+  const need = counts.gate + counts.accuse + counts.request + counts.report;
+  $("inbox").innerHTML = cards.join("") + (need ? "" : '<div class="empty">Nothing needs your decision right now.</div>');
+  $("inbox-sub").textContent = need ? `${counts.accuse} accusation(s) · ${counts.report} report(s) · ${counts.request} request(s) above the stop line` : "";
+  return { counts, next: next || "Nothing needs your decision right now." };
+}
+
+function budgetBox(s) {
+  const budget = s.budget, live = s.mode === "live";
+  if (!budget) return "";
+  const typed = ui.budgetUnits.trim(), valid = /^\d+$/.test(typed) && Number(typed) >= 1 && Number(typed) <= budget.max_units;
+  const running = ui.budgetBusy || budget.running;
+  const blocked = blocker(s) || (!budget.possible ? "Needs the cached exporter inputs: run the exporter once" : "");
+  const last = budget.last_report;
+  return fold("req:budget", `<span><b>Budget mode</b> <span class="muted small">release several units at once${running ? " · spending the budget…" : ""}</span></span>`,
+    `<div class="budget small">Release
+      <input type="text" id="budget-units" inputmode="numeric" autocomplete="off" placeholder="units" value="${esc(ui.budgetUnits)}" ${blocked || running ? "disabled" : ""}>
+      unit(s) (at most ${num(budget.max_units)}): the tool sends the top entry, reads the answer, re-ranks and repeats until the budget is used,
+      the stop line is reached or the cap is hit. It requests documents only and never accuses anyone.
+      ${running ? '<span class="chip requested">spending the budget…</span>'
+        : ui.budgetConfirm && valid
+          ? `<span class="confirm">Send up to <b>${esc(typed)}</b> request(s)${live ? " to the counted API" : " to the mock"}?
+               <button class="primary" data-budgetgo="1">Yes, release ${esc(typed)} unit(s)</button> <button data-budgetcancel="1">Cancel</button></span>`
+          : `<button data-budgetask="1" ${blocked || !valid ? "disabled" : ""} title="${esc(blocked || (valid ? "" : "Type a whole number of units first"))}">Release budget</button>`}
+      ${last ? `<div style="margin-top:4px">Last budget: ${num(last.units_used)} of ${num(last.units_released)} unit(s) used; stopped because: <b>${esc(last.stopped_because)}</b>.
+          ${last.steps.map((st) => `<span class="chip">${esc(st.transaction_id)} → ${esc(st.outcome || st.status)}${st.proof_level ? ", proof level " + esc(st.proof_level) : ""}</span>`).join(" ")}</div>` : ""}
+    </div>`, { force: running || ui.budgetConfirm });
+}
+
+// ---- everything behind it -----------------------------------------------------------
+
+function renderQueue(s) {
+  const sorters = {
+    priority: (a, b) => (b.follow_up ? 1 : 0) - (a.follow_up ? 1 : 0) || (a.below_stop_line ? 1 : 0) - (b.below_stop_line ? 1 : 0) || b.priority - a.priority,
+    probability: (a, b) => b.probability - a.probability || (b.flagged_amount || 0) - (a.flagged_amount || 0),
+    loss: (a, b) => b.probability * (b.flagged_amount || 0) - a.probability * (a.flagged_amount || 0),
+  };
+  const sorted = [...s.queue].sort(sorters[ui.queueSort]);
+  const rows = ui.showAllQueue ? sorted : sorted.slice(0, 12);
+  const sortButton = (key, label) => `<button data-queuesort="${key}" ${ui.queueSort === key ? "disabled" : ""}>${label}</button>`;
+  const lb = s.layer_b || {}, stop = s.stop;
+  const firstBelow = ui.queueSort === "priority" ? rows.findIndex((q) => q.below_stop_line) : -1;
+  const above = s.stop && s.stop.requests_above != null ? s.stop.requests_above : s.queue.filter((q) => !q.below_stop_line && !q.already_sent).length;
+  const requested = (s.requested_cases || []).length ? fold("q:requested", `<span class="small"><b>Cases with documents</b> (${num(s.requested_cases.length)}): a proven case leaves the queue, a half-proven one is asked again first</span>`,
+    s.requested_cases.map((k) => `<div class="small"><span class="chip ${esc(k.status)}">${esc(k.status)}</span> ${squares(k.proof_level || 0)}level ${esc(k.proof_level)} · suspicion ${pct(k.probability)} · ${num(k.documents_held)} document(s) ·
+      ${esc(k.case_id)} ${esc(k.title)} <span class="muted">requested: ${k.requested_entries.map((e) => `<code>${esc(e)}</code>`).join(", ")}</span></div>`).join("")) : "";
+  const familyRows = s.families || [];
+  const families = familyRows.length ? fold("q:families", `<span class="small"><b>Learning across similar cases.</b> ${num(familyRows.filter((f) => f.answered).length)} of ${num(familyRows.length)} kinds of case have an answer so far; an answer moves every open case of its kind</span>`,
+    `<table><thead><tr><th>Kind of case</th><th class="num">Open cases</th><th>Answers so far</th><th>A flagged case is real: before → now</th><th class="num">Bonus while untested</th></tr></thead><tbody>
+      ${familyRows.map((f) => `<tr><td>${esc(f.family)}</td><td class="num">${num(f.open_cases)}</td><td>${esc(f.evidence)}</td>
+        <td>${pct(f.prior_mean)} → <b>${pct(f.mean)}</b></td><td class="num">${f.optimism_bonus ? "+" + pct(f.optimism_bonus) : "–"}</td></tr>`).join("")}
+      </tbody></table>`) : "";
+  const how = fold("q:how", '<span class="small"><b>How the queue is ranked</b></span>', `<div class="small muted">One entry per open case. score = (expected persons per unit + optimism bonus) × damage weight;
+      damage weight = (flagged amount ÷ median flagged amount)<sup>${esc(s.damage_exponent)}</sup>, never below 1; every answer without a result multiplies what one more unit is expected to find by ${esc(lb.repeat_request_discount ?? "–")}.
+      Prior odds ${esc(s.prior_odds)}; probability = odds / (1 + odds). The red mark on a bar is the accusation threshold for suspicion. Preliminary weights.</div>`);
+  const body = s.queue.length ? `${stop ? `<div class="small" style="margin-bottom:6px"><b>Stop rule.</b> ${esc(stop.sentence)}</div>` : ""}${requested}${families}${how}
+    <div class="small muted" style="margin:8px 0 6px">Sort by ${sortButton("priority", "score")} ${sortButton("probability", "suspicion only")} ${sortButton("loss", "expected loss")}</div>
+    <table><thead><tr><th>#</th><th>Entry</th><th>Case</th><th>Suspicion</th><th>Proof</th><th>Auditor</th></tr></thead><tbody>
+    ${rows.map((q, i) => `${i === firstBelow ? `<tr class="stopline"><td colspan="6">Stop line: from here on a request is expected to find fewer than ${esc(stop ? stop.threshold : "")} persons per unit. The tool would not spend a unit below this line; the auditor still can.</td></tr>` : ""}<tr class="${q.below_stop_line ? "below" : ""}">
+      <td class="num">${i + 1}</td>
+      <td><code>${esc(q.transaction_id)}</code><div class="small muted">${esc(q.case_id || "")} · ${esc((q.kind || "").replace(/_/g, " "))}</div></td>
+      <td>${q.follow_up ? '<span class="chip followup">follow-up first</span> ' : ""}<b>${esc(q.case_title || q.reason.split(": ")[0])}</b>
+        ${fold("q:row:" + q.transaction_id, '<span class="small muted">why, what the answer should tell, the calculation</span>', requestDetail(q, s))}</td>
+      <td><b>${pct(q.probability)}</b>${bar(q.probability, s.thresholds.accuse_min_probability)}</td>
+      <td>${squares(q.proof_level || 0)}<span class="small">level ${esc(q.proof_level || 0)}</span> <span class="chip ${esc(q.case_status)}">${esc(q.case_status)}</span></td>
+      <td>${sendControl(q, s)}</td></tr>`).join("")}</tbody></table>
+    <div class="small muted" style="margin-top:6px">${num(s.queue_total)} open case(s) in the queue.
+      ${s.queue.length > 12 ? `<button data-allqueue="1">${ui.showAllQueue ? "Show the top 12" : "Show more"}</button>` : ""}</div>`
+    : requested + '<span class="muted">The queue is empty. Run the rules and the exporter.</span>';
+  section("sec-queue", "sec:queue", "Request queue", `${num(s.queue_total)} open case(s) · ${num(above)} above the stop line · ${num(s.requests.remaining)} unit(s) left`, `<div class="scroll">${body}</div>`);
+}
+
+function renderDocuments(s) {
+  const unread = s.llm_assessment.unreadable_by_code, total = s.documents.reduce((n, x) => n + x.documents.length, 0);
+  const body = (s.documents.length ? [...s.documents].reverse().map((x) => fold("doc:" + x.transaction_id,
+      `<code>${esc(x.transaction_id)}</code> <span class="chip">${esc(x.status)}</span> <span class="muted small">${num(x.documents.length)} document(s)${x.facts_total != null ? ` · ${num(x.facts_total)} fact(s) read by code` : ""}</span>
+       ${x.documents.some((f) => String(f.read_status || "").startsWith("unreadable")) ? '<span class="chip alarm">unreadable by code</span>' : ""}`,
+      entryDocs(x, "doc"))).join("") : '<span class="muted">No documents received yet.</span>')
+    + `<p class="small muted">Read by code: ${num(s.llm_assessment.read_by_code)} document(s); unreadable by code (needs a vision read): ${num(unread)}.
+       LLM assessment: <span class="chip">${esc(s.llm_assessment.status)}</span> The model is only needed for scans and images; it returns verbatim quotes, and code sets the proof level.
+       List what code cannot read: <code>uv run python -m engine.vision_batch data/${esc(s.dataset)}</code> (a dry run; sending needs the auditor's go).</p>`;
+  section("sec-docs", "sec:docs", "Documents received", `${num(s.documents.length)} answered entr${s.documents.length === 1 ? "y" : "ies"} · ${num(total)} document(s)${unread ? ` · <span class="chip alarm">${num(unread)} unreadable by code</span>` : ""}`,
+    `<div class="tall">${body}</div>`);
+}
+
+function renderProof(s) {
+  const t = s.thresholds, people = ui.showAllProof ? s.proof : s.proof.slice(0, 15);
+  const ready = s.proof.filter((p) => p.status === "ready_to_accuse").length, accused = s.proof.filter((p) => p.status === "accused").length;
+  const body = s.proof.length ? `<div class="small muted" style="margin-bottom:6px">Two separate measures per person and case. Accuse only above both thresholds: suspicion at least ${pct(t.accuse_min_probability)} and proof level at least ${esc(t.accuse_min_proof_level)}.
+      A person on the ledger lines may only be doing their job; without a requested document the proof level stays 0.</div>
+    <table><thead><tr><th>Person</th><th>Case</th><th>Suspicion</th><th>Proof</th><th>Status</th></tr></thead><tbody>
+    ${people.map((p) => `<tr><td><b>${esc(p.person)}</b><div class="small muted">employee ${esc(p.employee_number)} · ${esc(p.role || "")}</div></td>
+      <td><span class="small">${esc(p.case_id)} ${esc(p.case_title)}</span>
+        ${fold("proof:row:" + p.employee_number + ":" + p.case_id, '<span class="small muted">evidence chain, calculation, draft</span>',
+          proofSteps(p) + (p.proof_steps.length ? calc(p.calculation) : "") + (p.draft ? fold("proof:draft:" + p.employee_number + ":" + p.case_id, '<span class="small">Accusation draft (not sent)</span>', draftBlock(p)) : "")
+          + `<div class="small" style="margin-top:4px"><a href="${caseLink(p)}" target="_blank" rel="noopener">Open the case file ↗</a></div>`)}</td>
+      <td><b>${pct(p.probability)}</b>${bar(p.probability, t.accuse_min_probability)}</td>
+      <td>${squares(p.proof_level)}<b>${esc(p.proof_level)}</b> <span class="small">· ${esc(LEVELS[p.proof_level] || "")}</span>
+        ${noteFold("proof:note:" + p.employee_number + ":" + p.case_id, p.proof_note)}</td>
+      <td><span class="chip ${p.status === "ready_to_accuse" || p.status === "accused" ? "proven" : ""}">${esc(p.status.replace(/_/g, " "))}</span>${p.cleared_reason ? `<div class="small muted">${esc(p.cleared_reason)}</div>` : ""}</td></tr>`).join("")}
+    </tbody></table>
+    <div class="small muted" style="margin-top:6px">${num(s.proof_total)} person-case link(s). ${s.proof.length > 15 ? `<button data-allproof="1">${ui.showAllProof ? "Show the top 15" : "Show more"}</button>` : ""}</div>`
+    : '<span class="muted">No persons yet.</span>';
+  section("sec-proof", "sec:proof", "Proof", `${num(s.proof_total)} person-case link(s) · ${num(ready)} ready to accuse · ${num(accused)} accused`, `<div class="scroll">${body}</div>`);
+}
+
+function renderRules(s) {
+  const open = s.rules.reduce((n, r) => n + (r.open || 0), 0), odd = s.rules.filter((r) => r.status !== "ok");
+  const body = s.rules.length ? `<div class="tall"><table><thead><tr><th>Rule</th><th class="num">Cand.</th><th class="num">Exon.</th><th class="num">Open</th><th class="num">Cases</th></tr></thead><tbody>
+    ${s.rules.map((r) => `<tr><td>${fold("rule:" + r.rule, `${esc(r.rule.replace(/^\d+_/, "").replace(/_/g, " "))} <span class="small muted">${esc(r.kind || "")}</span>${r.status !== "ok" ? ` <span class="chip alarm">${esc(r.status)}</span>` : ""}`,
+        `<div class="small"><b>Criterion.</b> ${esc(r.criterion || "")}</div><div class="small"><b>Innocent explanation tested.</b> ${esc(r.exoneration || "")}</div>`)}</td>
+      <td class="num">${num(r.candidates)}</td><td class="num">${num(r.exonerated)}</td><td class="num"><b>${num(r.open)}</b></td><td class="num">${num(r.open_cases)}</td></tr>`).join("")}
+    </tbody></table></div><div class="small muted" style="margin-top:6px">Rules run on the free data only and produce candidates, never verdicts. Every signal cites its ledger line; ${num(s.dropped_unresolved)} dropped because the line did not resolve.</div>`
+    : '<span class="bad">No signals. Run the rules first.</span>';
+  section("sec-rules", "sec:rules", "Rules", `${num(s.rules.length)} rule(s) on the free data · ${num(open)} open signal(s)${odd.length ? ` · <span class="chip alarm">${num(odd.length)} not testable or failed</span>` : ""}`, body, { force: !s.rules.length });
+}
+
+function renderData(s) {
+  const d = s.data, failed = (d.checks || []).filter((k) => !k.ok), alarm = !d.loaded || failed.length > 0 || (d.not_testable || []).length > 0;
+  const body = d.loaded ? `
     <dl class="kv">
       <dt>Ledger lines</dt><dd>${num(d.ledger_lines)}</dd>
       <dt>Entries</dt><dd>${num(d.entries)}</dd>
@@ -303,147 +715,37 @@ function render() {
     <div style="margin-top:8px">${d.checks.map((k) => `<div class="small"><span class="${k.ok ? "ok" : "bad"}">${k.ok ? "✓ ok" : "✗ differs"}</span> ${esc(k.name)} <span class="muted">(${esc(k.detail)})</span></div>`).join("")}
     ${d.not_testable.length ? `<div class="small warn">Not testable: ${esc(d.not_testable.join("; "))}</div>` : ""}</div>`
     : '<span class="bad">No load report. Run the loader first.</span>';
+  section("sec-data", "sec:data", "Data collected", d.loaded ? `${num(d.ledger_lines)} ledger lines · ${num(d.entries)} entries · ${num(d.record_files)} record files · ${failed.length ? `<span class="chip alarm">${num(failed.length)} check(s) differ</span>` : '<span class="ok">all checks ok</span>'}${(d.not_testable || []).length ? ' · <span class="chip alarm">some not testable</span>' : ""}`
+    : '<span class="chip alarm">nothing loaded</span>', body, { force: alarm });
+}
 
-  // 3 rules
-  $("s3").innerHTML = s.rules.length ? `<table><thead><tr><th>Rule</th><th class="num">Cand.</th><th class="num">Exon.</th><th class="num">Open</th><th class="num">Cases</th></tr></thead><tbody>
-    ${s.rules.map((r) => `<tr title="${esc(r.criterion || "")}\nExoneration: ${esc(r.exoneration || "")}">
-      <td>${esc(r.rule.replace(/^\d+_/, "").replace(/_/g, " "))}<div class="small muted">${esc(r.kind || "")}${r.status !== "ok" ? ' · <span class="warn">' + esc(r.status) + "</span>" : ""}</div></td>
-      <td class="num">${num(r.candidates)}</td><td class="num">${num(r.exonerated)}</td><td class="num"><b>${num(r.open)}</b></td><td class="num">${num(r.open_cases)}</td></tr>`).join("")}
-    </tbody></table><div class="small muted" style="margin-top:6px">Every signal cites its ledger line; ${num(s.dropped_unresolved)} dropped because the line did not resolve. Hover a rule for its criterion and exoneration test.</div>`
-    : '<span class="bad">No signals. Run the rules first.</span>';
-
-  // 4 LLM pre-assessment
-  $("s4").innerHTML = `<div><span class="chip">${esc(s.llm_pre_assessment.status)}</span> <span class="muted small">cases assessed: ${esc(s.llm_pre_assessment.cases_assessed)}</span></div>
-    <p class="small muted">When wired and switched on, a model reads each open case and names the innocent explanations and the document that would decide.
-    It returns text and verbatim quotes, never a number: the probabilities in the queue come from the open calculation only.</p>`;
-
-  // 5 queue
-  const sorters = {
-    priority: (a, b) => (b.follow_up ? 1 : 0) - (a.follow_up ? 1 : 0) || (a.below_stop_line ? 1 : 0) - (b.below_stop_line ? 1 : 0) || b.priority - a.priority,
-    probability: (a, b) => b.probability - a.probability || (b.flagged_amount || 0) - (a.flagged_amount || 0),
-    loss: (a, b) => b.probability * (b.flagged_amount || 0) - a.probability * (a.flagged_amount || 0),
-  };
-  const sorted = [...s.queue].sort(sorters[ui.queueSort || "priority"]);
-  const rows = ui.showAllQueue ? sorted : sorted.slice(0, 15);
-  const sortButton = (key, label) => `<button data-queuesort="${key}" ${(ui.queueSort || "priority") === key ? 'disabled' : ''}>${label}</button>`;
-  const squares = (level) => `<span class="levels" title="${esc(LEVELS[level] || "")}">${[1, 2, 3, 4].map((i) => `<i class="${level >= i ? "f" : ""}"></i>`).join("")}</span>`;
-  const requested = (s.requested_cases || []).length ? `<div class="small muted" style="margin-bottom:4px">Cases with documents: a proven case leaves the queue, a half-proven one is asked again first.</div>
-    <div class="cases">${s.requested_cases.map((k) => `<div class="case"><span class="chip ${esc(k.status)}">${esc(k.status)}</span> ${squares(k.proof_level || 0)}<b>level ${esc(k.proof_level)}</b>
-      <span class="muted small">· suspicion ${pct(k.probability)} · ${num(k.documents_held)} document(s)</span>
-      <div class="small">${esc(k.case_id)} ${esc(k.title)}</div><div class="small muted">requested: ${k.requested_entries.map((e) => `<code>${esc(e)}</code>`).join(", ")}</div></div>`).join("")}</div>` : "";
-  // Layer B: what the answers say about each kind of case, where the tool would stop, and the budget release
-  const lb = s.layer_b || {}, stop = s.stop, budget = s.budget;
-  const byPriority = (ui.queueSort || "priority") === "priority";
-  const firstBelow = byPriority ? rows.findIndex((q) => q.below_stop_line) : -1;
-  const familyRows = s.families || [];
-  const families = familyRows.length ? `<details class="small" style="margin-bottom:6px"><summary><b>Learning across similar cases.</b>
-      ${num(familyRows.filter((f) => f.answered).length)} of ${num(familyRows.length)} kinds of case have an answer so far; an answer moves every open case of its kind.</summary>
-      <table><thead><tr><th>Kind of case</th><th class="num">Open cases</th><th>Answers so far</th><th>A flagged case is real: before → now</th><th class="num">Bonus while untested</th></tr></thead><tbody>
-      ${familyRows.map((f) => `<tr><td>${esc(f.family)}</td><td class="num">${num(f.open_cases)}</td><td>${esc(f.evidence)}</td>
-        <td>${pct(f.prior_mean)} → <b>${pct(f.mean)}</b></td><td class="num">${f.optimism_bonus ? "+" + pct(f.optimism_bonus) : "–"}</td></tr>`).join("")}
-      </tbody></table></details>` : "";
-  const stopText = stop ? `<div class="small" style="margin-bottom:6px"><b>Stop rule.</b> ${esc(stop.sentence)}</div>` : "";
-  let budgetBox = "";
-  if (budget) {
-    const typed = ui.budgetUnits.trim(), valid = /^\d+$/.test(typed) && Number(typed) >= 1 && Number(typed) <= budget.max_units;
-    const running = ui.budgetBusy || budget.running;
-    const blocked = readonly ? "Read-only cockpit: this server cannot send" : !budget.possible ? "Needs the cached exporter inputs: run the exporter once"
-      : !s.switches.cortea ? "Switch the Cortea interface on first" : "";
-    const last = budget.last_report;
-    budgetBox = `<div class="budget small"><b>Budget mode.</b> Release
-      <input type="text" id="budget-units" inputmode="numeric" autocomplete="off" placeholder="units" value="${esc(ui.budgetUnits)}" ${blocked || running ? "disabled" : ""}>
-      unit(s) (at most ${num(budget.max_units)}): the tool sends the top entry, reads the answer, re-ranks and repeats until the budget is used,
-      the stop line is reached or the cap is hit. It requests documents only and never accuses anyone.
-      ${running ? '<span class="chip requested">spending the budget…</span>'
-        : ui.budgetConfirm && valid
-          ? `<span class="confirm">Send up to <b>${esc(typed)}</b> request(s)${live ? " to the counted API" : " to the mock"}?
-               <button class="primary" data-budgetgo="1">Yes, release ${esc(typed)} unit(s)</button> <button data-budgetcancel="1">Cancel</button></span>`
-          : `<button data-budgetask="1" ${blocked || !valid ? "disabled" : ""} title="${esc(blocked || (valid ? "" : "Type a whole number of units first"))}">Release budget</button>`}
-      ${last ? `<div style="margin-top:4px">Last budget: ${num(last.units_used)} of ${num(last.units_released)} unit(s) used; stopped because: <b>${esc(last.stopped_because)}</b>.
-          ${last.steps.map((st) => `<span class="chip">${esc(st.transaction_id)} → ${esc(st.outcome || st.status)}${st.proof_level ? ", proof level " + esc(st.proof_level) : ""}</span>`).join(" ")}</div>` : ""}
+function renderInterfaces(s) {
+  const live = s.mode === "live", readonly = s.mode === "readonly";
+  const c = s.interfaces.cortea, l = s.interfaces.llm, ch = s.interfaces.clickhouse;
+  const body = `
+    <div class="iface"><span class="name">Cortea API <span class="chip">${live ? "live transport" : readonly ? "read-only view" : "mock transport"}</span></span>
+      <button class="switch ${c.on ? "on" : ""}" data-switch="cortea" ${readonly ? 'disabled title="Read-only cockpit"' : ""}>${c.on ? "ON" : "OFF"}</button>
+      <span class="detail small muted">host ${c.host_configured ? '<span class="ok">✓ configured</span>' : '<span class="bad">✗ not set</span>'} ·
+        token ${c.token_present ? '<span class="ok">✓ present</span>' : '<span class="bad">✗ missing</span>'} ·
+        ${readonly ? "this server refuses every send" : c.on ? "sends are possible after confirmation" : "no send is possible while off"}${live ? " · the PIN is typed in the gatekeeper card at the top" : ""}</span>
+    </div>
+    <div class="iface"><span class="name">LLM (Gemini)</span>
+      <button class="switch ${l.on ? "on" : ""}" data-switch="llm" ${readonly ? 'disabled title="Read-only cockpit"' : ""}>${l.on ? "ON" : "OFF"}</button>
+      <span class="detail small muted">${esc(l.status)} · calls made: ${esc(l.calls)} · reading and arguing only, not wired in this version.
+        When wired and switched on, a model reads each open case and names the innocent explanations and the document that would decide. It returns text and verbatim quotes, never a number.</span>
+    </div>
+    <div class="iface"><span class="name">ClickHouse</span>
+      <span class="${ch.loaded ? "ok" : "bad"}">${ch.loaded ? "✓ loaded" : "✗ no load report"}</span>
+      <span class="detail small muted">${esc(ch.database || "")} · ${esc(ch.note)}</span>
     </div>`;
-  }
-  const refreshNote = s.refresh && s.refresh.error ? `<div class="small bad" style="margin-bottom:6px">The run file could not be rebuilt after the last answer: ${esc(s.refresh.error)}</div>`
-    : s.refresh && !s.refresh.possible ? '<div class="small muted" style="margin-bottom:6px">This page does not re-rank by itself: the cached exporter inputs are missing (run the exporter once with the database).</div>' : "";
-  $("s5").innerHTML = s.queue.length ? `${requested}${refreshNote}${stopText}${budgetBox}${families}<div class="small muted" style="margin-bottom:6px">Sort by ${sortButton("priority", "score")} ${sortButton("probability", "suspicion only")} ${sortButton("loss", "expected loss")}
-      &nbsp; score = (expected persons per unit + optimism bonus) × damage weight; damage weight = (flagged amount ÷ median flagged amount)<sup>${esc(s.damage_exponent)}</sup>, never below 1;
-      every answer without a result multiplies what one more unit is expected to find by ${esc(lb.repeat_request_discount ?? "–")}. Preliminary weights.</div>
-    <table><thead><tr><th>#</th><th>Suspicion</th><th>Proof</th><th>Entry</th><th>Case and reason</th><th>We expect to learn</th><th class="num">Cost</th><th>Auditor</th></tr></thead><tbody>
-    ${rows.map((q, i) => `${i === firstBelow ? `<tr class="stopline"><td colspan="8">Stop line: from here on a request is expected to find fewer than ${esc(stop ? stop.threshold : "")} persons per unit. The tool would not spend a unit below this line; the auditor still can.</td></tr>` : ""}<tr class="${q.below_stop_line ? "below" : ""}">
-      <td class="num">${i + 1}</td>
-      <td><b>${pct(q.probability)}</b>${bar(q.probability, s.thresholds.accuse_min_probability)}${calc(q.calculation)}</td>
-      <td>${squares(q.proof_level || 0)}<span class="small">level ${esc(q.proof_level || 0)}</span>
-        <div><span class="chip ${esc(q.case_status)}">${esc(q.case_status)}</span></div>
-        ${q.documents_held ? `<div class="small muted">${num(q.documents_held)} document(s) held</div>` : ""}</td>
-      <td><code>${esc(q.transaction_id)}</code><div class="small muted">${esc(q.case_id || "")} · ${esc((q.kind || "").replace(/_/g, " "))}</div>${q.flagged_amount != null ? `<div class="small muted">flagged ${money(q.flagged_amount)}</div><div class="small muted">expected loss ${money(q.probability * q.flagged_amount)}</div>` : ""}<div class="small muted" title="score = (expected persons per unit + optimism bonus) × damage weight">score <b>${Number(q.priority).toFixed(2)}</b>${q.expected_persons != null && q.damage_weight != null ? ` = (${pct(q.expected_persons)}${q.optimism_bonus ? " + bonus " + pct(q.optimism_bonus) : ""}) × ${Number(q.damage_weight).toFixed(2)}` : ""}</div></td>
-      <td class="reason">${q.follow_up ? '<span class="chip followup">follow-up first</span> ' : ""}<b>${esc(q.case_title)}</b><div class="small clip" title="${esc(q.reason)}">${esc(q.reason)}</div>
-        ${q.family ? `<div class="small muted">Kind of case: ${esc(q.family)} · <span class="chip ${q.family_evidence && q.family_evidence !== "untested" ? "requested" : ""}">${esc(q.family_evidence || "untested")}</span>${q.answers_held ? ` · this case was asked ${num(q.answers_held)} time(s)` : ""}</div>` : ""}
-        ${q.on_the_lines.length ? `<div class="small muted">On the ledger lines, may only be doing their job: ${esc(q.on_the_lines.join(", "))}</div>` : ""}</td>
-      <td class="small">${esc(q.expected)}</td>
-      <td class="num">${esc(q.cost)}</td>
-      <td>${q.already_sent ? '<span class="chip">requested</span>'
-          : ui.confirming === q.transaction_id
-            ? `<div class="confirm small">Send <code>${esc(q.transaction_id)}</code>${live ? " to the counted API" : " to the mock"}? ${esc(q.cost)} unit.<br>
-                 <button class="primary" data-send="${esc(q.transaction_id)}" ${ui.busy ? "disabled" : ""}>Yes, send</button> <button data-cancel="1">Cancel</button></div>`
-            : `<button data-confirm="${esc(q.transaction_id)}" ${readonly ? 'disabled title="Read-only cockpit: this server cannot send"' : s.switches.cortea ? "" : 'disabled title="Switch the Cortea interface on first"'}>Confirm and send</button>`}</td>
-    </tr>`).join("")}</tbody></table>
-    <div class="small muted" style="margin-top:6px">${num(s.queue_total)} open case(s) in the queue.
-      ${s.queue.length > 15 ? `<button data-allqueue="1">${ui.showAllQueue ? "Show the top 15" : "Show more"}</button>` : ""}
-      Prior odds ${esc(s.prior_odds)}; probability = odds / (1 + odds). The red mark is the accusation threshold for suspicion.</div>`
-    : requested + '<span class="muted">The queue is empty. Run the rules and the exporter.</span>';
+  const alarm = !c.host_configured || !c.token_present;
+  section("sec-ifaces", "sec:ifaces", "Interfaces", `Cortea <b class="${c.on ? "ok" : ""}">${c.on ? "ON" : "OFF"}</b> (${live ? "live" : readonly ? "read-only" : "mock"}) · LLM ${l.on ? "ON" : "OFF"} · ClickHouse ${ch.loaded ? "loaded" : '<span class="bad">not loaded</span>'}${alarm ? ' · <span class="chip alarm">host or token missing</span>' : ""} · off at every start`, body, { force: alarm && live });
+}
 
-  // 6 documents
-  const factLine = (f) => `<li class="small">${esc(f.statement)} <q>${esc(f.quote)}</q> <span class="where">${esc(f.unit)} ${esc(f.locator)}</span></li>`;
-  const docBlock = (f) => {
-    const unread = String(f.read_status || "").startsWith("unreadable");
-    const decisive = (f.facts || []).filter((x) => x.type === "control" || x.type === "link" || x.type === "register" || x.type === "person_named");
-    const other = (f.facts || []).filter((x) => !decisive.includes(x));
-    return `<details ${decisive.length ? "open" : ""}><summary><b>${esc(f.filename)}</b> <span class="muted small">${esc(f.title || f.content_type || "")}</span>
-        <span class="chip ${unread ? "requested" : ""}">${esc(f.read_status || "stored")}</span>
-        ${f.fields != null ? `<span class="muted small">${num(f.fields)} field(s) · ${num((f.facts || []).length + (f.roles || []).length)} fact(s)</span>` : ""}</summary>
-      ${decisive.length ? `<ul class="facts">${decisive.map(factLine).join("")}</ul>` : ""}
-      ${(f.roles || []).length ? `<div class="small" style="margin-left:16px">Persons named: ${f.roles.map((r) => `<span class="chip">${esc(r)}</span>`).join(" ")}</div>` : ""}
-      ${other.length ? `<ul class="facts">${other.map(factLine).join("")}</ul>` : ""}
-      ${f.messages ? `<div class="small muted" style="margin-left:16px">${num(f.messages)} message(s): read as text, not interpreted by code</div>` : ""}
-      <div class="small muted" style="margin-left:16px">${esc(f.document_id || "")}</div></details>`;
-  };
-  $("s6").innerHTML = (s.documents.length ? s.documents.map((x) => `<div style="margin-bottom:10px"><div><code>${esc(x.transaction_id)}</code> <span class="chip">${esc(x.status)}</span>
-      <span class="muted small">${num(x.documents.length)} document(s)${x.facts_total != null ? ` · ${num(x.facts_total)} fact(s) read by code` : ""}</span></div>
-      ${x.documents.length ? x.documents.map(docBlock).join("") : `<span class="muted small">${esc(x.note || "no documents")}</span>`}
-      ${(x.unavailable || []).length ? `<div class="small warn">Not available: ${x.unavailable.map((u) => esc(u.reference + " (" + u.status + ")")).join("; ")}</div>` : ""}</div>`).join("")
-    : '<span class="muted">No documents received yet.</span>')
-    + `<p class="small muted">Read by code: ${num(s.llm_assessment.read_by_code)} document(s); unreadable by code (needs a vision read): ${num(s.llm_assessment.unreadable_by_code)}.
-       LLM assessment: <span class="chip">${esc(s.llm_assessment.status)}</span> The model is only needed for scans and images; it will return verbatim quotes, and code sets the proof level.</p>`;
-
-  // 7 proof
-  const t = s.thresholds, people = ui.showAllProof ? s.proof : s.proof.slice(0, 15);
-  $("s7").innerHTML = s.proof.length ? `<div class="small muted" style="margin-bottom:6px">Accuse only above both thresholds: suspicion at least ${pct(t.accuse_min_probability)} and proof level at least ${esc(t.accuse_min_proof_level)}.
-      A person on the ledger lines may only be doing their job; without a requested document the proof level stays 0.</div>
-    <table><thead><tr><th>Person</th><th>Case</th><th>Suspicion</th><th>Proof level and why</th><th>Status</th></tr></thead><tbody>
-    ${people.map((p) => `<tr><td><b>${esc(p.person)}</b><div class="small muted">employee ${esc(p.employee_number)}</div><div class="small muted">${esc(p.role || "")}</div></td>
-      <td class="reason"><span class="small">${esc(p.case_id)} ${esc(p.case_title)}</span></td>
-      <td><b>${pct(p.probability)}</b>${bar(p.probability, t.accuse_min_probability)}${p.proof_steps.length ? calc(p.calculation) : ""}</td>
-      <td><span class="levels">${[1, 2, 3, 4].map((i) => `<i class="${p.proof_level >= i ? "f" : ""}"></i>`).join("")}</span><b>${esc(p.proof_level)}</b> · ${esc(LEVELS[p.proof_level] || "")}
-        ${p.proof_steps.length ? `<ul class="steps">${p.proof_steps.map((st) => `<li><span class="small"><b>Level ${esc(st.level)}.</b> ${esc(st.statement)}</span>
-            ${st.evidence.map((e) => `<div class="ev small"><q>${esc(e.quote.length > 150 ? e.quote.slice(0, 150) + "…" : e.quote)}</q> <span class="where">${esc(e.where)}</span></div>`).join("")}
-            ${st.evidence_total > st.evidence.length ? `<div class="small muted">and ${num(st.evidence_total - st.evidence.length)} more quote(s)</div>` : ""}
-            ${st.signals ? `<div class="small muted">${num(st.signals)} ledger signal(s) whose free-data test was refuted</div>` : ""}</li>`).join("")}</ul>` : ""}
-        ${p.proof_note ? `<div class="small warn">${esc(p.proof_note)}</div>` : ""}</td>
-      <td><span class="chip ${p.status === "ready_to_accuse" ? "proven" : ""}">${esc(p.status.replace(/_/g, " "))}</span>${p.cleared_reason ? `<div class="small muted">${esc(p.cleared_reason)}</div>` : ""}
-        ${p.draft ? `<details><summary class="small">Accusation draft (not sent)</summary>
-          <div class="small">Assembled by code. Sending needs the auditor's explicit go; this page has no button for it.</div>
-          <dl class="kv small"><dt>Name</dt><dd>${esc(p.draft.name)}</dd><dt>Employee ID</dt><dd>${esc(p.draft.employee_id)}</dd>
-            <dt>Entries</dt><dd>${p.draft.transaction_ids.map((e) => `<code>${esc(e)}</code>`).join(" ")}</dd>
-            <dt>Documents</dt><dd>${p.draft.document_ids.map((e) => `<code>${esc(e)}</code>`).join(" ")}</dd></dl>
-          <div class="draft">${esc(p.draft.reasoning)}</div></details>` : ""}</td></tr>`).join("")}
-    </tbody></table>
-    <div class="small muted" style="margin-top:6px">${num(s.proof_total)} person-case link(s). ${s.proof.length > 15 ? `<button data-allproof="1">${ui.showAllProof ? "Show the top 15" : "Show more"}</button>` : ""}</div>`
-    : '<span class="muted">No persons yet.</span>';
-
-  // 8 metrics
-  const m = s.metrics;
+function renderMetrics(s) {
+  const m = s.metrics, live = s.mode === "live", readonly = s.mode === "readonly";
   const tile = (label, value) => `<div class="tile"><b>${value}</b><span class="small muted">${label}</span></div>`;
-  $("s8").innerHTML = `<div class="tiles">
+  const body = `<div class="tiles">
     ${tile("units used of " + num(m.cap), num(m.units_used))}
     ${tile("units left", num(s.requests.remaining))}
     ${tile("open cases", num(m.open_cases))}
@@ -460,21 +762,83 @@ function render() {
   </div>
   ${curveBlock(s.curve)}
   <div class="small muted" style="margin-top:8px">Request ledger (${live || readonly ? "live" : "mock"}): ${s.requests.entries.length ? s.requests.entries.slice(-6).map((e) => `<span class="chip">${esc(e.event)} ${esc(e.transaction_id || e.employee_id || "")}</span>`).join(" ") : "empty"}</div>`;
+  section("sec-metrics", "sec:metrics", "Metrics and curve", `${num(m.units_used)} of ${num(m.cap)} unit(s) used · ${num(m.open_cases)} open and ${num(m.cleared_cases)} cleared case(s) · ${num(m.documents_received)} document(s) received`, body);
+}
+
+function render() {
+  if (!state) return;
+  const s = state, live = s.mode === "live", readonly = s.mode === "readonly";
+  loadUi(s);
+  $("dataset").textContent = s.dataset;
+  $("badge").textContent = live ? "LIVE" : readonly ? "READ ONLY" : s.rehearsal ? "REHEARSAL" : "MOCK";
+  $("badge").className = "badge " + (live ? "live" : readonly ? "ro" : "mock");
+  $("badge-note").textContent = live ? "Confirmed sends are real, counted requests."
+    : readonly ? "The real request ledger and the real documents. This server cannot send anything."
+    : s.rehearsal ? "Nothing leaves this machine. Requests are answered from the documents already on disk, from an empty ledger."
+    : "Nothing leaves this machine. Sends go to a mock with its own ledger.";
+
+  const inbox = renderInbox(s);
+  renderQueue(s); renderDocuments(s); renderProof(s); renderRules(s); renderData(s); renderInterfaces(s); renderMetrics(s);
+  section("sec-help", "sec:help", "How to read this page", "who proposes, who decides, what a number means", `<div class="small">
+    <p><b>You decide, the tool proposes.</b> The cards at the top are the only things that need you: a request for documents costs a unit and needs your approval; an accusation is sent by you alone, from your terminal.
+      Everything below the divider is the material behind the proposals; every line opens in place.</p>
+    <p><b>Suspicion is not proof.</b> Rules and statistics produce candidates, never verdicts. Suspicion is an open calculation (prior odds × named ratios) that only steers which document is asked for next.
+      Whether something is <b>proven</b> is computed by code from quoted documents: level 0 anomaly only, 1 control breach documented, 2 a document names the person, 3 the innocent explanation is refuted, 4 two independent sources agree.</p>
+    <p>A language model may read scans and argue the innocent explanation; it returns text and verbatim quotes, never a number. ${s.preliminary ? '<span class="warn">Likelihood ratios are counted on one practice company where a count exists and are first guesses elsewhere.</span>' : ""}</p></div>`);
+
+  // the flow bar: where things are, how many wait, what to do next
+  const k = inbox.counts, m = s.metrics, t = s.thresholds;
+  const proven = new Set(s.proof.filter((p) => p.proof_level >= t.accuse_min_proof_level).map((p) => p.employee_number || p.person)).size;
+  const stepLink = (href, key, label, n, cls) => `<a class="step ${cls || ""}" href="#${href}" data-jump="${key}">${label}${n == null ? "" : ` <b>${num(n)}</b>`}</a>`;
+  const waiting = k.gate + k.accuse + k.report + (k.request ? 1 : 0);
+  $("flow-row").innerHTML = stepLink("sec-inbox", "", "Your decisions", waiting, waiting ? "hot" : "")
+    + stepLink("sec-queue", "sec:queue", "Queue", s.queue_total) + stepLink("sec-docs", "sec:docs", "Documents", m.documents_received, s.llm_assessment.unreadable_by_code ? "alarm" : "")
+    + stepLink("sec-proof", "sec:proof", "Proof", s.proof_total) + stepLink("sec-rules", "sec:rules", "Rules", s.rules.length)
+    + stepLink("sec-data", "sec:data", "Data", null, (s.data.checks || []).some((c) => !c.ok) || !s.data.loaded ? "alarm" : "")
+    + stepLink("sec-ifaces", "sec:ifaces", "Interfaces") + stepLink("sec-metrics", "sec:metrics", "Metrics") + stepLink("sec-help", "sec:help", "Help")
+    + `<span class="nums"><span>units <b>${num(m.units_used)}</b> of ${num(m.cap)} used · <b>${num(s.requests.remaining)}</b> left</span>
+        <span>proven <b>${num(proven)}</b></span><span>ready to accuse <b>${num(m.persons_ready_to_accuse)}</b></span><span>open cases <b>${num(m.open_cases)}</b></span></span>`;
+  $("flow-next").innerHTML = `<b>Next step:</b> ${esc(inbox.next)}`;
+}
+
+function jump(key, id) {
+  if (key) { ui.open[key] = true; saveUi(); render(); }
+  const el = $(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 document.addEventListener("click", (event) => {
+  const link = event.target.closest("a[data-jump]");
+  if (link) { event.preventDefault(); return jump(link.dataset.jump, link.getAttribute("href").slice(1)); }
+  const summary = event.target.closest("summary");
+  if (summary && summary.parentElement.dataset.key) {      // remember what was opened, after the browser has toggled it
+    const box = summary.parentElement;
+    setTimeout(() => { ui.open[box.dataset.key] = box.open; saveUi(); }, 0);
+    return;
+  }
   const b = event.target.closest("button"); if (!b) return;
   if (b.dataset.switch) return void toggle(b.dataset.switch);
   if (b.dataset.confirm) { ui.confirming = b.dataset.confirm; return render(); }
   if (b.dataset.cancel) { ui.confirming = null; return render(); }
   if (b.dataset.send) return void send(b.dataset.send);
   if (b.dataset.usage) return void readUsage();
+  if (b.dataset.pinset) return render();
   if (b.dataset.budgetask) { ui.budgetConfirm = true; return render(); }
   if (b.dataset.budgetcancel) { ui.budgetConfirm = false; return render(); }
   if (b.dataset.budgetgo) return void releaseBudget();
   if (b.dataset.allqueue) { ui.showAllQueue = !ui.showAllQueue; return render(); }
   if (b.dataset.queuesort) { ui.queueSort = b.dataset.queuesort; return render(); }
   if (b.dataset.allproof) { ui.showAllProof = !ui.showAllProof; return render(); }
+  if (b.dataset.later) { ui.later[b.dataset.later] = true; ui.confirming = null; saveUi(); return render(); }
+  if (b.dataset.laterclear) { ui.later = {}; saveUi(); return render(); }
+  if (b.dataset.note) { ui.noted[b.dataset.note] = b.dataset.sig; saveUi(); return render(); }
+  if (b.dataset.noteall) {
+    document.querySelectorAll("button[data-note]").forEach((x) => { ui.noted[x.dataset.note] = x.dataset.sig; });
+    saveUi(); return render();
+  }
+  if (b.dataset.hold) { ui.held[b.dataset.hold] = true; saveUi(); return render(); }
+  if (b.dataset.unhold) { delete ui.held[b.dataset.unhold]; saveUi(); return render(); }
+  if (b.dataset.copy) return void copyText(b.dataset.copy, b.dataset.copywhat || "the command");
+  if (b.dataset.ask && window.ptAsk) return void window.ptAsk(b.dataset.ask);
 });
 document.addEventListener("input", (event) => {
   if (event.target.id === "pin") ui.pin = event.target.value;
@@ -482,15 +846,17 @@ document.addEventListener("input", (event) => {
     ui.budgetUnits = event.target.value; ui.budgetConfirm = false;
     const typed = ui.budgetUnits.trim(), max = state && state.budget ? state.budget.max_units : 0;
     const ask = document.querySelector("button[data-budgetask]");
-    const blocked = !state || state.mode === "readonly" || !state.budget || !state.budget.possible || !state.switches.cortea;
+    const blocked = !state || !!blocker(state) || !state.budget || !state.budget.possible;
     if (ask) ask.disabled = blocked || !(/^\d+$/.test(typed) && Number(typed) >= 1 && Number(typed) <= max);
   }
 });
+document.addEventListener("change", (event) => { if (event.target.id === "pin") render(); });
+window.addEventListener("pt-assistant-ready", () => render());
 
 refresh(true);
 setInterval(() => {
-  const active = document.activeElement && document.activeElement.id;
-  if (active === "pin" || active === "budget-units") return;
+  const active = document.activeElement;
+  if (active && (active.id === "pin" || active.id === "budget-units" || active.closest("#pt-assistant"))) return;
   refresh(false);
 }, 3000);
 </script>
