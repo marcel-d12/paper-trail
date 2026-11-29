@@ -390,6 +390,34 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
     suppliers are random in this generator, so "sequential invoice numbers" is no test. Price drift cannot be
     seen in invoice totals: every supplier has items cheap enough to fit any total.
 
+## What the final's first two hours taught (Sun 29 Nov, 09:00 to 11:00; it wins over everything below)
+- **Read the rare sentences of the correspondence first.** Every answer carries the mails around its entry; nine
+  in ten are routine templates. Laying all sentences side by side with names and numbers masked and reading the ones
+  that occur once or twice found, within minutes, what the proof table could not see: who asked for a payment to be
+  redirected, who asked for count totals to be raised, who wrote that nothing ships, who was asked for a capital
+  request that does not exist. Do this after every batch of answers.
+- **The clerk who keys is the trap, also when three payments go to one private account.** A requester had asked for
+  it in writing, in the correspondence of one of the three entries. A written request is the act of its sender; the
+  clerk stays undecided; the requester needs a document that ties the account to them (their personnel file is
+  proposed as the next request). The main session had called the clerk proven after reading his documents by hand
+  and took that back before the accusation was sent: read the mails of ALL entries of a scheme, not only the one
+  entry.
+- **New kinds get their row from the documents, with the innocent twin next to it:** costs moved into fixed assets
+  (twin: capital request on the voucher and assets in the register), a count raised on request (twin: a unit
+  correction decided openly, not judged), a sale without shipment (twin: a bill-and-hold contract). In all three a
+  person is responsible only with act AND own benefit: their own plan statement shows the target met by less than
+  what the act added. Statements come in kinds (booked sales, result of the period, stock variance of a site).
+- **A layout the practice case never used hides facts without any error:** personnel files without a first-level
+  heading (three people stayed "tied to nobody" until 09:16), tables inside PDFs (a contract that clears a case was
+  read as plain lines). `engine.doc_check` shows the symptom; reading one file by hand shows the cause.
+- **Every engine change during the final went through a worktree and the three gates**, and the Final's run was
+  rebuilt offline with the new code and compared link by link with the live run before the server was restarted.
+  Three restarts in two hours; each needs the new PIN.
+- A rebuild after every answer grew to half a minute at a hundred answers (three pure caches halved it); the page
+  received only the top 60 proposals, so a particular entry further down could not be released (now 500).
+- Budget mode with a limit per kind spends units on siblings of people already proven (the pay rule: 25 units, four
+  creators). After the first hour, name the entries to ask instead of releasing a budget.
+
 ## State on Sunday 05:00 (what the rest of the night added; it wins over the state of 02:00 below)
 - **On main since 02:00:** the cockpit hardened after the second assistant's audit (its 27 safety tests pass);
   `engine.pipeline --fresh` (runbook step 1); entries of one case that tie are proposed by entry number, so two
