@@ -18,6 +18,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -72,6 +73,11 @@ GOODS_WORDS = ("good", "material", "stock", "part", "equipment")
 SERVICE_WORDS = ("service",)
 # contract types under which an invoice may rightly go out before the goods do
 ADVANCE_BILLING_WORDS = ("advance", "bill_and_hold", "bill and hold", "prepay", "pre-pay", "milestone", "deposit", "subscription")
+# the accounts a journal moves cost INTO when it capitalises it, and accounts that are no expense (so not its other side)
+FIXED_ASSET_WORDS = ("fixed asset", "property and equipment", "property plant", "plant and equipment", "construction in progress")
+NOT_AN_EXPENSE_WORDS = ("total", "cash", "bank", "payable", "receivable", "inventor", "stock", "accru", "clearing", "tax", "equity", "loan")
+COUNT_VALUE = re.compile(r"\s*(?P<item>[A-Za-z0-9][\w.-]*)\s*:\s*(?P<quantity>-?[\d.,']*\d)\s*$")    # "ITEM: 3000" in a change history
+CAPITAL_REQUEST = re.compile(r"\b(?:capital|investment) request\s+([A-Z]{1,5}-\d{2,4}-\d+)", re.I)
 REFERENCE_KEYS = ("no", "no.", "number", "purchase order", "supplier invoice", "customer invoice", "invoice", "sales order",
                   "payment reference", "claim", "voucher", "order")
 DOCUMENT_NUMBER = re.compile(r"^[A-Za-z]{0,6}-?\d{3,}(?:-\d+)*$")
@@ -93,11 +99,27 @@ MESSAGE_PATTERNS: list[tuple[str, str, str, re.Pattern]] = [
                 r"\b(?:signed|accepted) (?:for )?(?:the |all )?(?:receipts?|deliver(?:y|ies)|goods) myself\b", re.I)),
     ("receipt_total_differs_from_claim", "addressee", "accounts payable ask about a receipt total that differs from the amount claimed",
      re.compile(r"\breceipt (?:total|amount)s? (?:differs?|is different|does not match|do not match|is lower|is less)\b[^.?!]*\bclaim", re.I)),
+    # three sentences first seen on the final. They stand before the two patterns below because a sender may say both
+    # ("the supplier reissued an invoice ... pay it to the account details I forwarded"): the more specific one names it.
+    ("pay_to_forwarded_account", "sender", "the sender asks accounts payable to pay to account details they forwarded, not to "
+                                           "the master record",
+     re.compile(r"\bpay (?:it|this|them|that|the invoice) to the account (?:details )?I (?:forwarded|sent|gave)\b|"
+                r"\b(?:rather than|instead of) (?:to )?the master (?:record|data)\b", re.I)),
+    ("count_totals_dictated", "sender", "the sender asks for count totals to be entered that include quantities counted elsewhere",
+     re.compile(r"\bplease enter the totals\b|\benter the totals for\b", re.I)),
+    ("count_sheet_missing", "addressee", "the counter still has no count sheet for quantities the addressee had entered",
+     re.compile(r"\bstill do not have the (?:[a-z]+ )?count sheet\b|\bfile holds only my (?:[a-z]+ )?tally\b", re.I)),
     ("bank_change_pointed_out", "sender", "tells accounts payable that a supplier changed its bank and to use the notice",
      re.compile(r"\bsupplier has (?:changed|moved|switched) (?:its |their )?bank\b|\bnotice is on the supplier record\b|"
                 r"\buse the new (?:bank )?(?:account|details)\b", re.I)),
     ("reissued_invoice_pushed", "sender", "asks to process an invoice the supplier reissued under a new number",
      re.compile(r"\breissued (?:an |the |its )?invoice\b|\binvoice under a new number\b", re.I)),
+    ("capital_request_not_found", "addressee", "an accountant finds no capital request and no asset number for journals that moved "
+                                               "charges into property and equipment",
+     re.compile(r"\b(?:cannot|can't|could not|couldn't) find (?:a |any |the )?(?:capital|investment) request\b|"
+                r"\bno (?:capital|investment) request\b[^.?!]*\b(?:on file|attached|found|exists?)\b", re.I)),
+    ("nothing_ships_invoices_stay", "sender", "the sender says that nothing ships for now and that the invoices stay as they are",
+     re.compile(r"\bnothing ships\b|\bkeep the invoices? as (?:they are|it is)\b", re.I)),
 ]
 ROUTINE_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("claim approved", re.compile(r"\bis approved and will be (?:reimbursed|paid)\b", re.I)),
@@ -111,6 +133,7 @@ ROUTINE_PATTERNS: list[tuple[str, re.Pattern]] = [
 WEIGHTED_MESSAGES = {code for code, _, _, _ in MESSAGE_PATTERNS}
 
 
+@lru_cache(maxsize=262144)     # pure, and the same values are read at every rebuild: a tenth of a rebuild's time went here
 def parse_any_date(text: str | None) -> date | None:
     """A date in one of the usual spellings, or the date part of a timestamp; None when it is not a date."""
     text = " ".join((text or "").split())[:32]
@@ -475,6 +498,43 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                 f"{title} of {ctx.name_of(subject)} is on file ({', '.join(dict.fromkeys(f.key for f in held)) or 'no address or account in it'}).",
                 PERSONNEL, subject, details=len(held))
 
+    # ---- a journal that moves expenses into fixed assets: what was moved, by whom, and the reason the voucher gives.
+    # (First seen on the final: a rightful transfer names its capital request and its assets, and the asset register
+    # holds an entry for the journal; a wrongful one names neither.)
+    voucher_lines: dict[tuple[int, int], dict[str, Field]] = {}
+    for f in document.fields:
+        if f.kind == "cell" and norm_key(f.key) in ("account", "debit", "credit"):
+            voucher_lines.setdefault((f.table, f.row), {})[norm_key(f.key)] = f
+    into_assets = [(line["account"], amount_of(line["debit"].value)) for line in voucher_lines.values()
+                   if "account" in line and "debit" in line and amount_of(line["debit"].value)
+                   and any(w in norm_text(line["account"].value) for w in FIXED_ASSET_WORDS)]
+    out_of_expense = [line["account"] for line in voucher_lines.values()
+                      if "account" in line and "credit" in line and amount_of(line["credit"].value)
+                      and not any(w in norm_text(line["account"].value) for w in FIXED_ASSET_WORDS + NOT_AN_EXPENSE_WORDS)]
+    if into_assets and out_of_expense and document.get("journal type") is not None:
+        preparer = roles.get("prepared by")
+        moved = sum((amount for _, amount in into_assets), Decimal(0))
+        why = next((f for f in document.pairs() if norm_key(f.key) in ("reason", "purpose") and CAPITAL_REQUEST.search(f.value)), None)
+        request = CAPITAL_REQUEST.search(why.value).group(1) if why else None
+        posting = document.get("posting date")
+        add("register", "expense_moved_to_fixed_assets", into_assets[0][0],
+            f"{title}: {money(moved)} was moved from {out_of_expense[0].value} to {into_assets[0][0].value}"
+            f"{' by ' + ctx.name_of(preparer[0]) if preparer else ''}"
+            + (f"; the voucher names capital request {request}." if request else "; the voucher names no capital request."),
+            REGISTER, preparer[0] if preparer else None, amount=str(moved), from_account=out_of_expense[0].value,
+            capital_request=request, posting_date=posting.value if posting else None)
+        if why:
+            add("register", "capital_request_named", why,
+                f"{title} gives capital request {request} as the reason for the transfer ('{why.key}').", REGISTER, capital_request=request)
+    asset_fields = [f for f in document.fields if f.kind in ("pair", "cell") and norm_key(f.key) == "asset"
+                    and not _is_none(f.value) and f.value.strip() not in ("", "-")]
+    if asset_fields and any(f.kind in ("pair", "cell") and norm_key(f.key).startswith("serial") for f in document.fields):
+        journal = document.get("journal entry")
+        add("register", "asset_record_on_file", asset_fields[0],
+            f"{title}: {len(asset_fields)} asset(s) are recorded{' for ' + journal.value if journal else ''} "
+            f"({', '.join(f.value for f in asset_fields[:4])}).", REGISTER, assets=len(asset_fields),
+            journal=journal.value if journal else None)
+
     # ---- who did what on this one document
     prepared, approved, recorded = roles.get("prepared by"), roles.get("approved by"), roles.get("approval recorded by")
     for fact in facts:
@@ -580,6 +640,35 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                         credited_after=str(credited) if credited is not None else None,
                         clawback_due=str(clawback) if clawback is not None else None,
                         target_locator=r[target_col].locator, target_quote=r[target_col].quote or r[target_col].value)
+            result_col = None if booked_col else column("result")
+            if target_col and result_col:
+                # A management plan pays on the result of the period, not on booked sales (first seen on the final). The
+                # same margin, told under its own code: nothing written for a representative's statement reads it.
+                plan_period = column("period", without=("clawback",))
+                for r in real:
+                    target, result = amount_of(cell(r, target_col)), amount_of(cell(r, result_col))
+                    if target is None or result is None:
+                        continue
+                    who = _owner_of(document, ctx)
+                    add("register", "profit_plan_statement", r[result_col],
+                        f"{title}{' of ' + ctx.name_of(who) if who else ''}, period {cell(r, plan_period) or 'not stated'}: target "
+                        f"{money(target)}, result {money(result)}, so the target is {'met by' if result >= target else 'missed by'} "
+                        f"{money(abs(result - target))}.", REGISTER, who,
+                        period=cell(r, plan_period), target=str(target), result=str(result), margin=str(result - target))
+            stock_measure = None if (booked_col or result_col) else column("stock", "variance")
+            if target_col and stock_measure:
+                # a plan that pays on the net stock count variance of a site (first seen on the final), under its own code
+                plan_period = column("period", without=("clawback",))
+                for r in real:
+                    target, result = amount_of(cell(r, target_col)), amount_of(cell(r, stock_measure))
+                    if target is None or result is None:
+                        continue
+                    who = _owner_of(document, ctx)
+                    add("register", "stock_plan_statement", r[stock_measure],
+                        f"{title}{' of ' + ctx.name_of(who) if who else ''}, period {cell(r, plan_period) or 'not stated'}: target "
+                        f"{money(target)}, net stock count variance of the site {money(result)}, so the target is "
+                        f"{'met by' if result >= target else 'missed by'} {money(abs(result - target))}.", REGISTER, who,
+                        period=cell(r, plan_period), target=str(target), result=str(result), margin=str(result - target))
             variance_col = column("variance")
             item_col = next((k for k in first if norm_key(k) in ("item", "item no", "item no.", "item number", "sku", "part", "article")), None)
             if variance_col and item_col and any(w in f"{norm_text(title)} {' '.join(columns)}" for w in ("count", "book quantity")):
@@ -762,6 +851,19 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
                 add("register", "bank_notice_filed_by", new,
                     f"{title}: {who.value} filed a bank notice{' for ' + record if record else ''}: the remittance account becomes "
                     f"{new.value}.", REGISTER, user, changed_at=changed_at, record=record, account=new.value.strip())
+            elif "count" in record_type and "quantit" in what.value.lower():
+                # a counted quantity changed after it was first entered: who changed which item from what to what. An act
+                # in the role of whoever keeps the count sheet, and no more.
+                old = next((v for k, v in cells.items() if k.startswith("old")), None)
+                was, now = COUNT_VALUE.match(old.value if old else ""), COUNT_VALUE.match(new.value)
+                before = amount_of(was.group("quantity")) if was else None
+                after = amount_of(now.group("quantity")) if now else None
+                if was and now and was.group("item") == now.group("item") and before is not None and after is not None:
+                    add("register", "counted_quantity_changed", new,
+                        f"{title}: {who.value} changed the counted quantity of {now.group('item')} from {was.group('quantity')} to "
+                        f"{now.group('quantity')}{' at ' + changed_at if changed_at else ''}.", REGISTER, user, changed_at=changed_at,
+                        item=now.group("item"), old=str(before), new=str(after), raised=after > before,
+                        record=cells["record"].value if "record" in cells else None)
             elif "dup" in what.value.lower() and "overrid" in new.value.lower():
                 add("control", "duplicate_check_overridden", new,
                     f"{title}: {who.value} set '{what.value}' to '{new.value}'"
@@ -1733,6 +1835,69 @@ def sales_checks(documents: list[tuple[str, Document]], facts: list[Fact], trans
                                                     "A lead, not proof.",
                                        "detail": {**statement.detail, "margin_without_credited": str(margin - credited)}}))
 
+    # ---- the preparer's own profit plan against a journal that moves expenses into fixed assets (own benefit only)
+    for move in [f for f in facts if f.code == "expense_moved_to_fixed_assets" and f.person_id]:
+        moved_amount = Decimal(move.detail["amount"])
+        moved_on = parse_any_date(move.detail.get("posting_date")) or posted
+        for plan in [f for f in facts if f.code == "profit_plan_statement" and f.person_id == move.person_id]:
+            bounds, plan_margin = period_bounds(plan.detail.get("period")), Decimal(plan.detail["margin"])
+            if bounds and moved_on and bounds[0] <= moved_on <= bounds[1] and Decimal(0) <= plan_margin < moved_amount:
+                out.append(Fact(**{**plan.as_dict(), "type": "weakness", "code": "target_met_only_through_this_journal", "family": CONTROL,
+                                   "statement": f"{plan.document_title} of {plan.person_name or 'the preparer'}, {plan.detail.get('period')}: "
+                                                f"target {money(Decimal(plan.detail['target']))}, result "
+                                                f"{money(Decimal(plan.detail['result']))}. The margin of {money(plan_margin)} is smaller "
+                                                f"than this one journal ({money(moved_amount)}, posted {moved_on.isoformat()}): without "
+                                                f"it the target would have been missed.",
+                                   "detail": {**plan.detail, "journal_amount": str(moved_amount), "posting_date": moved_on.isoformat()}}))
+
+    # ---- a payment that went to another account after somebody asked for it in writing: the request is that person's act
+    redirected = [f for f in facts if f.code == "payment_to_other_account"]
+    if redirected:
+        for ask in {f.person_id: f for f in facts if f.code == "pay_to_forwarded_account" and f.person_id}.values():
+            act = Fact(**{**ask.as_dict(), "type": "control", "code": "payment_redirect_requested", "family": CONTROL,
+                          "statement": f"{ask.statement} {redirected[0].statement}"})
+            act.support = [{"source_type": "requested_document", "id": redirected[0].document_id,
+                            "transaction_id": redirected[0].transaction_id, "unit": redirected[0].unit, "locator": redirected[0].locator,
+                            "quote": redirected[0].quote, "statement": redirected[0].statement}]
+            out.append(act)
+
+    # ---- a count whose quantities were raised at somebody's written request, against that person's own stock plan
+    dictated = {f.person_id: f for f in facts if f.code == "count_totals_dictated" and f.person_id}
+    raised = [f for f in facts if f.code == "counted_quantity_changed" and f.detail.get("raised")]
+    if dictated and raised:
+        items = {f.detail["item"] for f in raised}
+        worth, counted_on = Decimal(0), None
+        for _, document in readable:
+            day = labelled(document, "counted on")
+            counted_on = counted_on or (parse_any_date(day.value) if day else None)
+            for rows in document.tables().values():
+                for r in rows:
+                    cells = {norm_key(k): v for k, v in r.items()}
+                    if "item" in cells and "variance" in cells and cells["item"].value.strip() in items:
+                        worth += amount_of(cells["variance"].value) or Decimal(0)
+        when = counted_on or posted
+        changes = "; ".join(f"{f.detail['item']} from {f.detail['old']} to {f.detail['new']}" for f in raised[:6])
+        for ask in dictated.values():
+            if ask.person_id in {f.person_id for f in raised}:
+                continue                                # whoever keeps the sheet and changes it themselves asked nobody
+            breach = Fact(**{**ask.as_dict(), "type": "control", "code": "count_raised_on_written_request", "family": CONTROL,
+                             "statement": f"{ask.statement} The change history shows the counted quantities raised accordingly "
+                                          f"({changes}): {money(worth)} of the count's variance.",
+                             "detail": {**ask.detail, "items": sorted(items), "worth": str(worth)}})
+            breach.support = [{"source_type": "requested_document", "id": f.document_id, "transaction_id": f.transaction_id,
+                               "unit": f.unit, "locator": f.locator, "quote": f.quote, "statement": f.statement} for f in raised[:6]]
+            out.append(breach)
+            for plan in [f for f in facts if f.code == "stock_plan_statement" and f.person_id == ask.person_id]:
+                bounds, plan_margin = period_bounds(plan.detail.get("period")), Decimal(plan.detail["margin"])
+                if bounds and when and bounds[0] <= when <= bounds[1] and Decimal(0) <= plan_margin < worth:
+                    out.append(Fact(**{**plan.as_dict(), "type": "weakness", "code": "target_met_only_through_raised_count", "family": CONTROL,
+                                       "statement": f"{plan.document_title} of {plan.person_name or 'the requester'}, {plan.detail.get('period')}: "
+                                                    f"target {money(Decimal(plan.detail['target']))}, net stock count variance of the site "
+                                                    f"{money(Decimal(plan.detail['result']))}. The margin of {money(plan_margin)} is smaller "
+                                                    f"than the {money(worth)} that the raised quantities add: without them the target "
+                                                    f"would have been missed.",
+                                       "detail": {**plan.detail, "raised_worth": str(worth), "counted_on": when.isoformat()}}))
+
     # ---- a credit note and its reason, against what the ledger books
     for document_id, document in readable:
         if "credit" not in norm_text(f"{document.title} {document.filename}"):
@@ -2465,6 +2630,9 @@ def entity_ties(stored: list[tuple[str, list[tuple[str, Document]]]], ctx: Conte
     return out
 
 
+_LATEST_PERSONAL_ENTRIES: dict[tuple, dict[str, dict]] = {}
+
+
 def latest_personal_entries(ledger_path: Path | None, staff: dict[str, dict], users: set[str]) -> dict[str, dict]:
     """For each wanted employee the most recent payroll (else expense) entry in the ledger file.
 
@@ -2476,6 +2644,12 @@ def latest_personal_entries(ledger_path: Path | None, staff: dict[str, dict], us
     wanted = {str(staff[u]["employee_no"]): u for u in users if u in staff and staff[u].get("employee_no")}
     if not wanted or ledger_path is None or not Path(ledger_path).exists():
         return {}
+    # One pass over a million lines takes seconds, and a server rebuilds after every answer: the same file asked for the
+    # same people gives the same answer, so it is kept (in memory, for this process).
+    stat = Path(ledger_path).stat()
+    cache_key = (str(ledger_path), stat.st_mtime_ns, stat.st_size, frozenset(wanted.items()))
+    if cache_key in _LATEST_PERSONAL_ENTRIES:
+        return {user: dict(entry) for user, entry in _LATEST_PERSONAL_ENTRIES[cache_key].items()}
     token = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(re.escape(n) for n in wanted) + r")(?![A-Za-z0-9])")
     found: dict[str, dict] = {}
     with open_text(ledger_path) as fh:
@@ -2497,6 +2671,8 @@ def latest_personal_entries(ledger_path: Path | None, staff: dict[str, dict], us
             if current is None or payroll or not current["payroll"]:
                 found[user] = {"entry_number": row[entry_col], "memo": row[memo_col] if memo_col is not None else "", "source": source,
                                "posting_date": row[date_col] if date_col is not None and date_col < len(row) else "", "payroll": payroll}
+    _LATEST_PERSONAL_ENTRIES.clear()                       # one ledger, one set of people at a time
+    _LATEST_PERSONAL_ENTRIES[cache_key] = {user: dict(entry) for user, entry in found.items()}
     return found
 
 

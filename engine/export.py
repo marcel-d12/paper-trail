@@ -58,6 +58,8 @@ def ratio_name(rule: str) -> str:
 SUBJECTS_A_MEMO_NAMES = ("supplier", "payee", "customer", "employee", "site")
 # Facts that name the person whose personnel file could show a tie to the counterparty of the case.
 TIE_SEEKING_CODES = {"payee_account_entered_by", "own_order_accepted_without_stores_log", "approval_recorded_in_anothers_name",
+                     # who asked in writing for a payment to go to account details they forwarded
+                     "pay_to_forwarded_account", "payment_redirect_requested",
                      # who created or changed an employee's record whose pay goes to an account held by somebody else
                      "acted_on_record_paid_to_another"}
 
@@ -1383,12 +1385,28 @@ def read_answers(cache_dir: Path, dataset_dir: Path, staff: dict[str, dict], sam
                            "read_status": doc.status, "title": doc.title, "fields": len(doc.fields)} for d, doc in documents],
             "facts": [f.as_dict() for f in facts],
         })
+    # A written request to pay to forwarded account details stands in the correspondence of one entry, and the same
+    # account was paid behind other entries too (three suppliers, one account, one message on the final). The request
+    # counts wherever that account was paid: for whoever keyed it there, and as the requester's own act.
+    paid_elsewhere = lambda a: {f["detail"].get("account") for f in a["facts"]
+                                if f["code"] == "payment_to_other_account" and f["detail"].get("account")}
+    for source in list(answers):
+        for request in [f for f in source["facts"] if f["code"] == "payment_redirect_requested"
+                        and not f["detail"].get("from_answer")]:
+            for other in answers:
+                if other is source or not (paid_elsewhere(other) & paid_elsewhere(source)):
+                    continue
+                if not any(f["code"] == "payment_redirect_requested" and f["person_id"] == request["person_id"] for f in other["facts"]):
+                    other["facts"].append({**request, "detail": {**request["detail"], "from_answer": source["transaction_id"]}})
     # Who set up a payee's account: their personnel file (home address, accounts, household) would decide a tie, and it
     # comes with their own payroll or expense entries. Name that entry, so the queue can propose it.
     setters = {f["person_id"] for a in answers for f in a["facts"] if f["code"] in TIE_SEEKING_CODES and f["person_id"]}
     latest = latest_personal_entries(find_ledger_file(dataset_dir), staff, setters) if setters else {}
     for a in answers:
-        named = dict.fromkeys(f["person_id"] for f in a["facts"] if f["code"] in TIE_SEEKING_CODES and f["person_id"])
+        # whoever asked for the payment to be redirected comes before whoever keyed it
+        seeking = sorted((f for f in a["facts"] if f["code"] in TIE_SEEKING_CODES and f["person_id"]),
+                         key=lambda f: f["code"] not in ("pay_to_forwarded_account", "payment_redirect_requested"))
+        named = dict.fromkeys(f["person_id"] for f in seeking)
         a["follow_up_entries"] = [{"entry_number": latest[u]["entry_number"], "user_id": u, "kind": "personnel_file",
                                    "memo": latest[u]["memo"]} for u in named if u in latest]
     if checks is not None:

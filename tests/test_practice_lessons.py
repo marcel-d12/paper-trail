@@ -262,15 +262,19 @@ def test_goods_booked_by_the_stores_and_paid_on_terms_hold_even_with_mails_and_o
     assert early["explanation"]["outcome"] == proof.UNDECIDED and early["level"] == 2
 
 
-def test_rules_25_26_and_54_use_the_rows_they_belong_to_and_two_kinds_have_no_row_yet():
+def test_rules_25_26_and_54_use_the_rows_they_belong_to_and_one_kind_has_no_row_yet():
     facts = supplier_case(log="2026-01-10", logger="Example Person Three (U3)", terms="5 days", paid="2026-01-14")
     for rule in ("supplier_paid_within_days", "new_supplier_paid_within_days", "fast_payment"):
         assert row(proof.assess("U4", facts, rules=[rule]), "early_payment")["outcome"] == proof.HOLDS
     assert "payroll_without_reporting_line" in proof.PAYROLL_RULES
-    for rule, key in (("split_orders_cluster", "split_orders"), ("expense_moved_to_fixed_assets", "costs_to_fixed_assets")):
-        result = proof.assess("U4", [], rules=[rule])
-        assert row(result, key)["outcome"] == proof.UNDECIDED and "no row in the table yet" in row(result, key)["why"]
-        assert result["level"] == 0 and result["explanation"]["outcome"] == proof.UNDECIDED
+    result = proof.assess("U4", [], rules=["split_orders_cluster"])
+    assert row(result, "split_orders")["outcome"] == proof.UNDECIDED and "no row in the table yet" in row(result, "split_orders")["why"]
+    assert result["level"] == 0 and result["explanation"]["outcome"] == proof.UNDECIDED
+    # expenses moved into fixed assets got their row from the first answers of the final (tests/test_final_lessons.py):
+    # without a document it is undecided in its own words, and still decides nothing
+    result = proof.assess("U4", [], rules=["expense_moved_to_fixed_assets"])
+    assert row(result, "costs_to_fixed_assets")["outcome"] == proof.UNDECIDED and "no row in the table yet" not in row(result, "costs_to_fixed_assets")["why"]
+    assert result["level"] == 0 and result["explanation"]["outcome"] == proof.UNDECIDED
 
 
 # ---- 5: every claim line against its receipt, which is another document ------------------------------------------------
@@ -1414,7 +1418,8 @@ def test_a_record_type_no_check_knows_is_read_and_passes_without_a_judgement():
     facts = facts_of({"asset_record-1.html": ASSET_RECORD, "unknown_form-1.csv": "Record,Something never seen before\nColour,green\n"})
     assert not [f for f in facts if f.person_id or f.type in ("control", "link", "weakness")]
     with_order = facts_of({"purchase_order-1.csv": ORDER.format(category="goods", terms="15 days"), "asset_record-1.html": ASSET_RECORD})
-    assert codes(with_order) == codes(facts_of({"purchase_order-1.csv": ORDER.format(category="goods", terms="15 days")}))
+    # the one thing said about it names nobody and judges nothing: assets are on record (the row for journals into fixed assets reads it)
+    assert codes(with_order) - {"asset_record_on_file"} == codes(facts_of({"purchase_order-1.csv": ORDER.format(category="goods", terms="15 days")}))
     assert proof.assess("U1", facts, rules=["costs_to_fixed_assets"])["level"] == 0
 
 
