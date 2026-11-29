@@ -16,7 +16,11 @@ is fenced in:
 * only then ``SampleClient.request(..., approved_by_marcel=True)`` is called:
   the click on "Confirm and send" is Marcel's approval, one transaction ID at a time.
 
-There is no accusation endpoint in this version.
+An accusation can be sent from the page as well (``/api/send/accusation``), behind
+the same fence and two more bars: it must be the one draft the exporter wrote for
+a link that is ready to accuse, and the auditor types the person's employee
+number by hand. The page never sends one by itself, and no agent may: the path
+lies under ``/api/send/``, which the guard hook blocks for every agent command.
 
 Budget mode (``/api/send/budget``) is the same fence with one more bar: the
 auditor types a number of units. The server then sends the top entry of the
@@ -32,12 +36,18 @@ folder and never touches the real run file.
 ``--readonly`` shows the real request ledger and the real document cache with a
 transport that refuses every call: the page then tells the true state (what was
 requested, what the documents say, who is proven) and cannot send anything.
+
+``/api/ask`` and ``/api/assistant`` carry questions from the page to the assistant
+in the terminal and its answers back (``server.assistant``). They only append to
+and read files under ``data/<dataset>/assistant/``; a question is text, never a
+go for a send, and an answer is an explanation, never evidence.
 """
 
 from __future__ import annotations
 
 import hmac
 import json
+import re
 import secrets
 import shutil
 import threading
@@ -50,16 +60,19 @@ from engine import export as exporter
 from engine import priority
 from engine.config import load_config, request_cap
 from engine.env import env
-from sampling.client import HOST_FILE, PLACEHOLDER_SUFFIX, LiveTransport, MockTransport, SampleClient
-from server import sources
+from sampling.client import HOST_FILE, PLACEHOLDER_SUFFIX, LiveTransport, MockTransport, SampleClient, UnsupportedAccusation
+from server import assistant, sources
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PAGE = Path(__file__).resolve().parent / "cockpit.html"
+ASSISTANT_SCRIPT = Path(__file__).resolve().parent / "assistant.js"   # the question box, shared by the cockpit and the case files
 UI_DIST = Path(__file__).resolve().parent.parent / "ui" / "dist"  # the built investigation UI, served under /ui/
 UI_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
             ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".ico": "image/x-icon"}
 SEND_PATH = "/api/send/request"
 BUDGET_PATH = "/api/send/budget"
+ACCUSE_PATH = "/api/send/accusation"
+ACCUSE_PAUSE_SECONDS = 7.0   # between two accusations: the API refused the eleventh within a minute
 DERIVED = ("run.json", "documents.json", "accusation_drafts.json", "run_notes.json")  # what a rebuild writes
 
 
@@ -129,6 +142,11 @@ class Cockpit:
                                              "last": None, "seconds": None, "error": None}
         self._signature: tuple | None = None
         self.budget_report: dict | None = None
+        self._last_accusation = 0.0
+        try:
+            assistant.folder(self.dataset_dir).mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass                                     # no question box then; nothing else depends on it
         if self.rehearsal:
             self.refresh(wait=True)      # the queue of a rehearsal is ranked from its own empty ledger, not from the real one
 
@@ -360,6 +378,9 @@ class Cockpit:
                 links_by_case.setdefault(link["case_id"], []).append(link)
             for rank, item in enumerate(run["next_requests"], start=1):
                 case_id = case_of_entry.get(item["transaction_id"])
+                if case_id is None:                  # a follow-up asks an entry outside the case's own signals
+                    named = re.match(r"(C-\d+)\b", item.get("reason") or "")
+                    case_id = named.group(1) if named and named.group(1) in cases else None
                 open_links = [l for l in links_by_case.get(case_id, []) if l["status"] != "cleared"]
                 best = max(open_links, key=lambda l: l["suspicion"]["posterior_probability"], default=None)
                 queue.append({
@@ -398,11 +419,17 @@ class Cockpit:
                     steps.append({"level": step["level"], "statement": step["statement"],
                                   "evidence_total": len(step["evidence_ids"]), "signals": len(step["signal_ids"]),
                                   "evidence": [{"statement": e["statement"], "quote": e["source"]["quote"], "kind": e["kind"],
-                                                "where": f"{e['source']['id']}, {e['source']['locator']['unit']} {e['source']['locator']['value']}"}
+                                                "where": f"{e['source']['id']}, {e['source']['locator']['unit']} {e['source']['locator']['value']}",
+                                                "source": {"type": e["source"].get("source_type"), "id": e["source"]["id"],
+                                                           "unit": e["source"]["locator"]["unit"], "value": e["source"]["locator"]["value"],
+                                                           "tx": e["source"].get("transaction_id") or ""}}
                                                for e in shown]})
+                case = cases[link["case_id"]]
                 proof.append({
                     "person": person.get("name"), "employee_number": person.get("employee_number"), "role": person.get("role"),
-                    "case_id": link["case_id"], "case_title": cases[link["case_id"]]["title"],
+                    "person_id": link["person_id"], "case_kind": case.get("kind"), "case_summary": case.get("summary"),
+                    "case_amount": (case.get("amount") or {}).get("net"), "case_currency": (case.get("amount") or {}).get("currency"),
+                    "case_id": link["case_id"], "case_title": case["title"],
                     "probability": link["suspicion"]["posterior_probability"], "proof_level": link["proof_level"],
                     "status": link["status"], "cleared_reason": link["cleared_reason"],
                     "calculation": link["suspicion"], "proof_steps": steps, "proof_note": link.get("proof_note"),
@@ -417,6 +444,7 @@ class Cockpit:
             "preliminary": not self.config.get("calibrated", False), "config_note": self.config.get("_note", ""),
             "prior_odds": self.config["prior_odds"],
             "damage_exponent": self.config.get("damage_weight", {}).get("exponent", 0),
+            "schedule": self.config.get("schedule"), "now": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "switches": dict(self.switches),
             "interfaces": {
                 "cortea": {"on": self.switches["cortea"], "mode": self.mode,
@@ -444,6 +472,8 @@ class Cockpit:
                        "last_report": self.budget_report},
             "requests": {"cap": self.client.cap, "counted": len(counted), "remaining": self.client.remaining(),
                          "entries": self.ledger_entries()[-60:]},
+            "accused": [{"employee_id": e.get("employee_id"), "name": e.get("name"), "ts": e.get("ts")}
+                        for e in self.ledger_entries() if e.get("event") == "accusation_sent"],
             "documents": documents,
             "llm_assessment": {"status": "not run", "documents_read": 0,
                                "read_by_code": sum(1 for d in documents for f in d["documents"] if f.get("read_status") == "read"),
@@ -584,6 +614,44 @@ class Cockpit:
         finally:
             self.budget_lock.release()
 
+    def send_accusation(self, employee_number: Any, typed: Any, case_id: Any = None, pin: str | None = None) -> dict:
+        """One accusation, after every gate has passed. The caller is the auditor's click in the briefing, with the
+        person's employee number typed by hand. Only the exporter's own draft for a link that is ready can be sent."""
+        if self.mode == "readonly":
+            raise Refused(403, "This cockpit is read-only: it shows the real state and cannot send.")
+        if not self.switches["cortea"]:
+            raise Refused(409, "The Cortea interface is switched off.")
+        self._check_pin(pin)
+        number = str(employee_number or "").strip()
+        if not number or str(typed or "").strip() != number:
+            raise Refused(400, "To confirm, type the person's employee number exactly as the briefing shows it. Nothing was sent.")
+        self.refresh_if_stale(wait=True)             # the draft the click refers to must be the current one
+        stored = (self._json("accusation_drafts.json") or {}) if self._rebuilt("accusation_drafts.json") else {}
+        drafts = [d for d in stored.get("drafts", []) if str(d.get("employee_id")) == number and not d.get("probe")]
+        if case_id:
+            drafts = [d for d in drafts if d.get("case_id") == case_id]
+        if len(drafts) != 1:
+            raise Refused(409, f"Expected exactly one draft that is ready for employee number {number}"
+                               f"{' and case ' + str(case_id) if case_id else ''}, found {len(drafts)}. Nothing was sent.")
+        draft = drafts[0]
+        pause = ACCUSE_PAUSE_SECONDS - (time.time() - self._last_accusation)
+        if pause > 0:
+            raise Refused(429, f"Wait {pause:.0f} more second(s): the API refuses accusations in quick succession. Nothing was sent.")
+        with self.lock:
+            try:
+                answer = self.client.accuse(name=draft["name"], employee_id=number, transaction_ids=draft["transaction_ids"],
+                                            document_ids=draft["document_ids"], reasoning=draft["reasoning"], approved_by_marcel=True)
+            except UnsupportedAccusation as error:
+                raise Refused(409, f"Not sent: {error}") from error
+            except RuntimeError as error:            # already accused, or the approval gate of the client
+                raise Refused(409, f"Not sent: {error}") from error
+            except Exception as error:               # the network or the API: the ledger says whether it left
+                raise Refused(502, f"{type(error).__name__}: {error}") from error
+            self._last_accusation = time.time()
+        refreshed = self.refresh(wait=True)
+        return {"mode": self.mode, "name": draft["name"], "employee_id": number, "case_id": draft.get("case_id"),
+                "entries": len(draft["transaction_ids"]), "documents": len(draft["document_ids"]), "answer": answer, "refreshed": refreshed}
+
     def usage(self, pin: str | None = None) -> dict:
         if self.mode == "readonly":
             raise Refused(403, "This cockpit is read-only: it does not call the counted API.")
@@ -649,6 +717,10 @@ def make_handler(app: Cockpit):
                 return self._send(200, page.encode("utf-8"), "text/html")
             if path == "/api/state":
                 return self._send(200, app.state())
+            if path == "/api/assistant":
+                return self._send(200, assistant.thread(app.dataset_dir))
+            if path == "/assistant.js":
+                return self._send(200, ASSISTANT_SCRIPT.read_bytes(), "text/javascript")
             if path in ("/run.json", "/ui/run.json"):  # the UI asks for the run file next to its own page
                 run = app.run_file()
                 return self._send(200, run) if run else self._send(404, {"error": "No run file yet."})
@@ -666,7 +738,12 @@ def make_handler(app: Cockpit):
                     return self._send(404, {"error": "Not found."})
                 if not target.is_file():
                     return self._send(404, {"error": "The UI is not built. Run: cd ui && npm ci && npm run build"})
-                return self._send(200, target.read_bytes(), UI_TYPES.get(target.suffix, "application/octet-stream"))
+                raw = target.read_bytes()
+                if target.name == "index.html":      # the case files carry the same question box as the cockpit
+                    box = (f'<script>window.PT_SESSION = "{app.session_token}";</script>'
+                           '<script src="/assistant.js" defer></script>').encode("utf-8")
+                    raw = raw.replace(b"</body>", box + b"</body>", 1) if b"</body>" in raw else raw + box
+                return self._send(200, raw, UI_TYPES.get(target.suffix, "application/octet-stream"))
             return self._send(404, {"error": "Not found."})
 
         def do_POST(self) -> None:
@@ -690,8 +767,17 @@ def make_handler(app: Cockpit):
                     return self._send(200, app.send_request(str(body.get("transaction_id") or ""), body.get("pin")))
                 if path == BUDGET_PATH:
                     return self._send(200, app.send_budget(body.get("units"), body.get("pin")))
+                if path == ACCUSE_PATH:
+                    return self._send(200, app.send_accusation(body.get("employee_number"), body.get("typed"), body.get("case_id"), body.get("pin")))
                 if path == "/api/usage":
                     return self._send(200, app.usage(body.get("pin")))
+                if path == "/api/ask":
+                    try:
+                        stored = assistant.ask(app.dataset_dir, body.get("text"), body.get("context"),
+                                               mode="rehearsal" if app.rehearsal else app.mode)
+                    except ValueError as error:
+                        return self._send(400, {"error": str(error)})
+                    return self._send(200, {"id": stored["id"], **assistant.thread(app.dataset_dir)})
             except Refused as refusal:
                 return self._send(refusal.status, {"error": str(refusal)})
             return self._send(404, {"error": "Not found."})

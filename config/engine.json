@@ -52,6 +52,19 @@
     "final": 0,
     "default": 60
   },
+  "schedule": {
+    "_note": "Local times of the event day for the cockpit's timekeeper. 'requests_until' is the time by which document requests should be finished, so that accusations, the video and the form fit before the deadline; when the requests above the stop line would take longer at the measured pace, the timekeeper suggests budget mode, but only after 'hand_read_before_budget' answers were read one by one. A mock or a rehearsal has a clock of its own ('rehearsal_minutes' from its first request).",
+    "day": "2026-11-29",
+    "milestones": [
+      {"key": "start", "label": "the Final opens", "at": "09:00"},
+      {"key": "requests_until", "label": "requests finished", "at": "11:00"},
+      {"key": "freeze", "label": "feature freeze and video", "at": "11:30"},
+      {"key": "deadline", "label": "submission", "at": "14:00"}
+    ],
+    "minutes_per_request_default": 4,
+    "hand_read_before_budget": 5,
+    "rehearsal_minutes": 20
+  },
   "rule_parameters": {
     "fast_payment_min_early": 3,
     "fast_payment_tail": 0.001,

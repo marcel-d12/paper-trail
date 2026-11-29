@@ -35,6 +35,7 @@
   h1 { display: flex; align-items: center; gap: 12px; font-family: var(--display); font-size: 23px; font-weight: 700; margin: 0; letter-spacing: -.02em; }
   .brandmark { flex: none; color: var(--brand-ink); } .brandmark .trail { fill: var(--brand-accent); }
   .sub { color: var(--muted); }
+  a { color: var(--accent); text-underline-offset: 2px; }
   header .sub { color: var(--brand-muted); } header .sub b { color: var(--brand-ink); }
   header a.to-ui { margin-left: auto; font-weight: 600; color: var(--brand-accent); text-underline-offset: 3px; }
   /* The mode badge must be unmistakable on the band: amber MOCK, slate READ-ONLY, red LIVE, each with its word. */
@@ -155,6 +156,30 @@
   .mini { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
   .mini .t { min-width: 0; } .mini .t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty { padding: 18px; text-align: center; color: var(--muted); border: 1.5px dashed var(--line); border-radius: 10px; }
+  .card.time { border-left-color: var(--warn); }
+  .flow .clock { font-variant-numeric: tabular-nums; } .flow .clock.late { color: var(--bad); font-weight: 600; }
+  button.danger { background: var(--bad); border-color: var(--bad); color: #fffdf8; }
+
+  /* The briefing: one decision on one sheet, in the order an auditor reads it. */
+  #briefing { position: fixed; inset: 0; z-index: 500; background: rgb(8 12 26 / .72); overflow-y: auto; padding: 26px 18px 60px; }
+  #briefing[hidden] { display: none; }
+  #briefing .sheet { max-width: 1020px; margin: 0 auto; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 20px 60px rgb(0 0 0 / .45); padding: 6px 30px 26px; }
+  #briefing .bar { position: sticky; top: -26px; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 14px 0 10px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  #briefing .bar .from { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  #briefing .bar button { margin-left: auto; }
+  #briefing h3.q { font-family: var(--display); font-size: 30px; line-height: 1.15; font-weight: 700; margin: 18px 0 6px; letter-spacing: -.02em; }
+  #briefing .lead { font-size: 16px; max-width: 860px; }
+  #briefing .slide { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 14px; padding: 18px 0 4px; border-top: 1px solid var(--line); margin-top: 16px; }
+  #briefing .slide > .no { font-family: var(--display); font-size: 24px; font-weight: 700; color: var(--accent); }
+  #briefing .slide h4 { font-family: var(--display); font-size: 19px; font-weight: 600; margin: 2px 0 8px; }
+  #briefing .slide p { margin: 0 0 8px; max-width: 860px; }
+  #briefing .quote { margin: 6px 0 8px; padding: 7px 11px; border-left: 3px solid var(--accent); background: var(--panel); border-radius: 0 6px 6px 0; }
+  #briefing .quote q { font-size: 13.5px; } #briefing .quote a { font-size: 13px; white-space: nowrap; }
+  #briefing .check { list-style: none; padding: 0; margin: 6px 0; } #briefing .check li { margin: 0 0 5px; padding-left: 26px; position: relative; }
+  #briefing .check li::before { content: "☐"; position: absolute; left: 2px; top: -1px; font-size: 17px; color: var(--muted); }
+  #briefing .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
+  #briefing .sendbox { border: 1.5px solid var(--bad); border-radius: 10px; padding: 12px 14px; margin: 8px 0; max-width: 860px; }
+  #briefing .sendbox input[type=text] { width: 140px; font-size: 16px; }
 </style>
 </head>
 <body>
@@ -176,7 +201,7 @@
 </header>
 <div class="flow">
   <div class="row" id="flow-row"></div>
-  <div class="next" id="flow-next"></div>
+  <div class="next"><span id="flow-next"></span><span class="muted small clock" id="flow-clock"></span></div>
   <div id="flash"></div>
 </div>
 <main>
@@ -191,12 +216,13 @@
   <section id="sec-metrics"></section>
   <section id="sec-help"></section>
 </main>
+<div id="briefing" hidden><div class="sheet" id="briefing-sheet"></div></div>
 <script>
 "use strict";
 const SESSION = "__SESSION_TOKEN__";
 const ui = { confirming: null, showAllQueue: false, showAllProof: false, pin: "", busy: false, usage: null,
              budgetUnits: "", budgetConfirm: false, budgetBusy: false, queueSort: "priority",
-             open: {}, later: {}, noted: {}, held: {}, storeKey: null };
+             open: {}, later: {}, noted: {}, held: {}, storeKey: null, briefing: null, accuseTyped: {}, accuseCase: {}, tk: null };
 let state = null, lastJson = "";
 const LEVELS = ["anomaly only", "control breach documented", "a document names the person",
                 "innocent explanation refuted", "two independent sources agree"];
@@ -269,6 +295,23 @@ async function releaseBudget() {
     ui.budgetUnits = "";
   } catch (error) { flash("Budget not released: " + error.message, "err"); }
   ui.budgetBusy = false; await refresh(true);
+}
+
+async function accuse(key) {
+  if (ui.busy) return;
+  const ready = state.proof.filter((p) => String(p.employee_number || p.person) === key && p.status === "ready_to_accuse");
+  if (!ready.length) return;
+  const chosen = ready.find((p) => p.case_id === ui.accuseCase[key]) || ready[0];
+  ui.busy = true; render();
+  try {
+    const sent = await post("/api/send/accusation", { employee_number: chosen.employee_number, typed: (ui.accuseTyped[key] || "").trim(), case_id: chosen.case_id, pin: ui.pin });
+    const a = sent.answer || {};
+    const verdict = a.correct === true ? "The practice API answers: correct." : a.correct === false ? "The practice API answers: not established."
+      : a.status === "mock-accepted" ? "Recorded in the mock's own ledger; nothing left this machine." : (a.message ? String(a.message) : "Accepted; the result comes after the event.");
+    flash(`Accusation of ${sent.name} (employee ${sent.employee_id}) sent (${sent.mode}): ${sent.entries} entries and ${sent.documents} documents cited. ${verdict}`, a.correct === false ? "err" : "good");
+    delete ui.accuseTyped[key]; ui.briefing = null;
+  } catch (error) { flash("Accusation not sent: " + error.message, "err"); }
+  ui.busy = false; await refresh(true);
 }
 
 async function readUsage() {
@@ -388,6 +431,13 @@ function blocker(s) {
   if (s.requests.remaining <= 0) return "No unit left under the cap";
   return "";
 }
+// An accusation costs no unit, so the cap does not block it; everything else does.
+function accuseBlocker(s) {
+  if (s.mode === "readonly") return "Read-only view: this server cannot send";
+  if (!s.switches.cortea) return "Switch the Cortea interface on first";
+  if (s.mode === "live" && !ui.pin) return "Type the PIN from the server terminal first";
+  return "";
+}
 function sendControl(q, s, big) {
   const live = s.mode === "live", why = blocker(s);
   if (q.already_sent) return '<span class="chip">requested</span>';
@@ -404,6 +454,46 @@ function requestDetail(q, s) {
     <div class="small muted" style="margin-top:4px">score <b>${Number(q.priority).toFixed(2)}</b>${q.expected_persons != null && q.damage_weight != null ? ` = (${pct(q.expected_persons)}${q.optimism_bonus ? " + bonus " + pct(q.optimism_bonus) : ""}) × ${Number(q.damage_weight).toFixed(2)}` : ""}
       ${q.flagged_amount != null ? ` · flagged ${money(q.flagged_amount)} · expected loss ${money(q.probability * q.flagged_amount)}` : ""}</div>
     ${q.family ? `<div class="small muted">Kind of case: ${esc(q.family)} · <span class="chip ${q.family_evidence && q.family_evidence !== "untested" ? "requested" : ""}">${esc(q.family_evidence || "untested")}</span>${q.answers_held ? ` · this case was asked ${num(q.answers_held)} time(s)` : ""}</div>` : ""}`;
+}
+
+// ---- the timekeeper: how much time is left, and when to let the tool spend several units by itself ----------
+
+const hhmm = (d) => String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+const span = (minutes) => { const m = Math.max(0, Math.round(minutes)); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min` : `${m} min`; };
+function timekeeper(s, remaining) {
+  const sch = s.schedule;
+  if (!sch || !(sch.milestones || []).length) return null;
+  const now = new Date(), mock = s.mode === "mock";
+  const sends = (s.requests.entries || []).filter((e) => e.event === "sent" && e.ts).map((e) => new Date(e.ts.replace(/([+-]\d{2})(\d{2})$/, "$1:$2"))).filter((d) => !isNaN(d));
+  const gaps = [];
+  for (let i = 1; i < sends.length; i++) { const g = (sends[i] - sends[i - 1]) / 60000; if (g > 0.05 && g <= 20) gaps.push(g); }
+  gaps.sort((a, b) => a - b);
+  const pace = gaps.length >= 2 ? gaps[Math.floor(gaps.length / 2)] : Number(sch.minutes_per_request_default || 4);
+  const at = (m) => new Date(`${sch.day}T${m.at}:00`);
+  let until = null, label = "", waitingToStart = "";
+  if (mock) {                       // a rehearsal has a clock of its own: it starts with the first request
+    const minutes = Number(sch.rehearsal_minutes || 20);
+    if (sends.length) { until = new Date(sends[0].getTime() + minutes * 60000); label = `rehearsal clock, ${minutes} min from your first request`; }
+    else waitingToStart = `rehearsal clock: ${minutes} min for the requests, starting with your first one`;
+  } else {
+    const start = sch.milestones.find((m) => m.key === "start"), goal = sch.milestones.find((m) => m.key === "requests_until");
+    if (start && at(start) > now) waitingToStart = `${start.label} at ${start.at}, in ${span((at(start) - now) / 60000)}`;
+    if (goal) { until = at(goal); label = `${goal.label} by ${goal.at}`; }
+  }
+  const upcoming = mock ? [] : sch.milestones.map((m) => ({ ...m, when: at(m) })).filter((m) => m.when > now);
+  const finish = new Date(now.getTime() + remaining * pace * 60000);
+  const left = until ? (until - now) / 60000 : null;
+  const handRead = s.documents.length, minHand = Number(sch.hand_read_before_budget || 5);
+  return { now, pace, measured: gaps.length >= 2, until, label, left, finish, late: until != null && remaining > 0 && finish > until, waitingToStart, upcoming,
+           handRead, minHand, remaining };
+}
+function clockText(tk) {
+  if (!tk) return "";
+  const parts = [hhmm(new Date())];
+  if (tk.waitingToStart) parts.push(tk.waitingToStart);
+  else if (tk.until) parts.push(tk.left >= 0 ? `${span((tk.until - new Date()) / 60000)} left (${tk.label})` : `${span((new Date() - tk.until) / 60000)} over (${tk.label})`);
+  for (const m of tk.upcoming.filter((m) => m.key !== "start" && m.key !== "requests_until").slice(0, 2)) parts.push(`${m.label} ${m.at}`);
+  return " · " + parts.join(" · ");
 }
 
 // ---- the inbox: what needs the auditor ------------------------------------------------
@@ -463,14 +553,14 @@ function renderInbox(s) {
     groups.get(key).push(p);
   }
   const heldLines = [];
+  const accusedHere = new Set((s.accused || []).map((a) => String(a.employee_id)));
   for (const [key, list] of groups) {
     const ready = list.filter((p) => p.status === "ready_to_accuse");
-    if (!ready.length) continue;
+    if (!ready.length || accusedHere.has(key)) continue;        // one accusation per person: a second case adds nothing to the score
     const p0 = ready[0];
     if (ui.held[key]) { heldLines.push(`<span class="chip">${esc(p0.person)}</span> <button class="quiet" data-unhold="${esc(key)}">take up again</button>`); continue; }
     counts.accuse++;
     next = next || `Decide on the proposed accusation of ${p0.person}.`;
-    const command = `uv run python -m engine.accuse data/${s.dataset} --person ${p0.employee_number}`;
     cards.push(`<div class="card accuse"><div class="from">Case officer · proposes an accusation</div>
       <h3>Accuse ${esc(p0.person)}? <small>${esc(p0.role || "")} · employee ${esc(p0.employee_number)}</small></h3>
       ${ready.map((p) => `<div class="why">${squares(p.proof_level)}<b>proof level ${esc(p.proof_level)} of 4</b> · suspicion ${pct(p.probability)} · <span class="small">${esc(p.case_id)} ${esc(p.case_title)}</span>
@@ -479,12 +569,8 @@ function renderInbox(s) {
         ${fold("acc:steps:" + key + ":" + p.case_id, '<span class="small">The evidence chain, with the quoted passages</span>', proofSteps(p))}
         ${fold("acc:draft:" + key + ":" + p.case_id, '<span class="small">The accusation as it would be sent</span>', draftBlock(p))}
         ${calcFold("acc:calc:" + key + ":" + p.case_id, p.calculation)}</div>`).join("")}
-      ${fold("acc:how:" + key, '<span class="small">How it is sent</span>', `<div class="small">An accusation is scored and may be final, so this page has no send button. Read the draft, then run this in your terminal
-        (in the assistant's prompt: type an exclamation mark, then paste). Without <code>--send</code> it only shows the draft.</div>
-        <code class="cmd">${esc(command)} --send</code>`)}
-      <div class="acts"><a class="btn" href="${caseLink(p0)}" target="_blank" rel="noopener">Open the case file ↗</a>
-        <button class="primary" data-copy="${esc(command + " --send")}" data-copywhat="the send command for ${esc(p0.person)}">Copy the send command</button>
-        <button data-copy="${esc(command)}" data-copywhat="the command that shows the draft">Copy: show the draft only</button>
+      <div class="acts"><button class="primary big" data-briefing="accuse:${esc(key)}">Open the briefing and decide</button>
+        <a class="btn" href="${caseLink(p0)}" target="_blank" rel="noopener">Open the case file ↗</a>
         <button class="quiet" data-hold="${esc(key)}">Hold</button> ${askButton("the proposed accusation of " + p0.person + " (employee " + p0.employee_number + "), case " + p0.case_id)}</div></div>`);
   }
   // proven by documents but held back by the suspicion threshold: the auditor's judgement
@@ -548,6 +634,19 @@ function renderInbox(s) {
   }
 
   // requests: the planner's next proposal, and the ones behind it
+  const tkCard = (tk) => {
+    const units = Math.max(1, Math.min(tk.remaining, s.budget ? s.budget.max_units : tk.remaining, s.requests.remaining));
+    const untested = new Set(s.queue.filter((q) => !q.already_sent && !q.below_stop_line && (!q.family_evidence || q.family_evidence === "untested")).map((q) => q.family)).size;
+    const byHand = tk.handRead < tk.minHand;
+    return `<div class="card time"><div class="from">Timekeeper · ${byHand ? "one by one will not do, but read the first answers yourself" : "suggests budget mode"}</div>
+      <h3>${num(tk.remaining)} request(s) above the stop line take until about ${hhmm(tk.finish)}</h3>
+      <div class="why">At ${tk.measured ? "your pace of " : "an assumed "}${span(tk.pace)} per request. The goal is: ${esc(tk.label)} (${tk.left >= 0 ? span(tk.left) + " left" : span(-tk.left) + " over"}).
+        ${byHand ? `Read ${num(tk.minHand - tk.handRead)} more answer(s) by hand first (${num(tk.handRead)} of ${num(tk.minHand)} done): they show whether the reader and the proof table hold on this dataset. Then let the tool spend a budget.`
+                 : `Let the tool spend a budget of <b>${num(units)}</b> unit(s): it sends the top entry, reads the answer, re-ranks and repeats, and stops at the stop line. It requests documents only and never accuses anyone; the reports and proposals wait here for you.`}
+        ${untested ? `<div class="small muted">${num(untested)} kind(s) of case above the stop line have no answer yet: their first answers deserve your own eyes.</div>` : ""}</div>
+      <div class="acts">${byHand ? "" : `<button class="primary" data-budgetfill="${units}" ${blocker(s) ? `disabled title="${esc(blocker(s))}"` : ""}>Open budget mode with ${num(units)} unit(s)</button>`}
+        ${askButton("the timekeeper's advice (" + tk.remaining + " requests above the stop line, " + Math.round(tk.pace) + " min per request)")}</div></div>`;
+  };
   const byPriority = (a, b) => (b.follow_up ? 1 : 0) - (a.follow_up ? 1 : 0) || (a.below_stop_line ? 1 : 0) - (b.below_stop_line ? 1 : 0) || b.priority - a.priority;
   const open = [...s.queue].filter((q) => !q.already_sent).sort(byPriority);
   const waiting = open.filter((q) => !ui.later[q.transaction_id]), aside = open.filter((q) => ui.later[q.transaction_id]);
@@ -557,9 +656,12 @@ function renderInbox(s) {
         <span class="small muted"><code>${esc(q.transaction_id)}</code> · suspicion ${pct(q.probability)}${q.kind ? " · " + esc(q.kind.replace(/_/g, " ")) : ""}${q.below_stop_line ? " · below the stop line" : ""}</span></span>
       <span>${sendControl(q, s)} <button class="quiet" data-later="${esc(q.transaction_id)}">Later</button></span></div>
     ${fold("req:mini:" + q.transaction_id, '<span class="small muted">why, and what the answer should tell</span>', requestDetail(q, s))}`;
+  let tk = null;
   if (top && !top.below_stop_line) {
     counts.request = Math.max(waiting.filter((q) => !q.below_stop_line).length, s.stop && s.stop.requests_above != null ? s.stop.requests_above - aside.filter((q) => !q.below_stop_line).length : 0);
     next = next || (blocker(s) && !readonly ? blocker(s) + "." : `Approve or set aside the request for ${top.transaction_id}.`);
+    tk = timekeeper(s, counts.request);
+    if (tk && tk.late && !readonly) { counts.gate++; cards.push(tkCard(tk)); }
     cards.push(`<div class="card"><div class="from">Request planner · asks for ${esc(top.cost)} unit${top.follow_up ? " · follow-up on a case that is half proven" : ""}</div>
       <h3>Request the documents behind <code>${esc(top.transaction_id)}</code>? <small>${esc(top.case_id || "")}</small></h3>
       ${top.case_title ? `<div class="why"><b>${esc(top.case_title)}</b></div>` : ""}
@@ -570,7 +672,8 @@ function renderInbox(s) {
         ${top.documents_held ? `<span class="chip">${num(top.documents_held)} document(s) held</span>` : ""}
         <span class="chip">${num(s.requests.remaining)} unit(s) left</span></div>
       ${fold("req:top:" + top.transaction_id, '<span class="small">Why this entry, what the answer should tell, and how the suspicion is computed</span>', requestDetail(top, s))}
-      <div class="acts">${sendControl(top, s, true)} <button data-later="${esc(top.transaction_id)}">Later</button> ${askButton("the proposed request for entry " + top.transaction_id + ", case " + top.case_id + " (" + top.case_title + ")")}</div>
+      ${tk && !tk.late && tk.until ? `<div class="small muted">Timekeeper: at ${span(tk.pace)} per request the ${num(counts.request)} request(s) above the stop line are done by about ${hhmm(tk.finish)} (${esc(tk.label)}).</div>` : ""}
+      <div class="acts">${sendControl(top, s, true)} <button data-later="${esc(top.transaction_id)}">Later</button> <button data-briefing="request:${esc(top.transaction_id)}">Briefing</button> ${askButton("the proposed request for entry " + top.transaction_id + ", case " + top.case_id + " (" + top.case_title + ")")}</div>
       ${waiting.length > 1 ? fold("req:next", `<span><b>Next in line</b> <span class="muted small">${num(counts.request - 1)} more above the stop line</span></span>`,
           waiting.slice(1, 6).map((q, i) => miniRow(q, i + 2)).join("") + `<div class="small muted" style="margin-top:6px"><a href="#sec-queue" data-jump="sec:queue">Open the whole queue</a></div>`) : ""}
       ${budgetBox(s)}</div>`);
@@ -588,7 +691,7 @@ function renderInbox(s) {
   const need = counts.gate + counts.accuse + counts.request + counts.report;
   $("inbox").innerHTML = cards.join("") + (need ? "" : '<div class="empty">Nothing needs your decision right now.</div>');
   $("inbox-sub").textContent = need ? `${counts.accuse} accusation(s) · ${counts.report} report(s) · ${counts.request} request(s) above the stop line` : "";
-  return { counts, next: next || "Nothing needs your decision right now." };
+  return { counts, next: next || "Nothing needs your decision right now.", tk: tk || timekeeper(s, counts.request) };
 }
 
 function budgetBox(s) {
@@ -611,6 +714,75 @@ function budgetBox(s) {
       ${last ? `<div style="margin-top:4px">Last budget: ${num(last.units_used)} of ${num(last.units_released)} unit(s) used; stopped because: <b>${esc(last.stopped_because)}</b>.
           ${last.steps.map((st) => `<span class="chip">${esc(st.transaction_id)} → ${esc(st.outcome || st.status)}${st.proof_level ? ", proof level " + esc(st.proof_level) : ""}</span>`).join(" ")}</div>` : ""}
     </div>`, { force: running || ui.budgetConfirm });
+}
+
+// ---- the briefing: one decision on one sheet -------------------------------------------
+
+const sourceLink = (e) => (e.source && e.source.type ? `/source?${[["type", e.source.type], ["id", e.source.id], ["unit", e.source.unit], ["value", e.source.value], ["q", e.quote], ["tx", e.source.tx || ""]]
+  .map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&")}` : "");
+function renderBriefing(s) {
+  const box = $("briefing"), sheet = $("briefing-sheet");
+  if (!ui.briefing) { box.hidden = true; return; }
+  const cut = ui.briefing.indexOf(":"), kind = ui.briefing.slice(0, cut), id = ui.briefing.slice(cut + 1);
+  const live = s.mode === "live";
+  const slide = (no, title, body) => `<div class="slide"><div class="no">${no}</div><div><h4>${title}</h4>${body}</div></div>`;
+  const head = (from) => `<div class="bar"><span class="from">${from}</span><button data-briefing-close="1">Close · Esc</button></div>`;
+  let html = "";
+  if (kind === "accuse") {
+    const ready = s.proof.filter((p) => String(p.employee_number || p.person) === id && p.status === "ready_to_accuse");
+    if (!ready.length) { ui.briefing = null; box.hidden = true; return; }
+    const p0 = ready[0], chosen = ready.find((p) => p.case_id === ui.accuseCase[id]) || p0;
+    const typed = ui.accuseTyped[id] || "", why = accuseBlocker(s);
+    const command = `uv run python -m engine.accuse data/${s.dataset} --person ${p0.employee_number}`;
+    let n = 0;
+    html = head("Briefing · Case officer proposes an accusation") + `
+      <h3 class="q">Accuse ${esc(p0.person)}?</h3>
+      <div class="lead">${esc(p0.role || "")} · employee ${esc(p0.employee_number)} · ${num(ready.length)} case(s) at proof level ${esc(s.thresholds.accuse_min_proof_level)} or higher.
+        You decide whether this accusation is sent. A wrong one counts against us; the judges read the reasoning.</div>`
+      + ready.map((p) => slide(++n, `The case: ${esc(p.case_title)}`, `
+          <p>${squares(p.proof_level)}<b>proof level ${esc(p.proof_level)} of 4</b> · suspicion ${pct(p.probability)}${p.case_amount != null ? ` · flagged ${money(p.case_amount)} ${esc(p.case_currency || "")} net` : ""}${p.case_kind ? ` · ${esc(p.case_kind.replace(/_/g, " "))}` : ""}</p>
+          ${p.case_summary ? `<p class="small muted">${esc(p.case_summary)}</p>` : ""}`)
+        + slide(++n, "What the documents show", p.proof_steps.map((st) => `<p><b>Level ${esc(st.level)} · ${esc(LEVELS[st.level] || "")}.</b> ${esc(st.statement)}</p>
+            ${st.evidence.map((e) => `<div class="quote"><div class="small">${esc(e.statement)}</div><q>${esc(e.quote.length > 260 ? e.quote.slice(0, 260) + "…" : e.quote)}</q>
+              <div><span class="where">${esc(e.where)}</span>${sourceLink(e) ? ` · <a href="${sourceLink(e)}" target="_blank" rel="noopener">open the original, passage marked ↗</a>` : ""}</div></div>`).join("")}
+            ${st.evidence_total > st.evidence.length ? `<p class="small muted">and ${num(st.evidence_total - st.evidence.length)} more quote(s) in the case file</p>` : ""}`).join(""))
+        + slide(++n, "The innocent explanation", `${p.proof_steps.filter((st) => st.level === 3).map((st) => `<p>${esc(st.statement)}</p>`).join("") || '<p class="warn">No step says that the innocent explanation is refuted.</p>'}
+            ${p.proof_note ? `<p class="warn">${esc(p.proof_note)}</p>` : ""}
+            <ul class="check"><li>The act and the tie (or the contradiction) are on this same person.</li><li>Each of them rests on a document I opened, not on the ledger line alone.</li>
+              <li>The person is not merely doing the job the ledger line shows (an override in one's role is not guilt).</li></ul>`)
+        + slide(++n, "How strong the suspicion is", `<p>Suspicion ${pct(p.probability)} (threshold ${pct(s.thresholds.accuse_min_probability)}). It steered the requests; the proof level above is what carries the accusation.</p>${calc(p.calculation)}`)
+        + slide(++n, "The accusation as it would be sent", draftBlock(p))).join("")
+      + slide(++n, "Your decision", `<div class="sendbox">
+            <p><b>${live ? "This sends a real accusation to the counted API." : "Rehearsal: this goes to the mock; nothing leaves this machine."}</b>
+              ${live ? "It stands until it is withdrawn, and a wrong one counts against us." : "On the real case the same button sends the real accusation, after the PIN."}</p>
+            ${ready.length > 1 ? `<p>Case to cite (one accusation per person): ${ready.map((p) => `<label style="margin-right:12px"><input type="radio" name="accuse-case" value="${esc(p.case_id)}" ${p.case_id === chosen.case_id ? "checked" : ""}> ${esc(p.case_id)} ${esc(p.case_title)}</label>`).join("")}</p>` : ""}
+            <p>To confirm, type the employee number <b>${esc(p0.employee_number)}</b> here:
+              <input type="text" id="accuse-typed" inputmode="numeric" autocomplete="off" data-key="${esc(id)}" data-number="${esc(p0.employee_number)}" value="${esc(typed)}"></p>
+            <div class="acts"><button class="big danger" id="accuse-go" data-accuse="${esc(id)}" ${why || typed.trim() !== String(p0.employee_number) || ui.busy ? "disabled" : ""} title="${esc(why || "Type the employee number first")}">Send the accusation</button>
+              <button data-hold="${esc(id)}" data-briefing-close="1">Hold for now</button>
+              ${why ? `<span class="small warn">${esc(why)}.</span>` : ""}</div></div>
+          <div class="acts"><a class="btn" href="${caseLink(p0)}" target="_blank" rel="noopener">Open the full case file ↗</a>
+            ${askButton("the proposed accusation of " + p0.person + " (employee " + p0.employee_number + "), case " + p0.case_id)}</div>
+          ${live ? fold("acc:cli:" + id, '<span class="small muted">Send from the terminal instead</span>', `<div class="small">The same accusation can be sent from your own terminal (in the assistant's prompt: an exclamation mark, then paste). Without <code>--send</code> the command only shows the draft.</div>
+            <code class="cmd">${esc(command)} --send</code>`) : ""}`);
+  } else {
+    const q = s.queue.find((x) => x.transaction_id === id);
+    if (!q || q.already_sent) { ui.briefing = null; box.hidden = true; return; }
+    html = head("Briefing · Request planner asks for " + esc(q.cost) + " unit") + `
+      <h3 class="q">Spend ${esc(q.cost)} unit on <code>${esc(q.transaction_id)}</code>?</h3>
+      <div class="lead">${q.case_title ? `<b>${esc(q.case_title)}</b> · ` : ""}${squares(q.proof_level || 0)}proof level ${esc(q.proof_level || 0)} · suspicion ${pct(q.probability)} · ${num(s.requests.remaining)} unit(s) left${q.follow_up ? " · a follow-up on a case that is half proven" : ""}</div>`
+      + slide(1, "Why this entry", `<p>${esc(q.reason)}</p>${q.on_the_lines.length ? `<p class="small muted">On the ledger lines, may only be doing their job: ${esc(q.on_the_lines.join(", "))}</p>` : ""}`)
+      + slide(2, "What the answer should tell", `<p>${esc(q.expected)}</p>`)
+      + slide(3, "What we know about this kind of case", `<p>${q.family ? `${esc(q.family)}: ${esc(q.family_evidence || "untested")}.` : "No kind of case is recorded for this entry."}
+          ${q.answers_held ? ` This case was asked ${num(q.answers_held)} time(s) already.` : ""}${q.documents_held ? ` ${num(q.documents_held)} document(s) are held for it.` : ""}</p>
+          ${q.below_stop_line ? '<p class="warn">Below the stop line: the tool would not spend a unit here.</p>' : ""}`)
+      + slide(4, "The suspicion and the score", `<p>Suspicion ${pct(q.probability)} steers the order of requests; it is never proof.</p>${calc(q.calculation)}
+          <p class="small muted">score ${Number(q.priority).toFixed(2)}${q.expected_persons != null && q.damage_weight != null ? ` = (${pct(q.expected_persons)}${q.optimism_bonus ? " + bonus " + pct(q.optimism_bonus) : ""}) × ${Number(q.damage_weight).toFixed(2)}` : ""}${q.flagged_amount != null ? ` · flagged ${money(q.flagged_amount)}` : ""}</p>`)
+      + slide(5, "Your decision", `<div class="acts">${sendControl(q, s, true)} <button data-later="${esc(q.transaction_id)}" data-briefing-close="1">Later</button> ${askButton("the proposed request for entry " + q.transaction_id + ", case " + (q.case_id || "") + " (" + q.case_title + ")")}</div>`);
+  }
+  const keep = box.scrollTop, focused = document.activeElement && document.activeElement.id === "accuse-typed";
+  sheet.innerHTML = html; box.hidden = false; box.scrollTop = keep;
+  if (focused && $("accuse-typed")) { const f = $("accuse-typed"); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
 }
 
 // ---- everything behind it -----------------------------------------------------------
@@ -799,6 +971,10 @@ function render() {
     + `<span class="nums"><span>units <b>${num(m.units_used)}</b> of ${num(m.cap)} used · <b>${num(s.requests.remaining)}</b> left</span>
         <span>proven <b>${num(proven)}</b></span><span>ready to accuse <b>${num(m.persons_ready_to_accuse)}</b></span><span>open cases <b>${num(m.open_cases)}</b></span></span>`;
   $("flow-next").innerHTML = `<b>Next step:</b> ${esc(inbox.next)}`;
+  ui.tk = inbox.tk;
+  $("flow-clock").textContent = clockText(inbox.tk);
+  $("flow-clock").className = "muted small clock" + (inbox.tk && inbox.tk.late ? " late" : "");
+  renderBriefing(s);
 }
 
 function jump(key, id) {
@@ -815,7 +991,16 @@ document.addEventListener("click", (event) => {
     setTimeout(() => { ui.open[box.dataset.key] = box.open; saveUi(); }, 0);
     return;
   }
+  if (event.target.id === "briefing") { ui.briefing = null; return render(); }      // a click beside the sheet closes it
   const b = event.target.closest("button"); if (!b) return;
+  if (b.dataset.briefing) { ui.briefing = b.dataset.briefing; $("briefing").scrollTop = 0; return render(); }
+  if (b.dataset.briefingClose) ui.briefing = null;                                  // and the button's own action follows
+  if (b.dataset.accuse) return void accuse(b.dataset.accuse);
+  if (b.dataset.budgetfill) {
+    ui.budgetUnits = b.dataset.budgetfill; ui.budgetConfirm = false; ui.open["req:budget"] = true; saveUi(); render();
+    const field = $("budget-units"); if (field) field.scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
   if (b.dataset.switch) return void toggle(b.dataset.switch);
   if (b.dataset.confirm) { ui.confirming = b.dataset.confirm; return render(); }
   if (b.dataset.cancel) { ui.confirming = null; return render(); }
@@ -839,9 +1024,17 @@ document.addEventListener("click", (event) => {
   if (b.dataset.unhold) { delete ui.held[b.dataset.unhold]; saveUi(); return render(); }
   if (b.dataset.copy) return void copyText(b.dataset.copy, b.dataset.copywhat || "the command");
   if (b.dataset.ask && window.ptAsk) return void window.ptAsk(b.dataset.ask);
+  if (b.dataset.briefingClose) return render();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && ui.briefing && !(event.target.closest && event.target.closest("#pt-assistant"))) { ui.briefing = null; render(); }
 });
 document.addEventListener("input", (event) => {
   if (event.target.id === "pin") ui.pin = event.target.value;
+  if (event.target.id === "accuse-typed") {      // typing must not redraw the sheet; the button follows the typed number
+    const field = event.target; ui.accuseTyped[field.dataset.key] = field.value;
+    const go = $("accuse-go"); if (go) go.disabled = !!accuseBlocker(state) || field.value.trim() !== field.dataset.number || ui.busy;
+  }
   if (event.target.id === "budget-units") {      // typing must not redraw the page (the field would lose its focus)
     ui.budgetUnits = event.target.value; ui.budgetConfirm = false;
     const typed = ui.budgetUnits.trim(), max = state && state.budget ? state.budget.max_units : 0;
@@ -850,15 +1043,21 @@ document.addEventListener("input", (event) => {
     if (ask) ask.disabled = blocked || !(/^\d+$/.test(typed) && Number(typed) >= 1 && Number(typed) <= max);
   }
 });
-document.addEventListener("change", (event) => { if (event.target.id === "pin") render(); });
+document.addEventListener("change", (event) => {
+  if (event.target.id === "pin") render();
+  if (event.target.name === "accuse-case" && ui.briefing) { ui.accuseCase[ui.briefing.slice(ui.briefing.indexOf(":") + 1)] = event.target.value; render(); }
+});
 window.addEventListener("pt-assistant-ready", () => render());
 
 refresh(true);
+setInterval(() => { if (state && ui.tk) $("flow-clock").textContent = clockText(timekeeper(state, ui.tk.remaining)); }, 20000);
 setInterval(() => {
   const active = document.activeElement;
-  if (active && (active.id === "pin" || active.id === "budget-units" || active.closest("#pt-assistant"))) return;
+  if (active && (active.id === "pin" || active.id === "budget-units" || active.id === "accuse-typed" || active.closest("#pt-assistant"))) return;
   refresh(false);
 }, 3000);
 </script>
+<script>window.PT_SESSION = "__SESSION_TOKEN__";</script>
+<script src="/assistant.js" defer></script>
 </body>
 </html>
