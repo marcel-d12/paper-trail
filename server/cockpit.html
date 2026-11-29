@@ -299,18 +299,19 @@ async function releaseBudget() {
 
 async function accuse(key) {
   if (ui.busy) return;
-  const ready = state.proof.filter((p) => String(p.employee_number || p.person) === key && p.status === "ready_to_accuse");
-  if (!ready.length) return;
-  const chosen = ready.find((p) => p.case_id === ui.accuseCase[key]) || ready[0];
+  const ready = state.proof.filter((p) => personKey(p) === key && p.status === "ready_to_accuse");
+  const chosen = ready.find((p) => p.draft);
+  if (!chosen) return;
   ui.busy = true; render();
   try {
-    const sent = await post("/api/send/accusation", { employee_number: chosen.employee_number, typed: (ui.accuseTyped[key] || "").trim(), case_id: chosen.case_id, pin: ui.pin });
+    const sent = await post("/api/send/accusation", { employee_number: chosen.employee_number, typed: (ui.accuseTyped[key] || "").trim(),
+                                                      draft_sha256: chosen.draft.sha256, pin: ui.pin });
     const a = sent.answer || {};
     const verdict = a.correct === true ? "The practice API answers: correct." : a.correct === false ? "The practice API answers: not established."
       : a.status === "mock-accepted" ? "Recorded in the mock's own ledger; nothing left this machine." : (a.message ? String(a.message) : "Accepted; the result comes after the event.");
     flash(`Accusation of ${sent.name} (employee ${sent.employee_id}) sent (${sent.mode}): ${sent.entries} entries and ${sent.documents} documents cited. ${verdict}`, a.correct === false ? "err" : "good");
-    delete ui.accuseTyped[key]; ui.briefing = null;
-  } catch (error) { flash("Accusation not sent: " + error.message, "err"); }
+    ui.accuseTyped = {}; ui.briefing = null;
+  } catch (error) { ui.accuseTyped = {}; flash("Accusation not sent: " + error.message, "err"); }
   ui.busy = false; await refresh(true);
 }
 
@@ -357,6 +358,7 @@ function calc(c) {
 const calcFold = (key, c) => fold(key, '<span class="small">How this suspicion is computed</span>',
   calc(c) + '<div class="small muted">Odds = prior odds × each named ratio; probability = odds / (1 + odds). Suspicion steers which document is asked for next; it is never proof.</div>');
 
+const personKey = (p) => String(p.person_id || p.employee_number || p.person);
 const caseLink = (p) => `/ui/?${p.person_id ? "person=" + encodeURIComponent(p.person_id) + "&" : ""}case=${encodeURIComponent(p.case_id)}#cases`;
 // A note of the proof table says why a link is not higher: its first clause stays visible, the rest opens on a click.
 function noteFold(key, note) {
@@ -434,6 +436,7 @@ function draftBlock(p) {
 // Why a send button is disabled, in words the next-step line can use as well.
 function blocker(s) {
   if (s.mode === "readonly") return "Read-only view: this server cannot send";
+  if (ui.budgetBusy || (s.budget && s.budget.running)) return "A budget is being spent: wait for it, or switch the interface off to end it";
   if (!s.switches.cortea) return "Switch the Cortea interface on first";
   if (s.mode === "live" && !ui.pin) return "Type the PIN from the server terminal first";
   if (s.requests.remaining <= 0) return "No unit left under the cap";
@@ -565,7 +568,7 @@ function renderInbox(s) {
   // accusations: a person whose innocent explanation is refuted by documents
   const groups = new Map();
   for (const p of s.proof) {
-    const key = String(p.employee_number || p.person);
+    const key = personKey(p);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(p);
   }
@@ -573,7 +576,7 @@ function renderInbox(s) {
   const accusedHere = new Set((s.accused || []).map((a) => String(a.employee_id)));
   for (const [key, list] of groups) {
     const ready = list.filter((p) => p.status === "ready_to_accuse");
-    if (!ready.length || accusedHere.has(key)) continue;        // one accusation per person: a second case adds nothing to the score
+    if (!ready.length || accusedHere.has(String(ready[0].employee_number))) continue;   // one accusation per person: a second case adds nothing to the score
     const p0 = ready[0];
     if (ui.held[key]) { heldLines.push(`<span class="chip">${esc(p0.person)}</span> <button class="quiet" data-unhold="${esc(key)}">take up again</button>`); continue; }
     counts.accuse++;
@@ -753,10 +756,11 @@ function renderBriefing(s) {
   const head = (from) => `<div class="bar"><span class="from">${from}</span><button data-briefing-close="1">Close · Esc</button></div>`;
   let html = "";
   if (kind === "accuse") {
-    const ready = s.proof.filter((p) => String(p.employee_number || p.person) === id && p.status === "ready_to_accuse");
-    if (!ready.length) { ui.briefing = null; box.hidden = true; return; }
-    const p0 = ready[0], chosen = ready.find((p) => p.case_id === ui.accuseCase[id]) || p0;
-    const typed = ui.accuseTyped[id] || "", why = accuseBlocker(s);
+    const ready = s.proof.filter((p) => personKey(p) === id && p.status === "ready_to_accuse");
+    if (!ready.length) { ui.briefing = null; ui.accuseTyped = {}; box.hidden = true; return; }
+    const p0 = ready[0], withDraft = ready.find((p) => p.draft), draft = withDraft ? withDraft.draft : null;
+    const typed = ui.accuseTyped[id] || "";
+    const why = accuseBlocker(s) || (draft ? "" : "No draft is ready for this person") || (p0.employee_number ? "" : "The staff records give no employee number");
     const command = `uv run python -m engine.accuse data/${s.dataset} --person ${p0.employee_number}`;
     let n = 0;
     html = head("Briefing · Case officer proposes an accusation") + `
@@ -776,7 +780,9 @@ function renderBriefing(s) {
             <ul class="check"><li>The act and the tie (or the contradiction) are on this same person.</li><li>Each of them rests on a document I opened, not on the ledger line alone.</li>
               <li>The person is not merely doing the job the ledger line shows (an override in one's role is not guilt).</li></ul>`)
         + slide(++n, "How strong the suspicion is", `<p>Suspicion ${pct(p.probability)} (threshold ${pct(s.thresholds.accuse_min_probability)}). It steered the requests; the proof level above is what carries the accusation.</p>${calc(p.calculation)}`)
-        + slide(++n, "The accusation as it would be sent", draftBlock(p))).join("")
+        ).join("")
+      + slide(++n, "The accusation as it would be sent", draft ? `${(draft.case_ids || []).length > 1 ? `<p><b>One accusation for ${num(draft.case_ids.length)} cases of this person</b> (${draft.case_ids.map((c) => esc(c)).join(", ")}): the API takes one per person, and every proven case belongs in it.</p>` : ""}${draftBlock(withDraft)}`
+          : '<p class="warn">No draft is ready for this person.</p>')
       + slide(++n, "Your decision", !s.accuse_from_page ? `<div class="sendbox">
             <p><b>Nothing is sent from this page.</b> ${s.mode === "readonly" ? "This is the read-only view." : "On the counted API the send button stays off until you have confirmed it (cockpit.accuse_from_page_live in the config)."}
               To send, run this in your own terminal (in the assistant's prompt: an exclamation mark, then paste). Without <code>--send</code> it only shows the draft.</p>
@@ -787,10 +793,9 @@ function renderBriefing(s) {
         : `${ready.some((p) => p.image_quotes) ? '<p class="warn">Part of this rests on values a model read from an image. Open each of those originals before you send.</p>' : ""}<div class="sendbox">
             <p><b>${live ? "This sends a real accusation to the counted API." : "Rehearsal: this goes to the mock; nothing leaves this machine."}</b>
               ${live ? "It stands until it is withdrawn, and a wrong one counts against us." : "On the real case the same button sends the real accusation, after the PIN."}</p>
-            ${ready.length > 1 ? `<p>Case to cite (one accusation per person): ${ready.map((p) => `<label style="margin-right:12px"><input type="radio" name="accuse-case" value="${esc(p.case_id)}" ${p.case_id === chosen.case_id ? "checked" : ""}> ${esc(p.case_id)} ${esc(p.case_title)}</label>`).join("")}</p>` : ""}
             <p>To confirm, type the employee number <b>${esc(p0.employee_number)}</b> here:
               <input type="text" id="accuse-typed" inputmode="numeric" autocomplete="off" data-key="${esc(id)}" data-number="${esc(p0.employee_number)}" value="${esc(typed)}"></p>
-            <div class="acts"><button class="big danger" id="accuse-go" data-accuse="${esc(id)}" ${why || typed.trim() !== String(p0.employee_number) || ui.busy ? "disabled" : ""} title="${esc(why || "Type the employee number first")}">Send the accusation</button>
+            <div class="acts"><button class="big danger" id="accuse-go" data-accuse="${esc(id)}" ${why || !p0.employee_number || typed.trim() !== String(p0.employee_number) || ui.busy ? "disabled" : ""} title="${esc(why || "Type the employee number first")}">Send the accusation</button>
               <button data-hold="${esc(id)}" data-briefing-close="1">Hold for now</button>
               ${why ? `<span class="small warn">${esc(why)}.</span>` : ""}</div></div>
           <div class="acts"><a class="btn" href="${caseLink(p0)}" target="_blank" rel="noopener">Open the full case file ↗</a>
@@ -1023,10 +1028,10 @@ document.addEventListener("click", (event) => {
     setTimeout(() => { ui.open[box.dataset.key] = box.open; saveUi(); }, 0);
     return;
   }
-  if (event.target.id === "briefing") { ui.briefing = null; return render(); }      // a click beside the sheet closes it
+  if (event.target.id === "briefing") { ui.briefing = null; ui.accuseTyped = {}; return render(); }      // a click beside the sheet closes it
   const b = event.target.closest("button"); if (!b) return;
-  if (b.dataset.briefing) { ui.briefing = b.dataset.briefing; $("briefing").scrollTop = 0; return render(); }
-  if (b.dataset.briefingClose) ui.briefing = null;                                  // and the button's own action follows
+  if (b.dataset.briefing) { ui.briefing = b.dataset.briefing; ui.accuseTyped = {}; $("briefing").scrollTop = 0; return render(); }
+  if (b.dataset.briefingClose) { ui.briefing = null; ui.accuseTyped = {}; }         // and the button's own action follows
   if (b.dataset.accuse) return void accuse(b.dataset.accuse);
   if (b.dataset.settle) return void settle(b.dataset.settle);
   if (b.dataset.budgetfill) {
@@ -1060,14 +1065,14 @@ document.addEventListener("click", (event) => {
   if (b.dataset.briefingClose) return render();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && ui.briefing && !(event.target.closest && event.target.closest("#pt-assistant"))) { ui.briefing = null; render(); }
+  if (event.key === "Escape" && ui.briefing && !(event.target.closest && event.target.closest("#pt-assistant"))) { ui.briefing = null; ui.accuseTyped = {}; render(); }
 });
 document.addEventListener("input", (event) => {
   if (event.target.id === "pin") ui.pin = event.target.value;
   if (event.target.id === "accuse-typed") {      // typing must not redraw the sheet; the button follows the typed number
     const field = event.target; ui.accuseTyped[field.dataset.key] = field.value;
     const go = $("accuse-go");
-    if (go) { go.disabled = !!accuseBlocker(state) || field.value.trim() !== field.dataset.number || ui.busy; go.title = go.disabled ? (accuseBlocker(state) || "Type the employee number first") : ""; }
+    if (go) { go.disabled = !!accuseBlocker(state) || !field.dataset.number || field.value.trim() !== field.dataset.number || ui.busy; go.title = go.disabled ? (accuseBlocker(state) || "Type the employee number first") : ""; }
   }
   if (event.target.id === "budget-per-kind") { ui.budgetPerKind = event.target.value; ui.budgetConfirm = false; }
   if (event.target.id === "budget-units") {      // typing must not redraw the page (the field would lose its focus)
@@ -1080,7 +1085,6 @@ document.addEventListener("input", (event) => {
 });
 document.addEventListener("change", (event) => {
   if (event.target.id === "pin") render();
-  if (event.target.name === "accuse-case" && ui.briefing) { ui.accuseCase[ui.briefing.slice(ui.briefing.indexOf(":") + 1)] = event.target.value; render(); }
 });
 window.addEventListener("pt-assistant-ready", () => render());
 

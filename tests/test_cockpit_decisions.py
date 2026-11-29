@@ -51,16 +51,18 @@ def test_a_question_is_stored_with_its_context_and_the_answer_comes_back(tmp_pat
     question = thread["thread"][0]
     assert status == 200 and question["status"] == "waiting" and question["context"]["about"] == "entry TX-0001" and question["mode"] == "mock"
 
-    found = assistant.wait([app.dataset_dir], timeout=0)                                         # the terminal side picks it up at once
+    home = app.assistant_home                                # a mock keeps its own thread, apart from the real case
+    assert home == app.out_dir and not (app.dataset_dir / "assistant").exists()
+    found = assistant.wait([home], timeout=0)                                                    # the terminal side picks it up at once
     assert [q["id"] for q in found] == ["q-0001"]
-    assert assistant.thread(app.dataset_dir)["thread"][0]["status"] == "picked_up"
-    assistant.answer(app.dataset_dir, "q-0001", "Because its **suspicion** is highest.\n- one\n- two")
+    assert assistant.thread(home)["thread"][0]["status"] == "picked_up"
+    assistant.answer(home, "q-0001", "Because its **suspicion** is highest.\n- one\n- two")
     status, thread = call(base, "/api/assistant")
     assert thread["thread"][0]["status"] == "answered" and thread["thread"][0]["answers"][0]["text"].startswith("Because") and thread["open"] == 0
-    assert assistant.wait([app.dataset_dir], timeout=0) == []                                    # nothing open: the waiter keeps waiting
-    assert assistant.thread(app.dataset_dir)["listening"] is True                               # and the page can say that somebody listens
+    assert assistant.wait([home], timeout=0) == []                                               # nothing open: the waiter keeps waiting
+    assert assistant.thread(home)["listening"] is True                                          # and the page can say that somebody listens
     with pytest.raises(ValueError):
-        assistant.answer(app.dataset_dir, "q-0099", "an answer to a question nobody asked")
+        assistant.answer(home, "q-0099", "an answer to a question nobody asked")
 
 
 def test_a_question_sends_nothing_and_changes_no_ledger(tmp_path, serve):

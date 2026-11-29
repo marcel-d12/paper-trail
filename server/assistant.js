@@ -104,7 +104,7 @@
     st.textContent = state.listening ? "listening in the terminal" : open ? "busy or not listening: it answers when it is free" : "not listening right now: ask in the terminal";
     const html = state.thread.length ? state.thread.map((q) => `
         <div class="q">${esc(q.text)}</div>
-        <div class="meta">${esc((q.ts || "").slice(11, 16))}${describe(q.context || {}) ? " · " + esc(describe(q.context)) : ""} · ${q.status === "answered" ? "answered" : q.status === "picked_up" ? "picked up, being answered" : "received, waiting"}</div>
+        <div class="meta">${esc((q.ts || "").slice(11, 16))}${q.mode && q.mode !== "live" ? " · " + esc(q.mode) : ""}${describe(q.context || {}) ? " · " + esc(describe(q.context)) : ""} · ${q.status === "answered" ? "answered" : q.status === "picked_up" ? "picked up, being answered" : "received, waiting"}</div>
         ${q.answers.map((a) => `<div class="a">${rich(a.text)}</div>`).join("")}`).join("")
       : '<div class="hint">Nothing asked yet. The question goes to the assistant in your terminal together with what you are looking at (page, person, case), and the answer appears here. It can take a minute when the assistant is in the middle of something.</div>';
     if (html !== state.lastHtml) {
@@ -123,6 +123,8 @@
       const response = await fetch("/api/assistant", { cache: "no-store" });
       if (!response.ok) return;
       const data = await response.json();
+      if (data.disabled) { root.style.display = "none"; return; }       // a read-only server keeps no thread
+      root.style.display = "";
       state.thread = data.thread || []; state.listening = !!data.listening;
       render();
     } catch (error) { /* the server is restarting: the next poll tries again */ }
@@ -158,7 +160,7 @@
     if (el.classList.contains("launch")) return open();
     if (el.classList.contains("send")) return void send();
     const what = el.dataset.pa;
-    if (what === "close") { root.classList.remove("open"); return render(); }
+    if (what === "close") { root.classList.remove("open"); state.about = ""; return render(); }   // the next question starts without an old subject
     if (what === "noabout") { state.about = ""; return render(); }
     if (what === "off") { root.classList.remove("open"); root.classList.add("off"); write(OFF_KEY, "1"); return render(); }
     if (what === "copy") {
@@ -168,7 +170,7 @@
   });
   root.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); send(); }
-    if (event.key === "Escape") { root.classList.remove("open"); render(); }
+    if (event.key === "Escape") { root.classList.remove("open"); state.about = ""; render(); }
   });
 
   window.ptAsk = open;

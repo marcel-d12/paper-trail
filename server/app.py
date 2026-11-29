@@ -45,11 +45,13 @@ go for a send, and an answer is an explanation, never evidence.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import re
 import secrets
 import shutil
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -60,7 +62,8 @@ from engine import export as exporter
 from engine import priority
 from engine.config import load_config, request_cap
 from engine.env import env
-from sampling.client import HOST_FILE, PLACEHOLDER_SUFFIX, LiveTransport, MockTransport, SampleClient, UnsupportedAccusation
+from sampling.client import (HOST_FILE, PLACEHOLDER_SUFFIX, CapExceeded, LiveTransport, MockTransport, SampleClient,
+                             UnsupportedAccusation)
 from server import assistant, sources
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -73,6 +76,16 @@ SEND_PATH = "/api/send/request"
 BUDGET_PATH = "/api/send/budget"
 ACCUSE_PATH = "/api/send/accusation"
 ACCUSE_PAUSE_SECONDS = 7.0   # between two accusations: the API refused the eleventh within a minute
+PIN_ATTEMPTS = 8             # wrong PINs in a row before sending locks until the server is restarted (a new PIN)
+PROOF_ROWS = 60              # rows of the proof table sent to the page; nobody at proof level 3 or ready is ever cut
+MAX_BODY = 1_000_000
+
+
+def draft_digest(draft: dict) -> str:
+    """What an accusation would say, as one hash: the page shows a draft, and only that very draft may be sent."""
+    core = [draft.get("name"), str(draft.get("employee_id")), list(draft.get("transaction_ids") or []),
+            list(draft.get("document_ids") or []), draft.get("reasoning")]
+    return hashlib.sha256(json.dumps(core, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 DERIVED = ("run.json", "documents.json", "accusation_drafts.json", "run_notes.json")  # what a rebuild writes
 
 
@@ -146,10 +159,17 @@ class Cockpit:
         # Sending an accusation from the page is new (built in the night of 29 Nov): on the counted API it stays off
         # until the auditor has said yes and the config says so. A mock or a rehearsal always has it, to practise.
         self.accuse_from_page = self.mode == "mock" or (self.mode == "live" and bool((self.config.get("cockpit") or {}).get("accuse_from_page_live")))
-        try:
-            assistant.folder(self.dataset_dir).mkdir(parents=True, exist_ok=True)
-        except OSError:
-            pass                                     # no question box then; nothing else depends on it
+        self._pin_failures = 0
+        self.pin_lock = threading.Lock()
+        self._shown_drafts: dict[str, str] = {}      # employee number -> digest of the draft the page was last given
+        # The question box: a mock or a rehearsal keeps its own thread (so nothing practised shows up next to the
+        # real case), and a read-only server writes nothing at all.
+        self.assistant_home = self.out_dir
+        if self.mode != "readonly":
+            try:
+                assistant.folder(self.assistant_home).mkdir(parents=True, exist_ok=True)
+            except OSError:
+                pass                                 # no question box then; nothing else depends on it
         if self.rehearsal:
             self.refresh(wait=True)      # the queue of a rehearsal is ranked from its own empty ledger, not from the real one
 
@@ -259,6 +279,8 @@ class Cockpit:
 
     def refresh_if_stale(self, wait: bool = False) -> None:
         """Called on every state request: rebuild when an answer arrived (or anything else changed) since the last rebuild."""
+        if self.mode == "readonly":
+            return                       # a viewer: the files are shown as they are, nothing is written
         if (self.dataset_dir / exporter.INPUTS_FILE).exists() and self._state_signature() != self._signature:
             self.refresh(wait=wait)
 
@@ -278,7 +300,12 @@ class Cockpit:
         read_by_entry = {a["transaction_id"]: a for a in reading.get("answers", [])} if self._rebuilt("documents.json") else {}
         out = []
         for path in sorted(self.client.cache_dir.glob("*.json")):
-            stored = json.loads(path.read_text(encoding="utf-8"))
+            try:
+                stored = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue                 # being written right now, or torn: the next poll reads it
+            if not isinstance(stored, dict):
+                continue
             payload = stored.get("payload") or {}
             docs = payload.get("documents") if isinstance(payload, dict) else None
             read = read_by_entry.get(stored.get("transaction_id")) or {}
@@ -361,9 +388,14 @@ class Cockpit:
         thresholds = self.config["thresholds"]
         reading = (self._json("documents.json") or {}) if self._rebuilt("documents.json") else {}
         case_states = reading.get("cases", {})
-        drafts = {(d["case_id"], d["person_id"]): d
-                  for d in ((self._json("accusation_drafts.json") or {}).get("drafts", [])
-                            if self._rebuilt("accusation_drafts.json") else [])}
+        drafts: dict[tuple, dict] = {}
+        shown: dict[str, str] = {}
+        for d in ((self._json("accusation_drafts.json") or {}).get("drafts", []) if self._rebuilt("accusation_drafts.json") else []):
+            digest = draft_digest(d)
+            shown[str(d.get("employee_id") or "")] = digest
+            for covered in (d.get("case_ids") or [d.get("case_id")]):
+                drafts[(covered, d.get("person_id"))] = {**d, "sha256": digest, "case_ids": d.get("case_ids") or [d.get("case_id")]}
+        self._shown_drafts = shown
         layer_b = priority.settings(self.config)
         if run:
             thresholds = run["thresholds"]
@@ -414,7 +446,7 @@ class Cockpit:
                         k: cs.get(k) for k in ("status", "proof_level", "probability", "documents_held", "requested_entries")}})
             requested_cases.sort(key=lambda c: (c["status"] != "proven", -(c["proof_level"] or 0), c["case_id"]))
             evidence = {e["evidence_id"]: e for e in run["evidence"]}
-            for link in sorted(run["person_case_links"], key=lambda l: (-l["proof_level"], -l["suspicion"]["posterior_probability"])):
+            for link in sorted(run["person_case_links"], key=lambda l: (-l["proof_level"], -l["suspicion"]["posterior_probability"], l["case_id"])):
                 person = persons.get(link["person_id"], {})
                 steps = []
                 for step in link.get("proof_steps", []):
@@ -488,7 +520,7 @@ class Cockpit:
                                "read_by_code": sum(1 for d in documents for f in d["documents"] if f.get("read_status") == "read"),
                                "unreadable_by_code": sum(1 for d in documents for f in d["documents"]
                                                          if str(f.get("read_status", "")).startswith("unreadable"))},
-            "proof": proof[:60], "proof_total": len(proof), "thresholds": thresholds,
+            "proof": self._proof_rows(proof, thresholds), "proof_total": len(proof), "thresholds": thresholds,
             "metrics": {
                 "units_used": len(counted), "cap": self.client.cap,
                 "cases_total": notes.get("cases_total", cases_open + cases_cleared),
@@ -505,6 +537,14 @@ class Cockpit:
             },
         }
 
+    @staticmethod
+    def _proof_rows(proof: list[dict], thresholds: dict) -> list[dict]:
+        """The rows the page gets: everybody who is ready, accused or at the proof threshold, then the rest up to the limit."""
+        level = int(thresholds.get("accuse_min_proof_level", 3))
+        must = [p for p in proof if p["status"] in ("ready_to_accuse", "accused") or p["proof_level"] >= level]
+        rest = [p for p in proof if p not in must]
+        return must + rest[:max(0, PROOF_ROWS - len(must))]
+
     # ---- actions ----------------------------------------------------------------------
 
     def set_switch(self, interface: str, on: bool) -> dict:
@@ -516,7 +556,19 @@ class Cockpit:
         return dict(self.switches)
 
     def _check_pin(self, pin: str | None) -> None:
-        if self.mode == "live" and not (pin and self.pin and hmac.compare_digest(str(pin), self.pin)):
+        """Live mode only. A wrong PIN counts; after a few in a row sending locks until the server is restarted,
+        so that nothing on this machine can try all six digits."""
+        if self.mode != "live":
+            return
+        with self.pin_lock:
+            if self._pin_failures >= PIN_ATTEMPTS:
+                raise Refused(403, "Too many wrong PINs: sending is locked. Restart the server (it prints a new PIN).")
+            if pin and self.pin and hmac.compare_digest(str(pin), self.pin):
+                self._pin_failures = 0
+                return
+            if pin:                                  # an empty field is no attempt
+                self._pin_failures += 1
+                print(f"wrong PIN ({self._pin_failures} of {PIN_ATTEMPTS} before sending locks)", file=sys.stderr, flush=True)
             raise Refused(403, "Live mode needs the PIN printed in the server's terminal.")
 
     def send_request(self, transaction_id: str, pin: str | None = None) -> dict:
@@ -526,9 +578,13 @@ class Cockpit:
         if not self.switches["cortea"]:
             raise Refused(409, "The Cortea interface is switched off.")
         self._check_pin(pin)
+        if self.budget_lock.locked():
+            raise Refused(409, "A budget is being spent. Wait until it has finished, or switch the interface off to end it.")
         if transaction_id in self.client.counted_ids():
             raise Refused(409, "This entry was already requested; the stored answer is used.")
         self.refresh_if_stale(wait=True)  # the queue the click refers to must be the current one
+        if not self.switches["cortea"]:   # the rebuild takes time: the auditor's brake counts until the last moment
+            raise Refused(409, "The Cortea interface was switched off. Nothing was sent.")
         run = self._json("run.json") or {}
         item = next((r for r in run.get("next_requests", []) if r["transaction_id"] == transaction_id), None)
         if item is None:
@@ -539,11 +595,15 @@ class Cockpit:
         """Send one queue entry through the client, then rebuild the run file so the page and the ranking follow."""
         transaction_id = item["transaction_id"]
         with self.lock:
+            if not self.switches["cortea"]:
+                raise Refused(409, "The Cortea interface was switched off. Nothing was sent.")
             if transaction_id in self.client.counted_ids():
                 raise Refused(409, "This entry was already requested; the stored answer is used.")
             try:
                 answer = self.client.request([transaction_id], reason=item["reason"], expected=item["expected"],
                                              approved_by_marcel=True)
+            except CapExceeded as error:
+                raise Refused(409, f"The cap is reached: {error}") from error
             except Exception as error:
                 raise Refused(502, f"{type(error).__name__}: {error}") from error
         payload = answer.get(transaction_id)
@@ -564,7 +624,7 @@ class Cockpit:
         """The number the auditor typed: a whole number of units between 1 and the configured maximum."""
         maximum = int(priority.settings(self.config)["budget_max_units"])
         text = str(units).strip() if isinstance(units, (int, str)) and not isinstance(units, bool) else ""
-        if not text.isdigit() or not 1 <= int(text) <= maximum:
+        if not (text.isascii() and text.isdigit()) or not 1 <= int(text) <= maximum:
             raise Refused(400, f"Budget mode needs the number of units, typed by the auditor: a whole number from 1 to {maximum}.")
         return int(text)
 
@@ -588,7 +648,7 @@ class Cockpit:
         number = self._units(units)
         limit = None
         if per_kind not in (None, ""):
-            if not str(per_kind).strip().isdigit() or int(str(per_kind).strip()) < 1:
+            if not (str(per_kind).strip().isascii() and str(per_kind).strip().isdigit()) or int(str(per_kind).strip()) < 1:
                 raise Refused(400, "The limit per kind of case must be a whole number of at least 1, or empty for no limit.")
             limit = int(str(per_kind).strip())
         if not (self.dataset_dir / exporter.INPUTS_FILE).exists():
@@ -690,7 +750,8 @@ class Cockpit:
         self.refresh(wait=True)
         return {"employee_id": number, "name": waiting["name"], "stands": bool(standing), "answer": answer}
 
-    def send_accusation(self, employee_number: Any, typed: Any, case_id: Any = None, pin: str | None = None) -> dict:
+    def send_accusation(self, employee_number: Any, typed: Any, case_id: Any = None, pin: str | None = None,
+                        draft_sha256: Any = None) -> dict:
         """One accusation, after every gate has passed. The caller is the auditor's click in the briefing, with the
         person's employee number typed by hand. Only the exporter's own draft for a link that is ready can be sent."""
         if self.mode == "readonly":
@@ -704,18 +765,25 @@ class Cockpit:
         number = str(employee_number or "").strip()
         if not number or str(typed or "").strip() != number:
             raise Refused(400, "To confirm, type the person's employee number exactly as the briefing shows it. Nothing was sent.")
-        self.refresh_if_stale(wait=True)             # the draft the click refers to must be the current one
+        shown = self._shown_drafts.get(number)       # what the page was last given for this person, before any rebuild below
+        self.refresh_if_stale(wait=True)
+        if self.refresh_info.get("error"):           # the files on disk are older than the last answer: what the page shows may be refuted
+            raise Refused(409, "The run file could not be rebuilt after the last answer, so the draft on screen may be out of date. "
+                               f"Nothing was sent. ({self.refresh_info['error']})")
+        if not self.switches["cortea"]:
+            raise Refused(409, "The Cortea interface was switched off. Nothing was sent.")
         stored = (self._json("accusation_drafts.json") or {}) if self._rebuilt("accusation_drafts.json") else {}
-        drafts = [d for d in stored.get("drafts", []) if str(d.get("employee_id")) == number and not d.get("probe")]
-        if case_id:
-            drafts = [d for d in drafts if d.get("case_id") == case_id]
+        drafts = [d for d in stored.get("drafts", []) if str(d.get("employee_id") or "") == number and not d.get("probe")]
+        if case_id:                                  # one draft may cover several cases of the person
+            drafts = [d for d in drafts if case_id in (d.get("case_ids") or [d.get("case_id")])]
         if len(drafts) != 1:
             raise Refused(409, f"Expected exactly one draft that is ready for employee number {number}"
                                f"{' and case ' + str(case_id) if case_id else ''}, found {len(drafts)}. Nothing was sent.")
         draft = drafts[0]
-        pause = ACCUSE_PAUSE_SECONDS - (time.time() - self._last_accusation)
-        if pause > 0:
-            raise Refused(429, f"Wait {pause:.0f} more second(s): the API refuses accusations in quick succession. Nothing was sent.")
+        seen = str(draft_sha256).strip() if draft_sha256 else shown
+        if seen and seen != draft_digest(draft):
+            raise Refused(409, "The draft changed since it was shown (a new answer arrived or the run was rebuilt). "
+                               "Nothing was sent: open the briefing again and read the draft as it is now.")
         earlier = [a for a in self.accusations() if a["employee_id"] == number]
         if any(a["accepted"] and a["answer"] is None for a in earlier):
             raise Refused(409, f"An accusation of employee {number} left this machine and no answer was recorded: it may stand. "
@@ -723,6 +791,12 @@ class Cockpit:
         if any(a["accepted"] for a in earlier):
             raise Refused(409, f"Employee {number} was already accused through this ledger. Nothing was sent.")
         with self.lock:
+            if not self.switches["cortea"]:
+                raise Refused(409, "The Cortea interface was switched off. Nothing was sent.")
+            pause = ACCUSE_PAUSE_SECONDS - (time.monotonic() - self._last_accusation)
+            if self._last_accusation and pause > 0:
+                raise Refused(429, f"Wait {pause:.0f} more second(s): the API refuses accusations in quick succession. Nothing was sent.")
+            self._last_accusation = time.monotonic()         # also when the call fails: the API saw an attempt
             try:
                 answer = self.client.accuse(name=draft["name"], employee_id=number, transaction_ids=draft["transaction_ids"],
                                             document_ids=draft["document_ids"], reasoning=draft["reasoning"], approved_by_marcel=True,
@@ -733,7 +807,6 @@ class Cockpit:
                 raise Refused(409, f"Not sent: {error}") from error
             except Exception as error:               # the network or the API: the ledger says whether it left
                 raise Refused(502, f"{type(error).__name__}: {error}") from error
-            self._last_accusation = time.time()
         status = answer.get("http_status") if isinstance(answer, dict) else None
         if isinstance(status, int) and status >= 400:        # the API did not take it: it does not stand, and it may be sent again
             detail = answer.get("message") or answer.get("detail") or answer.get("error") or answer
@@ -756,6 +829,9 @@ class Cockpit:
             return self.client.transport.usage()
         except Exception as error:
             raise Refused(502, f"{type(error).__name__}: {error}") from error
+
+
+NO_FRAMING = {"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'"}
 
 
 def make_handler(app: Cockpit):
@@ -806,11 +882,13 @@ def make_handler(app: Cockpit):
             path = self.path.split("?", 1)[0]
             if path == "/":
                 page = PAGE.read_text(encoding="utf-8").replace("__SESSION_TOKEN__", app.session_token)
-                return self._send(200, page.encode("utf-8"), "text/html")
+                return self._send(200, page.encode("utf-8"), "text/html", NO_FRAMING)
             if path == "/api/state":
                 return self._send(200, app.state())
             if path == "/api/assistant":
-                return self._send(200, assistant.thread(app.dataset_dir))
+                if app.mode == "readonly":           # a viewer keeps no thread and writes none
+                    return self._send(200, {"thread": [], "listening": False, "open": 0, "disabled": True})
+                return self._send(200, assistant.thread(app.assistant_home))
             if path == "/assistant.js":
                 return self._send(200, ASSISTANT_SCRIPT.read_bytes(), "text/javascript")
             if path in ("/run.json", "/ui/run.json"):  # the UI asks for the run file next to its own page
@@ -835,7 +913,8 @@ def make_handler(app: Cockpit):
                     box = (f'<script>window.PT_SESSION = "{app.session_token}";</script>'
                            '<script src="/assistant.js" defer></script>').encode("utf-8")
                     raw = raw.replace(b"</body>", box + b"</body>", 1) if b"</body>" in raw else raw + box
-                return self._send(200, raw, UI_TYPES.get(target.suffix, "application/octet-stream"))
+                return self._send(200, raw, UI_TYPES.get(target.suffix, "application/octet-stream"),
+                                  NO_FRAMING if target.name == "index.html" else None)
             return self._send(404, {"error": "Not found."})
 
         def do_POST(self) -> None:
@@ -846,6 +925,8 @@ def make_handler(app: Cockpit):
                 return self._send(403, {"error": "Missing or wrong session token; use the cockpit page."})
             try:
                 length = int(self.headers.get("Content-Length") or 0)
+                if not 0 <= length <= MAX_BODY:
+                    raise ValueError("the body is too large")
                 body = json.loads(self.rfile.read(length) or b"{}") if length else {}
                 if not isinstance(body, dict):
                     raise ValueError("body must be a JSON object")
@@ -860,18 +941,21 @@ def make_handler(app: Cockpit):
                 if path == BUDGET_PATH:
                     return self._send(200, app.send_budget(body.get("units"), body.get("pin"), body.get("per_kind")))
                 if path == ACCUSE_PATH:
-                    return self._send(200, app.send_accusation(body.get("employee_number"), body.get("typed"), body.get("case_id"), body.get("pin")))
+                    return self._send(200, app.send_accusation(body.get("employee_number"), body.get("typed"), body.get("case_id"),
+                                                               body.get("pin"), body.get("draft_sha256")))
                 if path == "/api/usage":
                     return self._send(200, app.usage(body.get("pin")))
                 if path == "/api/accusations/settle":
                     return self._send(200, app.settle_accusation(body.get("employee_number"), body.get("pin")))
                 if path == "/api/ask":
+                    if app.mode == "readonly":
+                        return self._send(403, {"error": "This cockpit is read-only: it stores no question. Ask in the terminal."})
                     try:
-                        stored = assistant.ask(app.dataset_dir, body.get("text"), body.get("context"),
-                                               mode="rehearsal" if app.rehearsal else app.mode)
+                        stored = assistant.ask(app.assistant_home, body.get("text"), body.get("context"),
+                                               mode="rehearsal" if app.rehearsal else app.mode, dataset=app.dataset)
                     except ValueError as error:
                         return self._send(400, {"error": str(error)})
-                    return self._send(200, {"id": stored["id"], **assistant.thread(app.dataset_dir)})
+                    return self._send(200, {"id": stored["id"], **assistant.thread(app.assistant_home)})
             except Refused as refusal:
                 return self._send(refusal.status, {"error": str(refusal)})
             return self._send(404, {"error": "Not found."})

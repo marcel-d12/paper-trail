@@ -26,6 +26,7 @@ from typing import Any, Iterable
 from urllib.parse import parse_qs, urlencode
 
 TYPES = ("requested_document", "free_file", "ledger")
+LEDGER_FILES = (".csv", ".csv.gz", ".tsv", ".tsv.gz", ".txt", ".txt.gz")
 KIND_LABEL = {"requested_document": "Requested document", "free_file": "Company record (free)", "ledger": "Ledger"}
 MARK_STYLE = ("<style>mark.pt-evidence{background:#bff3cf;outline:2px solid #1f6b4a;outline-offset:1px;"
               "border-radius:2px;padding:0 2px;color:inherit}</style>")
@@ -73,11 +74,18 @@ def resolve(source_type: str, source_id: str, *, dataset_dir: Path, cache_dir: P
         doc = received_documents(cache_dir).get(source_id)
         if not doc or not Path(doc["local_path"]).is_file():
             raise NotFound(f"the document {source_id} is not among the stored answers")
+        # a stored answer names its file; only files of the document stores are shown, whatever a cache file says
+        target = Path(doc["local_path"]).resolve()
+        stores = [Path(cache_dir).resolve(), (Path(__file__).resolve().parent.parent / "cache").resolve()]
+        if not any(store == target or store in target.parents for store in stores):
+            raise NotFound(f"the document {source_id} lies outside the document store")
         return {"path": Path(doc["local_path"]), "name": doc.get("filename") or source_id,
                 "content_type": doc.get("content_type") or "", "transaction_id": doc.get("transaction_id")}
     if source_type == "free_file":
         return {"path": _inside(Path(dataset_dir) / "records", source_id), "name": source_id, "content_type": "",
                 "transaction_id": None}
+    if not source_id.lower().endswith(LEDGER_FILES):          # the ledger is a table file, nothing else in the dataset folder
+        raise NotFound("not a ledger file")
     return {"path": _inside(Path(dataset_dir), source_id), "name": source_id, "content_type": "", "transaction_id": None}
 
 
