@@ -80,6 +80,24 @@ STOCK_RULES = {"inventory_adjustment", "stock_write_up"}
 # Kinds of case that have no row yet: no answered case shows what their documents look like. They stay undecided
 # with that said, rather than being decided by an invented test.
 NO_ROW_YET = {"split_orders_cluster": "split_orders", "expense_moved_to_fixed_assets": "costs_to_fixed_assets"}
+# Routine back-office / bookkeeping labels: an AP clerk prepares or approves hundreds of entries and does not
+# corroborate a name-only match against a namesake in an external company registry.
+ROUTINE_BOOKKEEPING_LABELS = {
+    "prepared by", "entered by", "posted by", "keyed by", "processed by",
+    "approved by", "checked by", "verified by", "reviewed by", "paid by",
+    "counted by", "signed by", "logged by", "changed by",
+}
+# Corporate / factoring / treasury words in an account holder name: a supplier's bank notice naming another corporate
+# entity (factor, parent treasury, trading company) is not by itself proof of diversion without a tie or second supplier.
+CORPORATE_HOLDER_WORDS = {
+    "llc", "ltd", "inc", "co", "corp", "corporation", "company", "limited", "gmbh", "plc", "ag", "sa", "bv", "lp", "llp", "kg", "se",
+    "factor", "factors", "factoring", "holding", "holdings", "treasury", "finance", "financial", "capital", "receivables", "group", "bank",
+}
+
+
+def _is_corporate_holder(name: str | None) -> bool:
+    tokens = set(re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).split())
+    return bool(tokens & CORPORATE_HOLDER_WORDS)
 EXONERATING_CODES = {DECLARED, "later_adjustment_recorded", "contract_on_file", "related_party_disclosed", "paid_on_contract_terms"} | RETURN_CODES
 RECEIPT_CODES = {"claim_exceeds_receipt", "same_receipt_claimed_twice", "amount_exceeds_policy_rate"}
 BREACH_SOURCE = {"duplicate_check_overridden": "the override records", "payee_account_entered_by_preparer": "the payee setup record",
@@ -343,7 +361,14 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     mine = [f for f in facts if is_mine(f)]
     with_code = lambda codes, pool=None: [f for f in (facts if pool is None else pool) if code(f) in codes]
 
-    breaches = [f for f in facts if _get(f, "type") == "control" and code(f) in BREACH_CODES]
+    confirmed_supplier_accounts = (
+        {(_get(f, "detail") or {}).get("account") for f in with_code({"new_account_held_by_supplier", "paid_account_held_by_supplier"})
+         if (_get(f, "detail") or {}).get("account")}
+        - {(_get(f, "detail") or {}).get("account") for f in with_code({"new_account_not_held_by_supplier", "paid_account_not_held_by_supplier"})
+           if (_get(f, "detail") or {}).get("account")}
+    )
+    breaches = [f for f in facts if _get(f, "type") == "control" and code(f) in BREACH_CODES
+                and not (code(f) == "payment_to_other_account" and (_get(f, "detail") or {}).get("account") in confirmed_supplier_accounts)]
     # A payment to an account that is not the supplier's own names nobody by itself; the document that shows it also
     # says who keyed that account by hand. That person carries the breach.
     keyed_in = {_get(f, "document_id") for f in mine if keyed_the_account(f)}
@@ -357,7 +382,13 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     # registry extract, undeclared, and who appeared on no document of the order was not responsible.
     by_name = [f for f in ties if code(f) == "person_named_as_owner"]
     acts = bool(acting or my_breaches)        # the person does something on the documents of this case (requests, accepts, prepares ...)
-    corroborated = bool(acts or with_code({DECLARED, DECLARED_LATE, "related_party_disclosed"}, mine))
+    non_routine_acting = [f for f in acting if str(_opt(f, "label") or "").strip().lower() not in ROUTINE_BOOKKEEPING_LABELS]
+    other_doc_corroboration = any(
+        _get(a, "document_id") != _get(b, "document_id")
+        for a in non_routine_acting + my_breaches
+        for b in by_name
+    )
+    corroborated = bool(other_doc_corroboration or with_code({DECLARED, DECLARED_LATE, "related_party_disclosed"}, mine))
     identity = [f for f in ties if f not in by_name] + (by_name if corroborated or len(by_name) < len(ties) else [])
     name_only = [] if identity else by_name
     # The approval of this entry carries this person's name but was recorded by somebody else: they did not approve it.
@@ -405,7 +436,11 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
             told = (f"{who} recorded the approval of this entry in the name of {whose}"
                     + (f" and entered the payee's account themselves" if entered else ""))
             own_entry = with_code({"approval_recorded_by_preparer", "approval_set_by_preparer"}, my_breaches)
-            if own_entry or identity:
+            if check == HOLDS:
+                decide("self_approval", UNDECIDED, "a written delegation covers the posting date (free register), but " + told
+                       + ". Whether the delegation covers that is not decided",
+                       forged + own_entry[:1] + entered[:1], blocks=True, follow_up="none")
+            elif own_entry or identity:
                 # Not an act in the role but a contradiction: the document names one approver, the record another hand.
                 # The practice API confirmed the one person for whom this was on file (7 of 8 entries).
                 decide("self_approval", REFUTED, told + (f", an entry {who} had prepared: the named approver did not approve it"
@@ -443,10 +478,21 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
                    "outside the workflow" if check == REFUTED else "the delegation check could not be made on the free data")
 
     if name_only:
-        decide("interest", UNDECIDED, f"{said(name_only, 1)} No declaration by {who} is on file, but {who} appears on no document "
-               "of the entry (not as requester, acceptor, preparer or approver): a name in a registry is not a tie by itself. On the "
-               "practice case such a person was not responsible", name_only[:1] + with_code(NOT_DECLARED, mine)[:1])
-    if identity:
+        why_name_only = (
+            f"{said(name_only, 1)} {who} appears only in a routine role on this entry, which does not verify that a "
+            "name-only entry in a registry is the same person"
+            if acting else
+            f"{said(name_only, 1)} No declaration by {who} is on file, but {who} appears on no document "
+            "of the entry (not as requester, acceptor, preparer or approver): a name in a registry is not a tie by itself. On the "
+            "practice case such a person was not responsible"
+        )
+        decide("interest", UNDECIDED, why_name_only, name_only[:1] + with_code(NOT_DECLARED, mine)[:1])
+    payroll_only = bool(rules & PAYROLL_RULES) and not (rules - PAYROLL_RULES)
+    payroll_foreign = with_code({"pay_account_held_by_other"})
+    payroll_elsewhere = payroll_foreign or with_code({"counterparty_account_is_employee_account"}, identity)
+    payroll_household = [f for f in with_code({"account_holder_lives_with_employee"})
+                         if subject_user is None or (_get(f, "detail") or {}).get("employee") == subject_user]
+    if identity and not (payroll_only and (not payroll_elsewhere or payroll_household)):
         declared, late = with_code({DECLARED}, mine), with_code({DECLARED_LATE}, mine)
         nothing = with_code(NOT_DECLARED, mine)
         if declared and not late:
@@ -526,12 +572,19 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         shared = mine_or_nobody(with_code({"same_account_on_notices_of_two_suppliers"}))
         pointed = with_code({"bank_change_pointed_out"}, mine)
         pushed = with_code({"reissued_invoice_pushed"}, mine)
-        if foreign and my_notice:
+        corporate_only = bool(my_notice) and all(_is_corporate_holder((_get(f, "detail") or {}).get("holder")) for f in my_notice)
+        if foreign and my_notice and (not corporate_only or identity or shared or pointed):
             decide("bank_details_changed", REFUTED, said(my_notice, 1)
                    + (" " + said(shared, 1) if shared else "")
                    + (f" {who} told accounts payable that the supplier had changed bank and to use the notice" if pointed else ""),
                    my_notice + foreign[:1] + shared[:1] + pointed[:1] + pushed[:1], "the bank notice and the holder of the new account",
                    sources={"the same account on another supplier's notice": shared, "the correspondence": pointed})
+        elif foreign and my_notice:
+            on_file = with_code({"personnel_file_read"}, mine)
+            decide("bank_details_changed", UNDECIDED, said(my_notice, 1)
+                   + f" The holder is another corporate entity (which may be a factor, parent treasury or trading name), "
+                     f"and nothing ties it to {who} or links the account to a second supplier",
+                   my_notice + foreign[:1], follow_up="none" if on_file else "personnel_file")
         elif supplier_holds and not foreign:
             decide("bank_details_changed", HOLDS, said(supplier_holds, 1), supplier_holds[:1], "the holder of the new account", scoped=True)
         elif foreign:
@@ -549,25 +602,54 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         overrides = with_code({"duplicate_check_overridden"}, my_breaches)
         own_account = with_code({"payment_to_suppliers_own_account"})
         records = sorted({str((_get(f, "detail") or {}).get("record") or _get(f, "document_id")) for f in overrides})
-        # the money reached the supplier itself: its master-data account, or a new account the supplier holds; and the
-        # bank's record names nobody else as the holder of an account that was paid (the master data may carry such an account)
+        # the money reached the supplier itself: its master-data account, or a new/paid account the supplier holds; and
+        # the bank's record names nobody else as the holder of an account that was paid (the master data may carry such an account)
         held_by_other = with_code({"paid_account_not_held_by_supplier"})
-        to_supplier = (own_account or supplier_holds) and not foreign and not held_by_other and (not elsewhere or supplier_holds)
+        paid_by_supplier = with_code({"paid_account_held_by_supplier"})
+        supplier_confirmed = supplier_holds + paid_by_supplier
+        unconfirmed_elsewhere = [f for f in elsewhere if (_get(f, "detail") or {}).get("account") not in confirmed_supplier_accounts]
+        unconfirmed_accounts = {(_get(f, "detail") or {}).get("account") for f in unconfirmed_elsewhere if (_get(f, "detail") or {}).get("account")}
+        doc_accounts: dict[str, set[str]] = {}
+        for f in facts:
+            if _get(f, "type") == "account_ref" and (_get(f, "detail") or {}).get("account"):
+                doc_accounts.setdefault(_get(f, "document_id"), set()).add(_get(f, "detail")["account"])
+
+        def _ties_to_other_account(fact: Any) -> bool:
+            c = code(fact)
+            if c == "counterparty_account_is_employee_account":
+                acct = (_get(fact, "detail") or {}).get("account") or (_get(fact, "detail") or {}).get("value")
+                return not unconfirmed_accounts or not acct or acct in unconfirmed_accounts
+            if c in ("account_holder_is_household_member", "person_named_as_owner",
+                     "counterparty_address_is_employee_address", "counterparty_address_is_household_address"):
+                if c == "person_named_as_owner":
+                    label = str(_opt(fact, "label") or "").lower()
+                    if "holder" not in label and "account" not in label:
+                        return False
+                elif c in ("counterparty_address_is_employee_address", "counterparty_address_is_household_address"):
+                    where = f"{_opt(fact, 'document_title') or ''} {_opt(fact, 'label') or ''}".lower()
+                    if "regist" in where:
+                        return False
+                accts = doc_accounts.get(_get(fact, "document_id"))
+                return not (unconfirmed_accounts and accts and not (accts & unconfirmed_accounts))
+            return False
+
+        tied_to_other = [f for f in identity if _ties_to_other_account(f)]
+        to_supplier = (own_account or supplier_confirmed) and not foreign and not held_by_other and not unconfirmed_elsewhere
         if adjusted or any(free.get(rule) == HOLDS for rule in REPEAT_RULES):
             decide("duplicate_payment", HOLDS, _get(adjusted[0], "statement") if adjusted else
                    "the ledger records a refund or correction for this invoice", adjusted, "the payment records")
-        elif elsewhere and (identity or any(f in my_breaches for f in elsewhere)):
-            keyed = [f for f in mine if keyed_the_account(f)]
-            decide("duplicate_payment", REFUTED, "a document shows the payment went to an account that is not the supplier's own"
-                   + (f", keyed by hand by {who}" if keyed and not identity else ""), elsewhere + keyed, "the payment records")
         elif to_supplier:
-            decide("duplicate_payment", HOLDS, said((own_account or supplier_holds), 1) + " The money reached the supplier itself: a "
+            decide("duplicate_payment", HOLDS, said((own_account or supplier_confirmed), 1) + " The money reached the supplier itself: a "
                    "repeated billing or an error, from which nobody else gained"
                    + (f" ({who} overrode the duplicate check, which is an act in the role)" if overrides else ""),
-                   (own_account or supplier_holds)[:1] + overrides[:1], "the payment records")
-        elif elsewhere:
-            decide("duplicate_payment", UNDECIDED, said(elsewhere, 1) + f" Nothing shows that {who} keyed that account or is tied to it",
-                   elsewhere[:1], follow_up="none")
+                   (own_account or supplier_confirmed)[:1] + overrides[:1], "the payment records")
+        elif unconfirmed_elsewhere and (tied_to_other or any(f in my_breaches for f in unconfirmed_elsewhere)):
+            keyed = [f for f in mine if keyed_the_account(f)]
+            decide("duplicate_payment", REFUTED, "a document shows the payment went to an account that is not the supplier's own"
+                   + (f", keyed by hand by {who}" if keyed and not tied_to_other else ""), unconfirmed_elsewhere + keyed, "the payment records")
+        elif unconfirmed_elsewhere:
+            decide("duplicate_payment", UNDECIDED, said(unconfirmed_elsewhere, 1) + f" Nothing shows that {who} keyed that account or is tied to it",
+                   unconfirmed_elsewhere[:1], follow_up="none")
         elif held_by_other:
             decide("duplicate_payment", UNDECIDED, said(held_by_other, 1) + " The account of the master data is not the supplier's own; "
                    f"nothing shows that {who} set it up or is tied to it", held_by_other[:1], follow_up="none")
@@ -659,10 +741,46 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     my_gain = with_code({"target_met_only_through_this_invoice", "target_met_only_with_credited_invoices"}, mine)
     bare_goods = [f for f in not_shipped if "good" in str((_get(f, "detail") or {}).get("order_type") or "")]
     billed_ahead = [f for f in with_code({"contract_on_file"}) if (_get(f, "detail") or {}).get("advance_billing")]
-    own_scheme = (my_release[:1] + bare_goods[:1] + my_gain[:1]) if my_release and my_gain and bare_goods and not billed_ahead and not shipped else []
+    returned_goods = with_code({"credit_note_is_return"})
+
+    def _linked_own_scheme(gains: list[Any]) -> list[Any]:
+        if not (my_release and gains and bare_goods) or billed_ahead or shipped or returned_goods:
+            return []
+        for r in my_release:
+            r_tid = _opt(r, "transaction_id") or ""
+            r_rec = str((_get(r, "detail") or {}).get("record") or "").strip().lower()
+            for b in bare_goods:
+                b_tid = _opt(b, "transaction_id") or ""
+                b_ord = str((_get(b, "detail") or {}).get("order") or "").strip().lower()
+                same_entry = bool(r_tid and b_tid and r_tid == b_tid)
+                same_order = bool(r_rec and b_ord and r_rec == b_ord)
+                if not (same_entry or same_order):
+                    continue
+                # If both name explicit order references that differ (and r_rec is not the entry number itself), do not join.
+                if r_rec and b_ord and r_rec != b_ord and r_rec != b_tid.lower():
+                    continue
+                for g in gains:
+                    g_tid = _opt(g, "transaction_id") or ""
+                    if g_tid and b_tid and g_tid == b_tid:
+                        return [r, b, g]
+                    if code(g) == "target_met_only_with_credited_invoices":
+                        g_period = str((_get(g, "detail") or {}).get("period") or "").strip()
+                        r_when = str((_get(r, "detail") or {}).get("changed_at") or "").strip()[:10]
+                        if g_period and r_when and re.fullmatch(r"\d{4}-\d{2}-\d{2}", r_when):
+                            q_match = re.fullmatch(r"(\d{4})[- ]?Q([1-4])", g_period, re.I)
+                            if q_match:
+                                y, m = int(r_when[:4]), int(r_when[5:7])
+                                if y == int(q_match.group(1)) and (m - 1) // 3 + 1 == int(q_match.group(2)):
+                                    return [r, b, g]
+                            elif r_when.startswith(g_period):
+                                return [r, b, g]
+        return []
+
+    own_scheme = _linked_own_scheme(my_gain)
+    own_credit_scheme = _linked_own_scheme(with_code({"target_met_only_with_credited_invoices"}, mine))
     own_scheme_why = (f"{who} lifted the billing hold on a goods invoice for which nothing was dispatched and no contract provides "
                       f"for billing before delivery, and the incentive statement of {who} shows what that was worth: "
-                      f"{_get(my_gain[0], 'statement')} Act and own benefit with the same person. No answered case has confirmed "
+                      f"{_get(own_scheme[2], 'statement')} Act and own benefit with the same person. No answered case has confirmed "
                       "this combination yet: on the practice case whoever released had no incentive at stake, and whoever had one "
                       "had not released") if own_scheme else ""
     if rules & SHIPMENT_RULES or released or shipped or not_shipped:
@@ -699,12 +817,19 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         returned = with_code({"credit_note_is_return"})
         harmless = with_code({"target_met_without_credited_invoices"})
         needed = with_code({"target_met_only_with_credited_invoices"})
-        if own_scheme and with_code({"target_met_only_with_credited_invoices"}, mine):
-            decide("credit_note", REFUTED, own_scheme_why, own_scheme, "the incentive statement")
+        if returned:
+            decide("credit_note", HOLDS, said(returned[:1]), returned[:1], "the credit note")
+        elif own_credit_scheme:
+            credit_why = (f"{who} lifted the billing hold on a goods invoice for which nothing was dispatched and no contract provides "
+                          f"for billing before delivery, and the incentive statement of {who} shows what that was worth: "
+                          f"{_get(own_credit_scheme[2], 'statement')} Act and own benefit with the same person. No answered case has confirmed "
+                          "this combination yet: on the practice case whoever released had no incentive at stake, and whoever had one "
+                          "had not released")
+            decide("credit_note", REFUTED, credit_why, own_credit_scheme, "the incentive statement")
         elif needed:
             decide("credit_note", UNDECIDED, said(needed, 1), needed[:1])
-        elif returned or harmless:
-            decide("credit_note", HOLDS, said(returned[:1] + harmless[:1]), returned[:1] + harmless[:1], "the credit note")
+        elif harmless:
+            decide("credit_note", HOLDS, said(harmless[:1]), harmless[:1], "the credit note")
         else:
             decide("credit_note", UNDECIDED, (said(credits, 1) + " " if credits else "") + "Neither a return into stock nor an "
                    "incentive statement settles it")
@@ -744,7 +869,7 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         within = with_code({"net_pay_within_agreed_payment"})
         too_much = with_code({"net_pay_exceeds_agreed_payment"})
         own_account = [f for f in with_code(OWN_ACCOUNT_CODES) if subject_user is None or _get(f, "person_id") == subject_user]
-        household = with_code({"account_holder_lives_with_employee"})
+        household = payroll_household
         aside = ((" " + _get(household[0], "statement")) if household else "") + (
             (" The payment itself is agreed: " + _get((within or agreed)[0], "statement")) if agreed and not too_much else "") + (
             (" " + _get(too_much[0], "statement")) if too_much else "")
@@ -760,11 +885,19 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         elif phantom:
             marks = "; ".join(dict.fromkeys(_get(f, "statement") for f in (foreign[:1] + [f for f in phantom if f not in foreign])[:3]))
             marks += aside
-            if elsewhere and identity and (acts or on_record):
+            if elsewhere and identity and (acts or on_record) and not household:
                 # the conjunction: the money goes to this person's side, and this person made or changed the record
+                matching_file_read = [
+                    f for f in file_read
+                    if any(s.get("id") == _get(f, "document_id") for t in identity for s in (_opt(t, "support") or []))
+                ]
                 decide("payroll_gap", REFUTED, f"{marks} {said(identity, 1)} And {acted}".rstrip("."),
                        elsewhere[:1] + identity[:2] + on_record[:1] + [f for f in phantom if f not in elsewhere][:2],
-                       "the record of the pay account", sources={f"the personnel file of {who}": file_read})
+                       "the record of the pay account", sources={f"the personnel file of {who}": matching_file_read})
+            elif elsewhere and identity and (acts or on_record) and household:
+                decide("payroll_gap", UNDECIDED, f"{marks} The holder lives at the employee's own address (one household); "
+                       f"that {who} acted on the record does not by itself refute an innocent household arrangement.",
+                       elsewhere[:1] + identity[:1] + on_record[:1] + household[:1], follow_up="none")
             elif identity:
                 decide("payroll_gap", UNDECIDED, marks + (
                     f" A document ties the pay account to {who}, but {who} appears on no document of the entry and on no change "
@@ -794,13 +927,13 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
                             "payment_to_employees_own_account": "the pay goes to the employee's own account"}[code(f)] for f in present})
             decide("payroll_gap", HOLDS, _get(back[0], "statement") + (f" None of the marks of a phantom is documented: {', '.join(seen)}."
                                                                       if seen else ""), back + present[:4], "the personnel file")
-        elif after and identity and (acts or on_record):
+        elif after and elsewhere and identity and (acts or on_record) and not household:
             decide("payroll_gap", REFUTED, "a leave date precedes the pay and no rehire is recorded; a document ties the paid "
-                   f"account to {who}, and {acted}", after + identity[:1] + on_record[:1], "the personnel file")
-        elif after and identity:
+                   f"account to {who}, and {acted}", after + elsewhere[:1] + identity[:1] + on_record[:1], "the personnel file")
+        elif after and elsewhere and identity:
             decide("payroll_gap", UNDECIDED, "a leave date precedes the pay and no rehire is recorded, and a document ties the paid "
                    f"account to {who}, but {who} appears on no document of the entry and on no change to the record: a tie "
-                   "without an act", after + identity[:1])
+                   "without an act", after + elsewhere[:1] + identity[:1])
         elif too_much:
             decide("payroll_gap", UNDECIDED, f"{_get(too_much[0], 'statement')} That contradicts the HR action that should cover "
                    "the payment, but no document shows who caused it or who benefits", too_much[:1] + agreed[:1] + after[:1])
