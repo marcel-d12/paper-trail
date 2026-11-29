@@ -103,18 +103,20 @@ reader and proof code; only the choice of requests differs.
 
 | Strategy | Culprits found | False accusations | Unsupported | Requests | Requests per culprit found |
 |---|---|---|---|---|---|
-| Paper Trail (rules, ranking, stop line) | 6 of 31 | 0 | 0 | 102 | 17 |
-| Paper Trail, ignoring the stop line (to the cap) | 9 of 31 | 0 | 0 | 354 | 39.3 |
+| Paper Trail (rules, ranking, stop line) | 9 of 31 | 0 | 0 | 102 | 11.3 |
+| Paper Trail, ignoring the stop line (to the cap) | 12 of 31 | 0 | 0 | 354 | 29.5 |
 | what-if: Paper Trail with the suspicion threshold at 50 % (proof threshold unchanged) | 9 of 31 | 0 | 0 | 102 | 11.3 |
-| diagnostic, not a strategy: the entries behind the proving documents, taken from the truth | 9 of 31 | 0 | 0 | 29 | 3.2 |
+| diagnostic, not a strategy: the entries behind the proving documents, taken from the truth | 12 of 31 | 0 | 0 | 29 | 2.4 |
 | same requests, accuse the name on the ledger lines | 6 of 31 | 123 | 61 | 102 | 17 |
 | random sampling of the ledger | 0.8 of 31 | 0 | 0 | 352.4 | 440.5 |
 | monetary unit sampling of the ledger (ISA 530) | 0.8 of 31 | 0 | 0 | 330.5 | 413.1 |
-| random among the flagged entries | 8.6 of 31 | 0 | 0 | 355.6 | 41.3 |
-| by amount among the flagged entries | 7.6 of 31 | 0 | 0 | 352.1 | 46.3 |
+| random among the flagged entries | 10.4 of 31 | 0 | 0 | 355.6 | 34.2 |
+| by amount among the flagged entries | 9.1 of 31 | 0 | 0 | 352.1 | 38.7 |
 
-(Regenerated on the engine as frozen in the night before the Final; the full report with the curve per number of
-requests and the reason for every culprit not found is `evaluation/RESULTS.md`.)
+(Regenerated on Sunday morning with the configuration used on the Final: proof level 3 and a suspicion of at
+least 50 %. With the 90 % used until then the first row read 6 of 31 with the same 102 requests; the what-if row
+is kept and now equals the first. The full report with the curve per number of requests and the reason for every
+culprit not found is `evaluation/RESULTS.md`.)
 
 The honest reading: the tool is precise and not yet complete. It accuses nobody wrongly, where accusing the name
 on the ledger lines produces false accusations by the dozen, and it finds more per request than random or monetary
