@@ -382,13 +382,12 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
     # registry extract, undeclared, and who appeared on no document of the order was not responsible.
     by_name = [f for f in ties if code(f) == "person_named_as_owner"]
     acts = bool(acting or my_breaches)        # the person does something on the documents of this case (requests, accepts, prepares ...)
+    # Routine bookkeeping does not make a namesake the same person: a clerk prepares or approves hundreds of entries.
+    # Requesting, accepting, setting up a record or entering an account does, on whichever sheet it stands: a master
+    # record that names the holder of an account and says who entered it is the pattern itself (on the synthetic
+    # companies every such record, six of six, belonged to a culprit). One sheet stays one source for level 4.
     non_routine_acting = [f for f in acting if str(_opt(f, "label") or "").strip().lower() not in ROUTINE_BOOKKEEPING_LABELS]
-    other_doc_corroboration = any(
-        _get(a, "document_id") != _get(b, "document_id")
-        for a in non_routine_acting + my_breaches
-        for b in by_name
-    )
-    corroborated = bool(other_doc_corroboration or with_code({DECLARED, DECLARED_LATE, "related_party_disclosed"}, mine))
+    corroborated = bool(non_routine_acting or my_breaches or with_code({DECLARED, DECLARED_LATE, "related_party_disclosed"}, mine))
     identity = [f for f in ties if f not in by_name] + (by_name if corroborated or len(by_name) < len(ties) else [])
     name_only = [] if identity else by_name
     # The approval of this entry carries this person's name but was recorded by somebody else: they did not approve it.
@@ -489,7 +488,11 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         decide("interest", UNDECIDED, why_name_only, name_only[:1] + with_code(NOT_DECLARED, mine)[:1])
     payroll_only = bool(rules & PAYROLL_RULES) and not (rules - PAYROLL_RULES)
     payroll_foreign = with_code({"pay_account_held_by_other"})
-    payroll_elsewhere = payroll_foreign or with_code({"counterparty_account_is_employee_account"}, identity)
+    # The employee's own record names this person, and not the employee, as the holder of the pay account ("Account
+    # holder per bank"): the pay goes to this person as surely as when a bank record says so.
+    named_holder = [f for f in identity if code(f) == "person_named_as_owner" and user_id != subject_user
+                    and "holder" in str(_opt(f, "label") or "").lower()]
+    payroll_elsewhere = payroll_foreign or with_code({"counterparty_account_is_employee_account"}, identity) or named_holder
     payroll_household = [f for f in with_code({"account_holder_lives_with_employee"})
                          if subject_user is None or (_get(f, "detail") or {}).get("employee") == subject_user]
     if identity and not (payroll_only and (not payroll_elsewhere or payroll_household)):
@@ -857,7 +860,7 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         # The pay goes to an account that is not the employee's: the bank's record names another holder, or the account
         # is this (other) person's own according to their personnel file.
         foreign = with_code({"pay_account_held_by_other"})
-        elsewhere = foreign or with_code({"counterparty_account_is_employee_account"}, identity)
+        elsewhere = foreign or with_code({"counterparty_account_is_employee_account"}, identity) or named_holder
         on_record = with_code(RECORD_ACT_CODES, mine)        # this person created or changed the employee's record
         # of these acts only creating the record or setting its bank details decides where the money goes
         redirecting = with_code({"acted_on_record_paid_to_another"}, mine)

@@ -399,14 +399,20 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
             context = f"{f.section} {f.key}".lower()
             doc_where = norm_text(f"{title} {document.filename}")
             in_owner_doc = any(w in doc_where for w in OWNER_DOC_WORDS)
+            # A field that names the holder of an account, a shareholder or a beneficial owner says so on any sheet
+            # (a master record states "Account holder per bank"). The general words (manager, officer, partner,
+            # director, signatory, owner) are internal roles on most documents and count only where the document
+            # itself is about ownership: a registry extract, bank details, a payee setup.
+            says_so = (("holder" in key and any(w in context for w in ("account", "bank")))
+                       or any(w in context for w in ("sharehold", "beneficial", "proprietor")))
             if f.kind == "cell":
-                owner = in_owner_doc and any(w in context for w in OWNERSHIP_WORDS)
+                owner = says_so or (in_owner_doc and any(w in context for w in OWNERSHIP_WORDS))
             else:
                 is_registry_doc = any(w in doc_where for w in REGISTRY_DOC_WORDS)
-                owner = in_owner_doc and (
+                owner = says_so or (in_owner_doc and (
                     ("holder" in key)
                     or (is_registry_doc and key not in PASSIVE_ROLE_KEYS and any(w in context for w in OWNERSHIP_WORDS))
-                )
+                ))
             where = f"'{f.section}' / '{f.key}'" if f.kind == "cell" and f.section else f"'{f.key}'"
             add("person_named", "person_named_as_owner" if owner else "person_named_by_name", f,
                 f"{title} carries the name {value} under {where}; the staff records list one employee of exactly this name.",

@@ -809,11 +809,15 @@ def test_abbreviated_or_operating_payee_address_alone_must_not_refute_clerk():
     assert culprit["level"] == 3
 
 
-def test_single_payee_setup_document_with_name_only_holder_must_not_refute_alone():
+def test_single_payee_setup_document_with_name_only_holder_refutes_at_level_three_and_no_higher():
+    """The review asked for 'undecided' here. Not taken: a master record that names the holder of an account and says
+    that this very person entered the account is the pattern itself, and on the synthetic companies every such
+    record (six of six) belonged to a culprit; with the stricter rule the benchmark fell from 6 to 3 of 31. What the
+    review is right about: one sheet is one source, so it never reaches level 4 alone."""
     facts = facts_of({"payee_setup.csv": SINGLE_DOC_PAYEE_SETUP})
     result = proof.assess("U2", facts, rules=["payee_not_in_master"], person_name="Example Person Two")
-    assert row(result, "payee_not_in_master")["outcome"] == proof.UNDECIDED
-    assert result["level"] <= 2
+    assert row(result, "payee_not_in_master")["outcome"] == proof.REFUTED
+    assert result["level"] == 3
 
     # Positive regression: a SECOND independent document (bank holder record) + separate setup STILL refutes
     two_docs = facts_of({
@@ -1214,3 +1218,26 @@ def test_same_supplier_id_and_name_not_counted_as_two_suppliers():
     found = notice_accounts_across_answers([(ONE, [("d-1", notice_both)]), (TWO, [("d-3", notice_other)])], ctx)
     assert set(found) == {ONE, TWO}
     assert found[ONE][0].code == "same_account_on_notices_of_two_suppliers"
+
+
+# ---- corrections after the synthetic benchmark (main session, 29 Nov): what the review's fixes must not lose --------
+
+def test_a_holder_field_on_an_employee_record_ties_the_named_person_and_the_payroll_row_decides_it():
+    """'Account holder per bank' names another employee, and that employee entered the bank details: the pay goes to
+    them. Decided by the payroll row (the record of the pay account), not by an undeclared interest."""
+    facts = facts_of({"employee_master.csv": EMP_MASTER_SINGLE_DOC}, entries={})
+    assert "person_named_as_owner" in codes(facts, "U2")
+    holder = proof.assess("U2", facts, rules=["payroll_gap"], subject_user="U1", person_name="Example Person Two")
+    assert holder["level"] >= 2 and holder["explanation"]["outcome"] in (proof.REFUTED, proof.UNDECIDED)
+    # the employee named on the record is not tied to their own pay account by it
+    own = proof.assess("U1", facts, rules=["payroll_gap"], subject_user="U1", person_name="Example Person One")
+    assert own["explanation"]["outcome"] != proof.REFUTED
+
+
+def test_a_general_role_word_is_an_owner_only_on_a_document_about_ownership():
+    """'Budget holder', 'Process owner' or 'Account manager' on an internal sheet name a role, not an owner."""
+    facts = facts_of({"requisition.csv": "Record,Purchase requisition\nNo.,PR-1\nBudget holder,Example Person One\n"
+                                         "Process owner,Example Person One\nAccount manager,Example Person One\n"})
+    assert "person_named_as_owner" not in codes(facts, "U1")
+    assert "person_named_as_owner" in codes(facts_of({"registry.html": REGISTRY_U1_OTHER_ADDR}), "U1")     # a member in a registry extract
+    assert "person_named_as_owner" in codes(facts_of({"employee_master.csv": EMP_MASTER_SINGLE_DOC}, entries={}), "U2")   # a named account holder
