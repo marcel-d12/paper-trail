@@ -17,7 +17,7 @@ documents to request, reads them, and says who is responsible only when a docume
 BIG BERLIN HACK (28 and 29 November 2026, Berlin) for the Cortea track "Audit Clue: Who Cooked the Books?".
 Solo project; the code is written by Claude Code under the author's direction.
 
-| | |
+| At a glance | |
 |---|---|
 | **Final case** | 16 of 20 people accused, each at proof level 4, with 152 document requests |
 | **Data** | 1.08 million ledger lines over 13 months and 95 record files, loaded into ClickHouse and reconciled |
@@ -295,8 +295,8 @@ were added during the run, and 15 to 24 seconds after.
 ## Run it
 
 ```bash
-uv sync
-uv run pytest -q
+uv sync                                              # Python 3.12; installs four dependencies from the lock file
+uv run pytest -q                                     # 676 tests, about 90 seconds, no network
 
 uv run python -m engine.pipeline practice            # download the free data, load, check, rules, run file
 uv run python -m server --dataset practice --readonly   # cockpit on http://127.0.0.1:8765/, case files under /ui/
