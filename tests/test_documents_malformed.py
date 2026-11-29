@@ -29,3 +29,26 @@ def test_document_reader_never_crashes_on_malformed_inputs(filename, raw, conten
     doc = documents.read_bytes(raw, filename, content_type)
     assert isinstance(doc.status, str) and doc.status
     assert isinstance(doc.tables(), dict)
+
+
+CARD_LAYOUT = """<html><body class="g-hr v-card t-personnel_file">
+<div class="rh">Example Co · Personnel file · 1001</div>
+<header class="hd"><div class="t">Personnel file<b>Employee number 1001</b></div></header>
+<div class="card"><div class="lb plb">Employee</div><div class="person">Example Person One</div>
+<div class="cells"><div class="cell"><div class="lb">Person ID</div><div class="vl">U1</div></div>
+<div class="cell"><div class="lb">Home address</div><div class="vl">4 Quiet Road; Southville</div></div></div></div>
+<h3>Emergency contacts and household</h3>
+<table><thead><tr><th>Contact</th><th>Relationship</th><th>Address</th></tr></thead>
+<tbody><tr><td>Pat Sample</td><td>spouse</td><td>4 Quiet Road; Southville</td></tr></tbody></table>
+</body></html>"""
+
+
+def test_a_layout_without_a_first_level_heading_still_gets_its_title():
+    """Seen on the first answers of the final: every personnel file came in a layout that states the document's
+    name in a title block. The first sub-heading was taken for the title, so no check recognised a personnel file
+    and no household tie was made."""
+    doc = documents.read_bytes(CARD_LAYOUT.encode("utf-8"), "personnel_file-U1.html", "text/html")
+    assert doc.title == "Personnel file"
+    assert doc.get("Person ID").value == "U1" and doc.get("Home address").value == "4 Quiet Road; Southville"
+    with_heading = CARD_LAYOUT.replace('<div class="t">Personnel file<b>Employee number 1001</b></div>', "<h1>Staff sheet</h1>")
+    assert documents.read_bytes(with_heading.encode("utf-8"), "x.html", "text/html").title == "Staff sheet"     # a real heading wins

@@ -23,6 +23,7 @@ that are already on disk (made earlier, after Marcel's go for that send).
 
 from __future__ import annotations
 
+import html as html_lib
 import io
 import re
 from dataclasses import asdict, dataclass, field
@@ -373,13 +374,27 @@ class _HtmlFields:
                 self.add(cells[0].text(), cells[1])
 
 
+TITLE_BLOCK = re.compile(r'<div class="t">\s*([^<]+?)\s*<', re.I)
+
+
+def title_without_heading(text: str) -> str:
+    """The document's name where a layout has no first-level heading and states it in a title block instead:
+    ``<div class="t">Personnel file<b>Employee number …</b></div>``. Without this the first sub-heading of the page
+    ("Emergency contacts and household") was taken for the title, and every check that asks "is this a personnel
+    file?" answered no: seen on the first answers of the final, where all personnel files came in this layout."""
+    if re.search(r"<h1[\s>]", text, re.I):
+        return ""
+    found = TITLE_BLOCK.search(text)
+    return squash(html_lib.unescape(found.group(1))) if found else ""
+
+
 def read_html(text: str) -> tuple[str, list[Field], list[tuple[int, str]]]:
     tree = _Tree()
     tree.feed(text)
     tree.close()
     walker = _HtmlFields()
     walker.walk(tree.root)
-    return walker.title, walker.fields, html_text_lines(text)
+    return title_without_heading(text) or walker.title, walker.fields, html_text_lines(text)
 
 
 # ---- CSV ----------------------------------------------------------------------------------
