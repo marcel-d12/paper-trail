@@ -202,12 +202,13 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
    dataset calls things (roles), runs the rules and writes `data/final/run.json`. Read the role mapping first: a
    role that could not be mapped makes its rules "not testable", and that is the first thing to repair. Then
    `python -m engine.pipeline final --no-download --skip-load` re-runs rules and export in under a minute after a
-   rule or config change. **If the dataset's files are already on disk, the plain command does not fetch them
-   again** (a file on disk is never downloaded twice): use `uv run python -m engine.pipeline final --fresh
-   --skip-load`. It fetches both files into a folder of their own and compares their content with the ones on
-   disk. Identical: nothing is touched or loaded, rules and export run in about a minute. Changed: the old folder
-   is set aside as `data/final.previous-<time>`, everything is loaded and computed anew (`--skip-load` is ignored),
-   and any list of first requests prepared before is void. Stop every server on that folder first.
+   rule or config change. **If a dataset's files are already on disk, the plain command does not fetch them
+   again** (a file on disk is never downloaded twice): `uv run python -m engine.pipeline <dataset> --fresh
+   --skip-load` fetches both files into a folder of their own and compares their content with the ones on disk.
+   Identical: nothing is touched or loaded, rules and export run in about a minute. Changed: the old folder is
+   set aside as `data/<dataset>.previous-<time>`, everything is loaded and computed anew (`--skip-load` is
+   ignored), and whatever was derived from the old files is void. Stop every server on that folder first. If the
+   rule run reports that the database failed twice, the earlier signals file was kept: run the command again.
 2. Look at it without any way to send: `uv run python -m server --dataset final --readonly`, cockpit at
    `http://127.0.0.1:8765/`, case files and replay at `/ui/`. The server reads the config at start: restart it
    after a change to the cap. Since Sunday 02:00 the cockpit is an inbox: "Your decisions" holds one card per
@@ -381,23 +382,26 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
 - **On main since 02:00:** the cockpit hardened after the second assistant's audit (its 27 safety tests pass);
   `engine.pipeline --fresh` (runbook step 1); entries of one case that tie are proposed by entry number, so two
   rule runs propose the same entries; `evaluation/practice_acceptance.py` (second gate); the amount parser
-  refuses the words NaN and Infinity. 563 tests. Benchmark and replay unchanged: 6 of 31 with 102 requests and
+  refuses the words NaN and Infinity. Benchmark and replay unchanged: 6 of 31 with 102 requests and
   no false accusation; five of five on the practice case by request 12.
 - **Waiting for Marcel's yes, each gated and prepared so that the merge takes a minute:**
   1. Branch `engine-review-fixes` (locally also `agy-engine`): the second assistant's fixes for ten paths to a
      false accusation in `engine/proof.py` and `engine/facts.py`, plus three corrections by the main session.
      Taken unchanged, the fixes cut the synthetic benchmark from 6 to 3 of 31 (its tests and the practice
      acceptance could not see that: all six lost culprits hold an account that a master record names them as
-     holder of, on the sheet that says they entered it). With the corrections: 587 tests, acceptance OK twice,
+     holder of, on the sheet that says they entered it). With the corrections: 589 tests, acceptance OK twice,
      benchmark 6 of 31 / 9 to the cap / 9 with the right entries handed over, no false accusation, replay
-     unchanged. Every change narrows when an innocent explanation counts as refuted. Recommended. The remote
-     branch `agy-engine` is the first, ungated state: do not merge that one.
+     unchanged. Every change narrows when an innocent explanation counts as refuted. For a payroll case decided
+     by a named account holder, level 4 means that record plus a second sheet (on the synthetic companies: time
+     records that hold nothing), no longer "nothing declared in the register". Recommended. The remote branch
+     `agy-engine` is the first, ungated state: do not merge that one.
   2. The partner wiring of the session "bbh-prep-14" (worktree `~/code/paper-trail-partners`, uncommitted; the
      patch with its two test files and the follow-ups is in the main session's scratchpad under
      `partners-patch/`): the export writes the public source of each cited standard from the Tavily answers on
      disk; an optional one-time code by SMS (Vonage Verify) before an accusation sent from the cockpit,
-     `cockpit.accuse_four_eyes_sms`, off by default. Reviewed by the main session; 584 tests with it on main,
-     609 together with the branch above. Recommended. The nine further Tavily searches are Marcel's to run.
+     `cockpit.accuse_four_eyes_sms`, off by default. Reviewed by the main session; the suite passes with it on
+     main and together with the branch above. A private copy of the patch with a note on how to apply it is in
+     `~/bbh-backups/partners-patch-2026-11-29/`. Recommended. The nine further Tavily searches are Marcel's to run.
 - **The sixth person of the practice case is still not found.** The second assistant's `SIXTH.md` concludes it
   cannot be decided from the documents on disk and names three entries to ask (a manual wire to a listed
   supplier that is three and a half times the next largest wire; two suppliers new in 2025 whose invoices stay
@@ -408,8 +412,11 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
   the wire is the one outlier. Open lesson for the final: a wire to a listed supplier booked straight to an
   expense account falls between the payee rules.
 - The second assistant stopped at 03:45. Not taken: its proposals for cases cleared too early (`PROPOSALS.md`,
-  recall side; on the final's free data the combinations its main example needs do not occur), to be looked at
-  only if the final's documents show such a case.
+  recall side), to be looked at only if documents show such a case.
+- A passing fault of the database hit one benchmark run of the night (the shaped entries were missing for one
+  company and every rule answered "unknown table"). The rule run now repeats once and never overwrites a good
+  signals file with an empty one; the morning command (`--fresh --skip-load`) ran end to end on the practice
+  dataset at 05:00 ("identical in content", 51 s). 567 tests on main.
 
 ## State on Sunday 02:00 (replaces the state of Saturday 23:00 where they differ)
 - Practice case (does not count): 77 units used (own cap 120; 17 of the 40 units Marcel granted for the night are
