@@ -452,15 +452,13 @@ p {
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: var(--s-4) var(--s-5);
+  margin-bottom: var(--s-5);
 }
 
 .tile {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line-strong);
+  padding-top: var(--s-2);
   min-width: 0;
 }
 
@@ -485,7 +483,7 @@ p {
 .tile .sub {
   font-size: var(--fs-small);
   color: var(--ink-2);
-  margin-top: 4px;
+  margin-top: var(--s-1);
 }
 
 .tile .sub .source-inline {
@@ -568,22 +566,21 @@ p {
   appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 7px;
+  gap: var(--s-1);
+  padding: 0 6px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--ink);
   font-family: var(--mono);
   font-size: var(--fs-micro);
-  line-height: 1.55;
+  line-height: 1.5;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .chip:hover {
   border-color: var(--ink);
-  color: var(--ink);
 }
 
 .chip.static {
@@ -592,7 +589,6 @@ p {
 
 .chip.static:hover {
   border-color: var(--line-strong);
-  color: var(--ink);
 }
 
 .chips {
@@ -604,7 +600,7 @@ p {
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   font-weight: 600;
   font-size: var(--fs-small);
   white-space: nowrap;
@@ -616,9 +612,6 @@ p {
 
 .tag {
   display: inline-block;
-  padding: 0 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
   font-size: var(--fs-micro);
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -629,14 +622,16 @@ p {
 }
 
 .tag.strong {
-  border-color: var(--ink);
+  padding: 0 var(--s-1);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
   color: var(--ink);
 }
 
 .proof {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--s-2);
   white-space: nowrap;
   font-weight: 600;
   font-size: var(--fs-small);
@@ -648,10 +643,10 @@ p {
 }
 
 .pip {
-  width: 9px;
+  width: 8px;
   height: 12px;
-  border: 1.5px solid var(--ink-2);
-  border-radius: 2px;
+  border: 1px solid var(--ink-3);
+  border-radius: 1px;
 }
 
 .pip.on {
@@ -678,7 +673,7 @@ p {
 
 .check.bad {
   background: var(--mark);
-  padding: 0 6px;
+  padding: 0 var(--s-1);
   border-radius: var(--radius);
 }
 
@@ -686,28 +681,29 @@ p {
 
 .cite {
   appearance: none;
+  position: relative;
   display: block;
   width: 100%;
   text-align: left;
-  padding: 5px 9px 6px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--ink-3);
-  border-radius: var(--radius);
-  background: var(--surface-2);
+  padding: 2px var(--s-2) 2px var(--s-3);
+  border: 0;
+  border-left: 2px solid var(--line-strong);
+  background: none;
   cursor: pointer;
   min-width: 0;
 }
 
 .cite:hover {
-  border-color: var(--ink);
   border-left-color: var(--ink);
+  background: var(--surface-2);
 }
 
 .cite .where {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 2px 7px;
+  gap: 2px var(--s-2);
+  padding-right: 64px;
   font-size: var(--fs-micro);
   color: var(--ink-2);
 }
@@ -719,8 +715,10 @@ p {
 }
 
 .cite .where .open {
-  margin-left: auto;
-  color: var(--ink);
+  position: absolute;
+  top: 2px;
+  right: var(--s-2);
+  color: var(--ink-2);
   font-weight: 600;
 }
 
@@ -729,7 +727,7 @@ p {
   margin-top: 2px;
   font-family: var(--mono);
   font-size: var(--fs-small);
-  line-height: 1.45;
+  line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--ink);
@@ -745,15 +743,15 @@ p {
 .no-cite {
   display: inline-block;
   font-size: var(--fs-micro);
-  padding: 2px 8px;
+  padding: 2px var(--s-2);
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius);
 }
 
 .cites {
   display: grid;
-  gap: 5px;
-  margin-top: 6px;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
 }
 
 /* ------------------------------------------------------------------ tables */
@@ -825,19 +823,17 @@ table.data tfoot td {
 
 .banner {
   display: flex;
-  gap: 10px;
+  gap: var(--s-3);
   align-items: flex-start;
-  padding: 9px 14px;
+  padding: var(--s-2) var(--s-4);
   border: 1px solid var(--line-strong);
-  border-left: 4px solid var(--ink);
   border-radius: var(--radius);
   background: var(--surface);
-  margin-bottom: 12px;
-  font-size: var(--fs-body);
+  margin-bottom: var(--s-3);
 }
 
 .banner.warn {
-  border-left-color: var(--st-critical);
+  border-color: var(--st-warning);
   background: var(--mark);
 }
 
@@ -855,7 +851,7 @@ table.data tfoot td {
 }
 
 .empty {
-  padding: 18px;
+  padding: var(--s-4);
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius);
   color: var(--ink-2);
@@ -1120,12 +1116,12 @@ table.data tfoot td {
 }
 
 .sub-title {
+  font-family: var(--font);
   font-size: var(--fs-small);
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--ink-2);
-  margin: 0 0 8px;
+  letter-spacing: 0;
+  color: var(--ink);
+  margin: 0 0 var(--s-2);
 }
 
 .block + .block {
@@ -1135,17 +1131,17 @@ table.data tfoot td {
 }
 
 .decision-box {
-  border: 1.5px solid var(--ink);
+  border: 1px solid var(--ink);
   border-radius: var(--radius);
-  padding: 10px 14px 12px;
-  background: var(--surface);
+  padding: var(--s-3) var(--s-4);
 }
 
 .decision-box .who {
   font-size: var(--fs-micro);
   font-weight: 600;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
+  color: var(--ink-2);
 }
 
 .decision-row {
@@ -1183,16 +1179,16 @@ table.data tfoot td {
 
 .chain > li {
   position: relative;
-  padding: 0 0 16px 26px;
+  padding: 0 0 var(--s-4) var(--s-5);
 }
 
 .chain > li::before {
   content: "";
   position: absolute;
   left: 7px;
-  top: 18px;
+  top: 20px;
   bottom: 0;
-  width: 1.5px;
+  width: 1px;
   background: var(--line-strong);
 }
 
@@ -1216,7 +1212,7 @@ table.data tfoot td {
 }
 
 .chain .node.evidence {
-  border-radius: var(--radius);
+  border-radius: 1px;
   background: var(--ink);
 }
 
@@ -1224,7 +1220,7 @@ table.data tfoot td {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 9px;
+  gap: 2px var(--s-2);
   font-size: var(--fs-micro);
   color: var(--ink-2);
 }
@@ -1235,17 +1231,16 @@ table.data tfoot td {
 }
 
 .exo {
-  margin-top: 8px;
-  padding: 7px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  margin-top: var(--s-2);
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--line);
 }
 
 .exo .exo-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 9px;
+  gap: 2px var(--s-2);
   font-size: var(--fs-small);
 }
 
@@ -1368,10 +1363,8 @@ table.data tfoot td {
 }
 
 .panel .big-quote {
-  padding: 10px 12px;
-  border: 1px solid var(--line-strong);
-  border-left: 4px solid var(--ink);
-  border-radius: var(--radius);
+  padding: var(--s-2) var(--s-3);
+  border-left: 2px solid var(--ink);
   background: var(--surface-2);
   font-family: var(--mono);
   font-size: var(--fs-body);
@@ -1640,38 +1633,20 @@ details.more[open] > summary {
   opacity: 0.75;
 }
 
-/* ---- cards, tiles */
-
-.tiles {
-  gap: 18px;
-  margin-bottom: 18px;
-}
-
-.tile {
-  border-radius: var(--radius);
-  padding: 16px 18px;
-}
-
-.tile .label {
-  font-size: var(--fs-small);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink-3);
-}
-
-.tile .value {
-  font-family: var(--display);
-  font-size: var(--fs-title);
-}
-
-.tile .sub {
-  font-size: var(--fs-small);
-}
+/* ---- the tile that waits for the auditor */
 
 .tile.attention {
-  border-color: var(--ink);
-  border-left: 5px solid var(--ink);
+  border-top-color: var(--st-warning);
+}
+
+/* The amber square: this figure waits for the auditor. */
+.tile.attention .label::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  background: var(--st-warning);
 }
 
 /* ---- overview: the band the page opens on */
@@ -1798,174 +1773,65 @@ details.more[open] > summary {
   }
 }
 
-/* ---- buttons, chips, badges */
-
-.chip {
-  padding: 1px 9px;
-  background: var(--surface-2);
-  font-size: var(--fs-micro);
-}
-
-.badge {
-  gap: 6px;
-  padding: 2px 10px 2px 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  font-size: var(--fs-small);
-}
-
-.badge.status-ready_to_accuse {
-  border-color: color-mix(in srgb, var(--st-serious) 50%, var(--surface));
-  background: color-mix(in srgb, var(--st-serious) 13%, var(--surface));
-}
-
-.badge.status-accused {
-  border-color: color-mix(in srgb, var(--st-critical) 50%, var(--surface));
-  background: color-mix(in srgb, var(--st-critical) 12%, var(--surface));
-}
-
-.badge.status-cleared {
-  border-color: color-mix(in srgb, var(--st-good) 45%, var(--surface));
-  background: color-mix(in srgb, var(--st-good) 12%, var(--surface));
-}
-
-.badge.plain {
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
-.tag {
-  border-radius: 4px;
-  font-size: var(--fs-micro);
-  padding: 1px 7px;
-}
-
-.proof {
-  gap: 8px;
-  padding: 2px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
-  font-size: var(--fs-small);
-}
-
 .proof .words {
   font-weight: 400;
   color: var(--ink-2);
 }
 
-.pip {
-  width: 8px;
-  height: 14px;
-  border-color: var(--ink-3);
-}
-
-.person-item .meta .badge,
-.person-item .meta .proof,
-table.data .proof {
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
-/* ---- sources */
-
-.cite {
-  padding: 8px 12px 9px;
-  border-left: 3px solid var(--ink);
-  border-radius: var(--radius);
-}
-
-.cite:hover {
-  background: var(--surface-2);
-}
-
-.cite .where {
-  font-size: var(--fs-micro);
-}
-
-.quote {
-  font-size: var(--fs-small);
-}
-
-.panel .big-quote {
-  border-left-color: var(--ink);
-  border-radius: var(--radius);
-}
-
 /* ---- case file */
-
-.sub-title {
-  font-size: var(--fs-small);
-  letter-spacing: 0.1em;
-  color: var(--ink-3);
-  margin-bottom: 10px;
-}
 
 .verdict {
   display: flex;
-  gap: 14px;
+  gap: var(--s-3);
   align-items: flex-start;
-  padding: 16px 18px;
+  padding: var(--s-3) var(--s-4);
   border: 1px solid var(--line-strong);
-  border-left: 6px solid var(--st-neutral);
   border-radius: var(--radius);
-  background: var(--surface-2);
-  margin-bottom: 16px;
+  margin-bottom: var(--s-4);
 }
 
 .verdict .v-glyph {
   flex: none;
-  margin-top: 4px;
+  margin-top: 2px;
+}
+
+.verdict .v-glyph svg {
+  display: block;
+  width: 20px;
+  height: 20px;
 }
 
 .verdict .v-kicker {
   font-size: var(--fs-micro);
   font-weight: 600;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 
 .verdict .v-title {
   font-family: var(--display);
   font-size: var(--fs-lead);
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.3;
 }
 
 .verdict .v-text {
-  margin-top: 4px;
+  margin-top: 2px;
   color: var(--ink-2);
   max-width: 95ch;
 }
 
 .verdict.ready_to_accuse {
-  border-left-color: var(--st-serious);
-  background: color-mix(in srgb, var(--st-serious) 9%, var(--surface));
+  border-color: var(--st-serious);
 }
 
 .verdict.accused {
-  border-left-color: var(--st-critical);
-  background: color-mix(in srgb, var(--st-critical) 8%, var(--surface));
+  border-color: var(--st-critical);
 }
 
 .verdict.cleared {
-  border-left-color: var(--st-good);
-  background: color-mix(in srgb, var(--st-good) 9%, var(--surface));
-}
-
-.decision-box {
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  padding: 14px 18px 16px;
-}
-
-.decision-box .who {
-  color: var(--ink);
-  letter-spacing: 0.1em;
+  border-color: var(--st-good);
 }
 
 .proofchain {
@@ -1976,16 +1842,16 @@ table.data .proof {
 
 .proofchain > li {
   position: relative;
-  padding: 0 0 22px 48px;
+  padding: 0 0 var(--s-4) 40px;
 }
 
 .proofchain > li::before {
   content: "";
   position: absolute;
-  left: 15px;
-  top: 36px;
-  bottom: 2px;
-  width: 2px;
+  left: 11px;
+  top: 28px;
+  bottom: 0;
+  width: 1px;
   background: var(--line-strong);
 }
 
@@ -2001,34 +1867,31 @@ table.data .proof {
   position: absolute;
   left: 0;
   top: 0;
-  width: 32px;
-  height: 32px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
-  border-radius: 50%;
+  border-radius: var(--radius);
   background: var(--ink);
-  color: var(--surface);
-  font-family: var(--display);
+  color: var(--on-ink);
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
 .proofchain .lvl.cleared {
   background: var(--st-good);
-  color: var(--surface);
+  color: var(--on-ink);
 }
 
 .proofchain .lvl.open {
-  background: var(--surface);
-  color: var(--ink-3);
-  border: 2px dashed var(--line-strong);
+  background: none;
+  color: var(--ink-2);
+  border: 1px dashed var(--ink-3);
 }
 
 .proofchain .lvl-name {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--ink-3);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
 }
 
 .proofchain .lvl-statement {
@@ -2044,52 +1907,49 @@ table.data .proof {
 .factor-line {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  margin-bottom: 12px;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-2);
+  margin-bottom: var(--s-3);
 }
 
 .factor {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
-  padding: 3px 11px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-2);
+  gap: var(--s-1);
   font-size: var(--fs-small);
+  color: var(--ink-2);
   white-space: nowrap;
 }
 
 .factor .f-val {
   font-weight: 600;
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 
 .factor.result {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  border-bottom: 3px double var(--ink);
 }
 
 .factor-op {
   color: var(--ink-3);
-  font-weight: 600;
 }
 
 .draft {
-  padding: 14px 16px;
-  border: 1.5px dashed var(--line-strong);
+  padding: var(--s-3) var(--s-4);
+  border: 1px dashed var(--ink-3);
   border-radius: var(--radius);
-  background: var(--surface-2);
+  background: var(--page);
 }
 
 .draft .draft-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 10px;
-  margin-bottom: 8px;
+  gap: var(--s-1) var(--s-3);
+  margin-bottom: var(--s-2);
 }
 
 .draft ol {
@@ -2099,11 +1959,6 @@ table.data .proof {
 
 .draft li + li {
   margin-top: 4px;
-}
-
-.banner,
-.empty {
-  border-radius: var(--radius);
 }
 
 /* ---- replay bar: the same band as the header */
@@ -2190,29 +2045,6 @@ details.calc-details > summary {
   font-size: var(--fs-small);
 }
 
-/* The "source" affordance keeps its place at the top right of a citation, however long the locator is. */
-.cite {
-  position: relative;
-}
-
-.cite .where {
-  padding-right: 70px;
-}
-
-.cite .where .open {
-  position: absolute;
-  top: 8px;
-  right: 12px;
-  margin-left: 0;
-}
-
-/* Inside a table a status reads as glyph and word; the pill would only widen the column. */
-table.data .badge {
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
 /* ------------------------------------------------------------------ one open case, the others as a list */
 
 /* The open case scrolls into view below the sticky tab bar. */
@@ -2225,11 +2057,9 @@ table.data .badge {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
-  padding: 8px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-2);
+  gap: var(--s-1) var(--s-3);
+  padding-bottom: var(--s-2);
+  border-bottom: 1px solid var(--line);
   font-size: var(--fs-small);
   color: var(--ink-2);
 }
@@ -2259,37 +2089,35 @@ table.data.case-list td {
   appearance: none;
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--s-2);
   width: 100%;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
+  padding: 2px 0;
+  border: 0;
   border-radius: var(--radius);
-  background: var(--surface-2);
-  color: var(--ink-2);
+  background: none;
+  color: var(--ink);
   font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
   text-align: left;
   cursor: pointer;
 }
 
 .disclosure-head:hover {
-  border-color: var(--ink);
-  color: var(--ink);
+  background: var(--surface-2);
 }
 
 .disclosure-head .marker {
-  color: var(--ink);
+  color: var(--ink-2);
 }
 
 .disclosure-head .disclosure-hint {
-  margin-left: auto;
-  color: var(--ink);
-  font-weight: 600;
+  color: var(--ink-2);
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .disclosure-body {
-  margin-top: 12px;
+  margin-top: var(--s-3);
 }
 
 /* ------------------------------------------------------------------ from a citation to the original record */
@@ -2316,8 +2144,9 @@ table.data.case-list td {
 }
 
 .original-link.compact {
-  justify-self: end;
+  justify-self: start;
   margin-top: 0;
+  margin-left: calc(var(--s-3) + 2px);
   font-size: var(--fs-micro);
 }
 
