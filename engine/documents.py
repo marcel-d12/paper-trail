@@ -453,6 +453,64 @@ def read_csv(text: str) -> tuple[str, list[Field]]:
 # ---- PDF ----------------------------------------------------------------------------------
 
 PDF_MIN_TEXT = 60   # characters; below this a PDF is a scan (the practice PDFs with text hold several hundred)
+PDF_COLUMNS = re.compile(r"\s{2,}")   # the layout text of a page sets columns apart by two or more spaces
+PDF_LABEL_MARKS = " .()/&'-"
+PDF_PAIR_LABEL_MAX = 60   # characters; a longer left part is a sentence, not a label
+
+
+def _is_pdf_label(part: str) -> bool:
+    """A printed column label: capital letters (at least two), spaces and a few marks, no digit ('PAID TO ACCOUNT', 'NO.')."""
+    letters = [c for c in part if c.isalpha()]
+    return len(letters) >= 2 and all(c.isupper() for c in letters) and all(c.isalpha() or c in PDF_LABEL_MARKS for c in part)
+
+
+def pdf_structure(layout_text: str, lines: list[Field], first_table: int = 1) -> list[Field]:
+    """Pairs and cells of ONE PDF page, derived from its layout text (the page as printed, columns kept apart).
+
+    The plain text of a PDF gives lines only, so a table row or a label with its value further right was never a
+    cell or a pair, and every fact that needs one was silently missed for PDFs. Here a layout line is cut at runs
+    of two or more spaces: a row of capital labels is a table header, the lines below it with as many parts are
+    its rows, and a line of two parts is a label with its value. A line of one part ends a table and names the
+    table whose header follows directly.
+
+    A layout line counts only if it is, word for word, one of the page's plain text ``lines`` (each of them used
+    once, in order, when a text repeats): the derived field takes line, unit and locator from that line and quotes
+    it whole, so it is cited like the text field it repeats. Where boxes stand side by side the layout line is no
+    plain line; nothing is derived from it, and it ends the table above it.
+    """
+    unused: dict[str, list[Field]] = {}
+    for plain in lines:
+        unused.setdefault(plain.value, []).append(plain)
+    derived: list[Field] = []
+    table, row, header, section, heading = first_table - 1, 0, None, "", ""
+    for layout_line in layout_text.splitlines():
+        printed = squash(layout_line)
+        if not printed:
+            continue
+        before, heading = heading, ""       # a heading names only the table whose header follows it directly
+        same = unused.get(printed)
+        if not same:
+            header = None
+            continue
+        source = same.pop(0)
+        parts = [part for part in (squash(p) for p in PDF_COLUMNS.split(layout_line.strip())) if part]
+        if len(parts) == 1:
+            header, heading = None, parts[0]
+        elif all(_is_pdf_label(part) for part in parts):
+            header, table, row, section = parts, table + 1, 0, before
+        elif header is not None and len(parts) == len(header):
+            row += 1
+            derived.extend(Field(key=label, value=value, line=source.line, kind="cell", unit=source.unit,
+                                 locator=source.locator, quote=source.value, section=section, table=table, row=row,
+                                 parts=[value], verification=source.verification) for label, value in zip(header, parts))
+        else:
+            header = None
+            key = re.sub(r"\s*:$", "", parts[0])
+            if len(parts) == 2 and key and len(parts[0]) <= PDF_PAIR_LABEL_MAX and not any(c.isdigit() for c in parts[0]):
+                derived.append(Field(key=key, value=parts[1], line=source.line, kind="pair", unit=source.unit,
+                                     locator=source.locator, quote=source.value, parts=[parts[1]],
+                                     verification=source.verification))
+    return derived
 
 
 def read_pdf(raw: bytes) -> list[Field]:
@@ -460,15 +518,26 @@ def read_pdf(raw: bytes) -> list[Field]:
 
     fields: list[Field] = []
     reader = PdfReader(io.BytesIO(raw))
+    tables = 0      # tables are numbered through the document, not per page
     for page_number, page in enumerate(reader.pages, start=1):
         try:
             text = page.extract_text() or ""
         except Exception:
             text = ""
+        lines: list[Field] = []
         for line_number, line in enumerate((l for l in text.splitlines() if l.strip()), start=1):
             value = squash(line)
-            fields.append(Field(key="text", value=value, line=line_number, kind="text", unit="page",
-                                locator=f"{page_number} line {line_number}", quote=value, parts=[value]))
+            lines.append(Field(key="text", value=value, line=line_number, kind="text", unit="page",
+                               locator=f"{page_number} line {line_number}", quote=value, parts=[value]))
+        fields.extend(lines)
+        if not lines:
+            continue
+        try:        # the layout text is an addition: if it cannot be had, the page keeps its text lines and nothing else
+            derived = pdf_structure(page.extract_text(extraction_mode="layout") or "", lines, first_table=tables + 1)
+        except Exception:
+            derived = []
+        tables = max([tables] + [f.table for f in derived])
+        fields.extend(derived)
     return fields
 
 
@@ -500,11 +569,12 @@ def read_bytes(raw: bytes, filename: str, content_type: str = "", path: str = ""
             document.title, document.fields = read_csv(raw.decode("utf-8-sig", errors="replace"))
         elif kind == "pdf":
             document.fields = read_pdf(raw)
-            text_length = sum(len(f.value) for f in document.fields)
+            text = [f.value for f in document.fields if f.kind == "text"]   # pairs and cells repeat text lines: they never make a scan look like text
+            text_length = sum(len(value) for value in text)
             if text_length < PDF_MIN_TEXT:      # a scan: no text layer, or only a printed footer or page number
                 if document.fields:
                     document.note = (f"the PDF holds only {text_length} characters of text "
-                                     f"({'; '.join(f.value for f in document.fields)[:80]}): a scan, it needs a vision read")
+                                     f"({'; '.join(text)[:80]}): a scan, it needs a vision read")
                 document.fields = []
                 document.status = UNREADABLE
         else:

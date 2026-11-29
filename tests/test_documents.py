@@ -1,9 +1,10 @@
 """The deterministic document reader, the facts and the proof levels. Every name, ID and amount is invented."""
 
 import io
+from types import SimpleNamespace
 
-from engine import proof
-from engine.documents import READ, read_bytes, read_document
+from engine import documents, proof
+from engine.documents import READ, Document, Field, pdf_structure, read_bytes, read_document, read_pdf
 from engine.facts import Context, answer_facts, document_facts, entry_pattern_from, lookup_entries, referenced_entries
 from tests.synthetic import staff
 
@@ -240,3 +241,163 @@ def test_a_declared_interest_blocks_level_three_and_an_undeclared_one_reaches_it
     acting = answer_facts([("d-1", registry), ("d-2", doc(EMPTY_REGISTER, "register.csv")), ("d-3", order)], "TX-2026-0000001", ctx())
     owner = proof.assess("U2", acting)
     assert owner["level"] == 4 and [s["level"] for s in owner["steps"]] == [2, 3, 4]   # no breach is documented, so no step 1
+
+
+# ---- PDF: pairs and cells from the layout text of a page ---------------------------------------
+
+def page_lines(*texts, page=1):
+    """The plain text lines of one PDF page, as the reader keeps them."""
+    return [Field(key="text", value=text, line=n, kind="text", unit="page", locator=f"{page} line {n}", quote=text)
+            for n, text in enumerate(texts, start=1)]
+
+
+def as_plain(rows):
+    return [" ".join(row) for row in rows]
+
+
+def as_layout(rows):
+    """The same page as its layout text: indented, the parts of a line several spaces apart, blank lines between."""
+    return "\n\n".join("   " + "        ".join(row) for row in rows) + "\n"
+
+
+REGISTRY_PAGE = [
+    ("Company registry extract",),
+    ("ENTITY", "Vendor Nine"),
+    ("STATUS", "active"),
+    ("Registered address", "1 Example Street; Example Town"),
+    ("SHAREHOLDERS",),
+    ("NAME", "HOLDING", "SINCE"),
+    ("Example Person Two", "60 percent", "02 Jan 2020"),
+    ("Example Person Three", "40 percent", "02 Jan 2020"),
+    ("Officers",),
+    ("NAME", "ROLE", "APPOINTED ON"),
+    ("Example Person Three", "Director", "02 Jan 2020"),
+]
+
+CONTRACT_PAGE = [
+    ("CUSTOMER CONTRACT FILE",),
+    ("Contracts on file",),
+    ("REFERENCE", "CONTRACT TYPE", "SIGNED ON", "TERM START", "TERM END", "CONTRACT VALUE"),
+    ("CT-0001", "bill_and_hold", "2026-01-05", "2026-02-01", "2026-12-31", "120,000.00"),
+    ("CT-0001 - bill and hold",),
+    ("Storage", "At the seller's site until called off"),
+    ("Reference :", "CT-0001"),
+]
+
+PAYSLIP_PAGE = [
+    ("PAY TYPE", "PAID TO ACCOUNT"),
+    ("regular", "ACCT-1"),
+    ("EARNINGS", "DEDUCTIONS"),
+    ("Regular pay", "100.00", "Tax 20.00"),
+    ("NET PAY", "USD 80.00"),
+]
+
+
+def test_pdf_registry_page_gives_a_section_a_table_and_pairs():
+    lines = page_lines(*as_plain(REGISTRY_PAGE))
+    fields = pdf_structure(as_layout(REGISTRY_PAGE), lines)
+    assert [(f.key, f.value) for f in fields if f.kind == "pair"] == [
+        ("ENTITY", "Vendor Nine"), ("STATUS", "active"), ("Registered address", "1 Example Street; Example Town")]
+    assert [(f.table, f.row, f.section, f.key, f.value) for f in fields if f.kind == "cell"] == [
+        (1, 1, "SHAREHOLDERS", "NAME", "Example Person Two"), (1, 1, "SHAREHOLDERS", "HOLDING", "60 percent"), (1, 1, "SHAREHOLDERS", "SINCE", "02 Jan 2020"),
+        (1, 2, "SHAREHOLDERS", "NAME", "Example Person Three"), (1, 2, "SHAREHOLDERS", "HOLDING", "40 percent"), (1, 2, "SHAREHOLDERS", "SINCE", "02 Jan 2020"),
+        (2, 1, "Officers", "NAME", "Example Person Three"), (2, 1, "Officers", "ROLE", "Director"), (2, 1, "Officers", "APPOINTED ON", "02 Jan 2020")]
+    assert {f.kind for f in fields} == {"pair", "cell"}                       # headings and header rows give no field of their own
+    document = Document(path="", filename="extract.pdf", content_type="pdf", status=READ, fields=lines + fields)
+    assert document.get("entity").value == "Vendor Nine" and document.get("status").value == "active"
+    assert [row["HOLDING"].value for row in document.tables()[1]] == ["60 percent", "40 percent"]
+
+
+def test_pdf_contract_table_row_is_read_as_cells_that_quote_the_whole_printed_line():
+    lines = page_lines(*as_plain(CONTRACT_PAGE))
+    fields = pdf_structure(as_layout(CONTRACT_PAGE), lines)
+    cells = [f for f in fields if f.kind == "cell"]
+    assert [(f.key, f.value) for f in cells] == [
+        ("REFERENCE", "CT-0001"), ("CONTRACT TYPE", "bill_and_hold"), ("SIGNED ON", "2026-01-05"), ("TERM START", "2026-02-01"),
+        ("TERM END", "2026-12-31"), ("CONTRACT VALUE", "120,000.00")]
+    assert all(f.table == 1 and f.row == 1 and f.section == "Contracts on file" and f.parts == [f.value] for f in cells)
+    # every derived field is cited like the text line it repeats: that line's number and locator, the whole line as quote
+    assert all((f.line, f.unit, f.locator, f.quote) == (4, "page", "1 line 4", "CT-0001 bill_and_hold 2026-01-05 2026-02-01 2026-12-31 120,000.00")
+               for f in cells)
+    assert [(f.key, f.value, f.locator, f.quote) for f in fields if f.kind == "pair"] == [
+        ("Storage", "At the seller's site until called off", "1 line 6", "Storage At the seller's site until called off"),
+        ("Reference", "CT-0001", "1 line 7", "Reference : CT-0001")]              # the colon after a label is dropped
+    by_plain_line = {line.locator: line.value for line in lines}
+    assert all(f.quote == by_plain_line[f.locator] and f.verification == "copied_from_text" for f in fields)
+    assert {f.table for f in pdf_structure(as_layout(CONTRACT_PAGE), lines, first_table=4) if f.kind == "cell"} == {4}
+
+
+def test_pdf_two_column_header_with_a_value_row_and_a_row_that_does_not_fit_its_header():
+    fields = pdf_structure(as_layout(PAYSLIP_PAGE), page_lines(*as_plain(PAYSLIP_PAGE)))
+    # 'EARNINGS | DEDUCTIONS' is a header too, but the line below it has three parts: no cells, and the table ends
+    assert [(f.kind, f.table, f.row, f.key, f.value) for f in fields] == [
+        ("cell", 1, 1, "PAY TYPE", "regular"), ("cell", 1, 1, "PAID TO ACCOUNT", "ACCT-1"), ("pair", 0, 0, "NET PAY", "USD 80.00")]
+    # a row with fewer parts than its header is no row; the table has ended, so the full row below it is none either
+    short = [("ITEM", "QUANTITY", "PRICE"), ("Total", "USD 10.00"), ("Widget", "4", "USD 2.50")]
+    assert [(f.kind, f.key, f.value) for f in pdf_structure(as_layout(short), page_lines(*as_plain(short)))] == [("pair", "Total", "USD 10.00")]
+    # a left part with a digit or longer than a label is no label, and three parts without a header are nothing
+    no_label = [("Line 1", "Widget"), ("x" * 61, "value"), ("Widget", "4", "USD 2.50")]
+    assert pdf_structure(as_layout(no_label), page_lines(*as_plain(no_label))) == []
+
+
+def test_pdf_layout_line_that_is_no_plain_line_is_ignored_and_ends_the_table():
+    # two boxes side by side: the layout text prints them on one line, the plain text below each other
+    plain = ["Bill to", "Vendor Nine", "Ship to", "Example Town", "ITEM QUANTITY", "Widget 4", "NAME ROLE SINCE",
+             "Example Person One Director 02 Jan 2020"]
+    layout = as_layout([("Bill to", "Ship to"), ("Vendor Nine", "Example Town"), ("ITEM", "QUANTITY"), ("Widget", "4"),
+                        ("NAME", "ROLE", "SINCE"), ("Signed", "Stamped"), ("Example Person One", "Director", "02 Jan 2020")])
+    fields = pdf_structure(layout, page_lines(*plain))
+    # the header 'NAME | ROLE | SINCE' is followed by a line the plain text does not have: the line after that is no row of it
+    assert [(f.kind, f.table, f.row, f.key, f.value, f.locator) for f in fields] == [
+        ("cell", 1, 1, "ITEM", "Widget", "1 line 6"), ("cell", 1, 1, "QUANTITY", "4", "1 line 6")]
+    assert pdf_structure("", page_lines(*plain)) == [] and pdf_structure(layout, []) == []
+
+
+def test_pdf_plain_line_is_used_once_and_in_order_when_a_text_repeats():
+    plain = ["Approved by Example Person One (U1)", "Wire W-1", "Approved by Example Person One (U1)"]
+    layout = as_layout([("Approved by", "Example Person One (U1)")] * 3)
+    fields = pdf_structure(layout, page_lines(*plain, page=2))
+    assert [(f.key, f.value, f.line, f.locator) for f in fields] == [
+        ("Approved by", "Example Person One (U1)", 1, "2 line 1"), ("Approved by", "Example Person One (U1)", 3, "2 line 3")]
+
+
+class FakePage:
+    """A PDF page as pypdf hands it out: plain text by default, the layout text on request."""
+
+    def __init__(self, rows, layout_fails=False):
+        self.rows, self.layout_fails = rows, layout_fails
+
+    def extract_text(self, extraction_mode="plain"):
+        if extraction_mode != "layout":
+            return "\n".join(as_plain(self.rows)) + "\n"
+        if self.layout_fails:
+            raise ValueError("no layout text for this page")
+        return as_layout(self.rows)
+
+
+def test_read_pdf_keeps_its_text_lines_and_adds_the_structure_page_by_page(monkeypatch):
+    import pypdf
+
+    pages = [FakePage(REGISTRY_PAGE), FakePage(CONTRACT_PAGE, layout_fails=True), FakePage(CONTRACT_PAGE)]
+    monkeypatch.setattr(pypdf, "PdfReader", lambda stream: SimpleNamespace(pages=pages))
+    fields = read_pdf(b"%PDF-1.7 three pages")
+    text = [f for f in fields if f.kind == "text"]
+    assert [(f.value, f.locator) for f in text] == [(value, f"{page} line {n}") for page, rows in enumerate((REGISTRY_PAGE, CONTRACT_PAGE, CONTRACT_PAGE), start=1)
+                                                    for n, value in enumerate(as_plain(rows), start=1)]
+    assert all(f.key == "text" and f.unit == "page" and f.quote == f.value and f.parts == [f.value] for f in text)
+    # the structure of a page stands after that page's text lines; a page without layout text keeps its text lines only
+    order = [(int(f.locator.split()[0]), f.kind != "text") for f in fields]
+    assert order == sorted(order) and (1, True) in order and (2, True) not in order and (3, True) in order
+    # tables are numbered through the document: two on the first page, the next one on the third
+    assert sorted({(f.locator.split()[0], f.table) for f in fields if f.kind == "cell"}) == [("1", 1), ("1", 2), ("3", 3)]
+    document = Document(path="", filename="file.pdf", content_type="pdf", status=READ, fields=fields)
+    assert document.tables()[3][0]["CONTRACT TYPE"].value == "bill_and_hold" and document.tables()[3][0]["CONTRACT TYPE"].locator == "3 line 4"
+
+
+def test_derived_pdf_fields_never_make_a_scan_look_like_text(monkeypatch):
+    footer = Field(key="text", value="Example record Page 1 of 1", line=1, kind="text", unit="page", locator="1 line 1")
+    derived = Field(key="Example record", value="Page 1 of 1 " * 6, line=1, kind="pair", unit="page", locator="1 line 1")
+    monkeypatch.setattr(documents, "read_pdf", lambda raw: [footer, derived])
+    scan = read_bytes(b"%PDF-1.7 scan", "receipt.pdf", "application/pdf")
+    assert scan.status == documents.UNREADABLE and scan.fields == []
+    assert scan.note == "the PDF holds only 26 characters of text (Example record Page 1 of 1): a scan, it needs a vision read"
