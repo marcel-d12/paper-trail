@@ -194,6 +194,12 @@ h4 {
   text-wrap: balance;
 }
 
+/* Two weights: what the browser would set bold is semibold like every other emphasis. */
+b,
+strong {
+  font-weight: 600;
+}
+
 p {
   margin: 0;
 }
@@ -712,6 +718,11 @@ p {
   font-family: var(--mono);
   color: var(--ink);
   overflow-wrap: anywhere;
+}
+
+/* The locator keeps the size of its line: the smaller mono would fall under the scale here. */
+.cite .where .mono {
+  font-size: inherit;
 }
 
 .cite .where .open {
@@ -1996,6 +2007,11 @@ details.more[open] > summary {
 
 .start .brandmark .trail {
   fill: var(--ink-3);
+}
+
+/* On the start page the mark stands on paper, so it is drawn in ink (it was paper on paper). */
+.start .brandmark {
+  color: var(--ink);
 }
 
 .grid.chain-grid {

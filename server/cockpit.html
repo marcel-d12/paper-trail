@@ -46,6 +46,7 @@
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 400 var(--fs-body)/1.5 var(--font); font-variant-numeric: tabular-nums; }
+  b, strong { font-weight: 600; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   header :focus-visible { outline-color: var(--brand-accent); }
   header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-5); padding: var(--s-2) var(--gutter); background: var(--brand); color: var(--brand-ink); }
@@ -145,7 +146,7 @@
   .draft { white-space: pre-wrap; background: var(--bg); border: 1px dashed var(--muted); border-radius: var(--radius); padding: var(--s-2) var(--s-3); font-size: var(--fs-small); }
   .clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   tr.stopline td { border-top: 1px dashed var(--bad); color: var(--bad); font-size: var(--fs-micro); font-weight: 600; padding-top: var(--s-1); padding-bottom: var(--s-1); }
-  tr.below td { opacity: 0.85; }
+  tr.below td { color: var(--muted); }
   .budget input { width: 70px; }
   .curve { margin-top: var(--s-3); } .curve svg { width: 100%; max-width: 460px; height: auto; display: block; }
   .curve text { font-size: 11px; fill: var(--muted); } .curve .axis { stroke: var(--line-strong); stroke-width: 1; }
