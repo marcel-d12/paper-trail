@@ -473,8 +473,7 @@ class Cockpit:
                        "last_report": self.budget_report},
             "requests": {"cap": self.client.cap, "counted": len(counted), "remaining": self.client.remaining(),
                          "entries": self.ledger_entries()[-60:]},
-            "accused": [{"employee_id": e.get("employee_id"), "name": e.get("name"), "ts": e.get("ts")}
-                        for e in self.ledger_entries() if e.get("event") == "accusation_sent"],
+            "accused": [{"employee_id": a["employee_id"], "name": a["name"], "ts": a["ts"]} for a in self.accusations() if a["accepted"]],
             "documents": documents,
             "llm_assessment": {"status": "not run", "documents_read": 0,
                                "read_by_code": sum(1 for d in documents for f in d["documents"] if f.get("read_status") == "read"),
@@ -487,7 +486,9 @@ class Cockpit:
                 "open_cases": cases_open, "cleared_cases": cases_cleared,
                 "signals_total": len(signals), "signals_open": sum(1 for s in signals if not s["exonerated"]),
                 "persons_named": len({p["person"] for p in proof}),
-                "persons_ready_to_accuse": sum(1 for p in proof if p["status"] == "ready_to_accuse"),
+                # persons, not links, and nobody who was already accused through this ledger on another case
+                "persons_ready_to_accuse": len({str(p["employee_number"]) for p in proof if p["status"] == "ready_to_accuse"}
+                                               - {a["employee_id"] for a in self.accusations() if a["accepted"]}),
                 "proven_cases": sum(1 for c in requested_cases if c["status"] == "proven"),
                 "documents_received": sum(len(d["documents"]) for d in documents),
                 "requests_per_open_case": round(len(counted) / cases_open, 3) if cases_open else None,
@@ -634,6 +635,23 @@ class Cockpit:
         finally:
             self.budget_lock.release()
 
+    def accusations(self) -> list[dict]:
+        """Every accusation sent through this ledger with whether it stands: the API took it (an HTTP status below
+        400), or no answer was recorded (it may have arrived before the connection dropped, so it counts as standing)."""
+        out: list[dict] = []
+        for entry in self.ledger_entries():
+            if entry.get("event") == "accusation_sent":
+                out.append({"employee_id": str(entry.get("employee_id")), "name": entry.get("name"), "ts": entry.get("ts"),
+                            "accepted": True, "answer": None})
+            elif entry.get("event") == "accusation_answer":
+                waiting = next((a for a in reversed(out) if a["answer"] is None and a["employee_id"] == str(entry.get("employee_id"))), None)
+                if waiting is not None:
+                    answer = entry.get("answer") or {}
+                    status = answer.get("http_status")
+                    waiting["answer"] = answer
+                    waiting["accepted"] = not (isinstance(status, int) and status >= 400)
+        return out
+
     def send_accusation(self, employee_number: Any, typed: Any, case_id: Any = None, pin: str | None = None) -> dict:
         """One accusation, after every gate has passed. The caller is the auditor's click in the briefing, with the
         person's employee number typed by hand. Only the exporter's own draft for a link that is ready can be sent."""
@@ -657,10 +675,17 @@ class Cockpit:
         pause = ACCUSE_PAUSE_SECONDS - (time.time() - self._last_accusation)
         if pause > 0:
             raise Refused(429, f"Wait {pause:.0f} more second(s): the API refuses accusations in quick succession. Nothing was sent.")
+        earlier = [a for a in self.accusations() if a["employee_id"] == number]
+        if any(a["accepted"] and a["answer"] is None for a in earlier):
+            raise Refused(409, f"An accusation of employee {number} left this machine and no answer was recorded: it may stand. "
+                               "Nothing was sent. Check the API's list of accusations before sending it again.")
+        if any(a["accepted"] for a in earlier):
+            raise Refused(409, f"Employee {number} was already accused through this ledger. Nothing was sent.")
         with self.lock:
             try:
                 answer = self.client.accuse(name=draft["name"], employee_id=number, transaction_ids=draft["transaction_ids"],
-                                            document_ids=draft["document_ids"], reasoning=draft["reasoning"], approved_by_marcel=True)
+                                            document_ids=draft["document_ids"], reasoning=draft["reasoning"], approved_by_marcel=True,
+                                            replace=bool(earlier))   # only after a refusal: an accusation the API took is never sent twice
             except UnsupportedAccusation as error:
                 raise Refused(409, f"Not sent: {error}") from error
             except RuntimeError as error:            # already accused, or the approval gate of the client
@@ -668,6 +693,10 @@ class Cockpit:
             except Exception as error:               # the network or the API: the ledger says whether it left
                 raise Refused(502, f"{type(error).__name__}: {error}") from error
             self._last_accusation = time.time()
+        status = answer.get("http_status") if isinstance(answer, dict) else None
+        if isinstance(status, int) and status >= 400:        # the API did not take it: it does not stand, and it may be sent again
+            detail = answer.get("message") or answer.get("detail") or answer.get("error") or answer
+            raise Refused(502, f"The API refused the accusation (HTTP {status}): {str(detail)[:300]}. It does not stand; you can send it again.")
         refreshed = self.refresh(wait=True)
         return {"mode": self.mode, "name": draft["name"], "employee_id": number, "case_id": draft.get("case_id"),
                 "entries": len(draft["transaction_ids"]), "documents": len(draft["document_ids"]), "answer": answer, "refreshed": refreshed}

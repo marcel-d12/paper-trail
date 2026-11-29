@@ -313,12 +313,14 @@ def test_a_sent_accusation_makes_the_link_accused_and_only_the_practice_api_conf
     # (the owner whose name stands in the payee record appears on no document of the entry: a tie without an act, no link)
     assert not [l for l in wrong["person_case_links"] if l["person_id"] == "U2"]
     assert wrong["cases"][0]["queue"] == "cleared" and wrong["next_requests"] == []       # nobody is left on the case
-    # an answer without a verdict (rate limit, no 'correct') is no label: nothing is cleared, nothing confirmed
+    # an accusation the API refused (rate limit) does not stand: nothing is cleared, nothing confirmed, and the person is
+    # not accused, so the auditor is offered the accusation again
     limited = [dict(e) for e in accusation("practice")]
     limited[1]["answer"] = {"http_status": 429, "code": "LIMITED", "message": "retry in 57 seconds"}
     run, notes = build(self_approvals(), [proving_answer()], sent(ONE) + limited, dataset="practice")
     link = next(l for l in run["person_case_links"] if l["person_id"] == "U1")
-    assert link["status"] == "accused" and "practice_api" not in link["accusation"] and notes["not_established"] == []
+    assert link["status"] == "ready_to_accuse" and not link.get("accusation") and notes["not_established"] == []
+    assert not any(e["type"] == "person_accused" for e in run["events"]) and notes["accusations"] == []
 
 
 # ---- 7. calibration probes ---------------------------------------------------------------------------------------------------

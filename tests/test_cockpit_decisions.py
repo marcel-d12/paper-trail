@@ -166,3 +166,30 @@ def test_a_budget_spends_at_most_the_given_number_of_units_on_one_kind_of_case(t
     base = switched_on(unlimited, serve)
     status, report = call(base, BUDGET_PATH, {"units": 3, "per_kind": ""}, token=unlimited.session_token)   # empty: no limit, as before
     assert status == 200 and report["per_kind"] is None and report["units_used"] == 3
+
+
+def test_an_accusation_the_api_refused_does_not_stand_and_may_be_sent_again(tmp_path, serve):
+    class Refusing(FakeLive):
+        """Refuses the first accusation like a rate limit, takes the second."""
+
+        def send_accusation(self, accusation):
+            self.sent_accusations.append(accusation)
+            if len(self.sent_accusations) == 1:
+                return {"http_status": 429, "message": "Per-minute request limit reached; retry in 57 seconds."}
+            return {"http_status": 200, "accusation_id": "A-1"}
+
+    transport = Refusing()
+    client = SampleClient(transport, case="t", cap=5, cache_dir=tmp_path / "cache", ledger_path=tmp_path / "ledger.jsonl")
+    app = with_draft(Cockpit(dataset(tmp_path), live=True, client=client, pin="246810", config=CONFIG))
+    base = switched_on(app, serve)
+    body = {"employee_number": "4711", "typed": "4711", "pin": "246810"}
+    status, answer = call(base, ACCUSE_PATH, body, token=app.session_token)
+    assert status == 502 and "HTTP 429" in answer["error"] and "does not stand" in answer["error"]
+    assert call(base, "/api/state")[1]["accused"] == []                         # the page keeps proposing the person
+    app._last_accusation = 0.0                                                   # the pause between two accusations is over
+    status, answer = call(base, ACCUSE_PATH, body, token=app.session_token)
+    assert status == 200 and answer["answer"]["accusation_id"] == "A-1" and len(transport.sent_accusations) == 2
+    assert [a["employee_id"] for a in call(base, "/api/state")[1]["accused"]] == ["4711"]
+    app._last_accusation = 0.0
+    assert call(base, ACCUSE_PATH, body, token=app.session_token)[0] == 409      # taken once: never a second time
+    assert len(transport.sent_accusations) == 2
