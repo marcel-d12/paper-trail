@@ -56,6 +56,27 @@ def test_queue_has_one_entry_per_open_case_ranked_and_skips_what_was_sent():
     assert any(e["type"] == "request_made" and e["refs"] == ["TX-0001"] for e in run["events"])
 
 
+def test_the_proposed_entry_does_not_depend_on_the_order_in_which_the_signals_arrive():
+    """A database returns rows in no promised order. Entries of one case that tie in rule and amount are taken by
+    entry number, so two runs over the same data propose the same entries."""
+    from engine.export import build_run
+    from tests.synthetic import CONFIG, signal, signals_doc, staff
+
+    def proposed(doc):
+        run, _ = build_run(
+            dataset="t", signals_doc=doc, config=CONFIG, staff=staff(), relations=[], request_ledger=[],
+            exoneration_quotes={("delegations.csv", 3): "Person A (U0),Person Two (U2),2026-01-01,2026-01-31,close"},
+            currency="EUR", generated_at="2026-01-01T10:00:00+0100", synthetic=True)
+        return {r["transaction_id"] for r in run["next_requests"]}
+
+    doc = signals_doc()
+    # twelve payments of the same amount to one payee, as a monthly wire or a monthly pay produces them
+    same = [signal("21_duplicate_payment", f"TX-01{month:02d}", "U1", "Vendor Monthly", amount=250.0, line=10 + month) for month in (7, 3, 11, 1, 9)]
+    one_way = {**doc, "signals": doc["signals"] + same}
+    other_way = {**doc, "signals": list(reversed(same)) + list(reversed(doc["signals"]))}
+    assert proposed(one_way) == proposed(other_way) == {"TX-0001", "TX-0005", "TX-0101"}
+
+
 def test_exoneration_cites_the_record_line_pulled_by_code():
     run, _ = run_file()
     cleared = next(s for s in run["signals"] if s["exoneration_test"]["result"] == "innocent_explanation_holds")

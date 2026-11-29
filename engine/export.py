@@ -1022,11 +1022,13 @@ def build_run(
                 "answers_held": answers_held, "follow_up": True, "follow_up_kind": "personnel_file",
             })
             continue
-        # the entry the documents themselves refer to (the other half of a pair) is asked for before any other
-        # the entry the documents refer to comes first; among the signals of one rule the payment of an invoice comes before
-        # the invoice (its answer carries the payment instruction, the bank details on file and the bank notices)
+        # the entry the documents refer to (the other half of a pair) comes first; among the signals of one rule the
+        # payment of an invoice comes before the invoice (its answer carries the payment instruction, the bank details
+        # on file and the bank notices); then the larger amount. Entries that tie in all of this are taken by entry
+        # number, so that the same data proposes the same entry however the database happened to order the signals.
         for s in sorted(info["open_sigs"], key=lambda s: (s["entry_number"] not in info["referenced"], -lr(s["rule"]),
-                                                          not str(s.get("detail", "")).lower().startswith("payment of"), -s["entry_amount"])):
+                                                          not str(s.get("detail", "")).lower().startswith("payment of"),
+                                                          -s["entry_amount"], str(s["entry_number"]))):
             if s["entry_number"] in already_sent or s["entry_number"] in queued:
                 continue
             queued.add(s["entry_number"])
