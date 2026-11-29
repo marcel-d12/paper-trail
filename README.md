@@ -7,7 +7,16 @@ documents to request, reads them, and says who is responsible only when a docume
 BIG BERLIN HACK (28 and 29 November 2026, Berlin) for the Cortea track "Audit Clue: Who Cooked the Books?".
 Solo project; the code is written by Claude Code under the author's direction.
 
-Video (2 minutes): `<link is added with the submission>`
+**Demo video (2 minutes):** [`docs/paper-trail-demo.mp4`](docs/paper-trail-demo.mp4) (YouTube: `<link is added with the submission>`).
+About half of it is a screen recording of the tool on the Final case, the rest explains the method. The narration
+is spoken by Gradium.
+
+| The submission asks for | Where it is |
+|---|---|
+| Setup and installation steps | [Run it](#run-it) |
+| APIs, frameworks and tools used | [APIs, frameworks and tools](#apis-frameworks-and-tools), [Partner technologies](#partner-technologies) |
+| Technical documentation | [The calculation](#the-calculation), [`docs/METHODS.md`](docs/METHODS.md), [How the units are protected](#how-the-units-are-protected) |
+| Results | [Results](#results): the practice case, the Final case, synthetic companies with known truth |
 
 ![The auditor's inbox: a proposed accusation, the timekeeper and the next request, each with its sender and its buttons](docs/cockpit.jpg)
 
@@ -69,6 +78,8 @@ innocent twin with the same ledger footprint. The twins we met and can now tell 
 
 No number in the tool is a model's opinion. Each one is a product of named factors from `config/engine.json`, and
 the case file shows the factors next to the result.
+
+![Two measures per person and case: suspicion as posterior odds, and the queue ranked by expected persons per unit down to a stop line](docs/explainer-method.jpg)
 
 **Suspicion** of a person in a case is prior odds times likelihood ratios: one ratio $\Lambda_r$ for every rule
 that flags the case in the free data, later one ratio $\Lambda_d$ for what each requested document shows.
@@ -155,6 +166,8 @@ One company, 107,930 ledger lines, six people to find.
 
 One manufacturer, 1.08 million ledger lines over 13 months, 20 people to find. The API gives no feedback on the
 Final: the figures below say who was accused and on what proof, not who is guilty. Results come after the event.
+
+![Persons accused against documents requested on the Final, with random picks among the flagged entries as the baseline](docs/explainer-result.jpg)
 
 - **16 of 20 people accused, each at proof level 4** (two independent sources agree). One accusation per person,
   all 16 recorded by the API. Four people were not found.
@@ -364,6 +377,23 @@ standard itself was among the results, for five the setter's page or publication
 Vonage has sent and confirmed one code live; in the cockpit the code stays switched off until the author turns it on.
 On the Final, Gemini read the pictures and scans after the author's go for that dataset; no other provider
 received a document of the Final.
+
+## APIs, frameworks and tools
+
+| Layer | What is used | Where |
+|---|---|---|
+| Language and packaging | Python 3.12, `uv` with a lock file, `pytest` | `pyproject.toml`, `uv.lock`, `tests/` |
+| Database | ClickHouse (cloud or local) through `clickhouse-connect`; every rule is one plain SQL file | `engine/db.py`, `engine/load.py`, `rules/*.sql` |
+| Document reading | `pypdf` for PDF text and tables, the standard library for HTML and CSV | `engine/documents.py` |
+| Data contract | JSON Schema, checked with `jsonschema` | `contract/schema.json` |
+| Server | Python's standard library (`http.server`); no web framework | `server/app.py` |
+| Interface | React 18, TypeScript, Vite, Vitest; the cockpit is one HTML page without a build step | `ui/`, `server/cockpit.html` |
+| Cortea "Audit Clue" API | free downloads of ledger and records; `POST /api/{dataset}/pbc` for documents (metered); `GET /api/{dataset}/usage`; `POST /api/{dataset}/accuse` | `sampling/client.py` and nowhere else |
+| Google Gemini API | reads scans and photos into fields with verbatim text (pictures are prepared with `pillow`); the defender pass | `partners/gemini_reader.py` |
+| Tavily Search API | the public source of each auditing standard a finding cites | `partners/tavily_standards.py` |
+| Gradium speech API | text to speech for the narration of the demo video; speech to text for a spoken question | `partners/gradium_voice.py` |
+| Vonage Verify API | a one-time code by SMS for a second person before an accusation leaves the cockpit | `partners/vonage_verify.py` |
+| Demo video | OBS Studio for the screen recording, pycairo and LaTeX for the animated explanations, ffmpeg for the cut | not part of the repository |
 
 ## Where things are
 
