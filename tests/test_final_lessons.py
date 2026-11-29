@@ -218,3 +218,21 @@ def test_a_clerk_who_keys_an_account_on_a_written_request_is_not_the_one_and_the
     tied = judge("U2", "Example Person Two", asked + [tie])
     assert row(tied, "duplicate_payment")["outcome"] == proof.REFUTED and tied["level"] >= 3
     assert row(judge("U1", "Example Person One", asked + [tie]), "duplicate_payment")["outcome"] == proof.UNDECIDED
+
+
+
+# ---- what the releaser wrote to the warehouse about an invoice without a shipment ---------------------------------------
+
+def test_the_message_that_nothing_ships_is_cited_with_a_refuted_sale_and_decides_nothing_by_itself():
+    from tests.test_practice_lessons import NARROW, NO_CONTRACT, sale
+    wrote = ("Example Person One (U1)", "2026-01-13 17:03", "Example Person Three (U3)", "Re: Orders Customer Seven",
+             "Nothing ships for now. The customer will call the units off later; leave them in stock and keep the invoices as they are.")
+    released = lambda **more: sale(overridden="Example Person One (U1)", contract=NO_CONTRACT, history=False, **more)
+    both = released(extra={"incentive_statement-1.csv": NARROW, "entry_correspondence-1.html": mails(wrote)})
+    result = proof.assess("U1", both, rules=["sale_not_shipped_or_unpaid"], person_name="Example Person One")
+    told = row(result, "sale_without_shipment")
+    assert told["outcome"] == proof.REFUTED and "Nothing ships for now" in told["why"]
+    # the message without the own benefit: still an act in the role, as before
+    alone = released(extra={"entry_correspondence-1.html": mails(wrote)})
+    assert row(proof.assess("U1", alone, rules=["sale_not_shipped_or_unpaid"], person_name="Example Person One"),
+               "sale_without_shipment")["outcome"] == proof.UNDECIDED

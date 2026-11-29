@@ -839,7 +839,12 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         ended = with_code({"contract_term_does_not_cover_date"})
         lead = with_code({"target_met_only_through_this_invoice"}, mine)
         if own_scheme:
-            decide("sale_without_shipment", REFUTED, own_scheme_why, own_scheme, "the incentive statement")
+            # what this person wrote about it (first seen on the final: "nothing ships for now ... keep the invoices as
+            # they are") is cited with the rest and counts as a source of its own
+            said_so = with_code({"nothing_ships_invoices_stay"}, mine)
+            decide("sale_without_shipment", REFUTED, own_scheme_why + (f". {_get(said_so[0], 'statement')}" if said_so else ""),
+                   own_scheme + said_so[:1], "the incentive statement",
+                   sources={"this person's own message to the warehouse": said_so})
         elif shipped and (lead or rules & PERIOD_END_RULES):
             decide("sale_without_shipment", UNDECIDED, said(shipped, 1) + (" " + said(lead, 1) if lead else "")
                    + " The customer's credit notes and returns of the following period would decide", shipped[:1] + lead[:1])
