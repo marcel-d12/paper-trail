@@ -421,6 +421,11 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
   08:55 and stays 0 until then, so that nothing can be requested before 09:00 even by a slip. The README carries
   the sentence about the early access to the free data ("ok Satz"); the organisers had not answered his message
   of 23:38 by 07:40, so the sentence stands as written.
+- **Accusations on the final go out in two blocks, not as they come up** (Marcel, 08:30): the first at about
+  10:15, the second shortly after 11:00 when the requests end. In between he puts a proposed accusation aside
+  with "Hold for now" and keeps releasing requests. Reasons: the final gives no feedback on an accusation, one
+  accusation per person is all there is (a later draft cites more), and twenty briefings do not fit into the
+  last half hour. The main session reminds him at both times with the number of people who are ready.
 - **The sixth person of the practice case is still not found.** The second assistant's `SIXTH.md` concludes it
   cannot be decided from the documents on disk and names three entries to ask (a manual wire to a listed
   supplier that is three and a half times the next largest wire; two suppliers new in 2025 whose invoices stay
