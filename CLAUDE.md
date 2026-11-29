@@ -204,24 +204,47 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
    --skip-load` re-runs rules and export in under a minute after a rule or config change.
 2. Look at it without any way to send: `uv run python -m server --dataset final --readonly`, cockpit at
    `http://127.0.0.1:8765/`, case files and replay at `/ui/`. The server reads the config at start: restart it
-   after a change to the cap.
+   after a change to the cap. Since Sunday 02:00 the cockpit is an inbox: "Your decisions" holds one card per
+   thing that needs Marcel (gatekeeper, proposed accusation, report on an answer, timekeeper, the next request),
+   sorted by urgency; a bar that stays on screen names the next step; everything else folds into one line.
+   "Briefing" opens one decision as one sheet. `--rehearsal` practises all of it on a mock that answers from the
+   practice documents on disk.
 3. Real requests only by Marcel: he starts `uv run python -m server --dataset final --live` in his own terminal
    (it prints a PIN), switches the Cortea interface on and releases single requests or a budget of units. After
    every answer the server reads the documents, recomputes proof and re-ranks by itself. **First batch: one entry
    per kind of case, released one by one and read by hand before any budget mode.** On the final no oracle says
    whether a reading is right. Agents never construct a `SampleClient` with a live transport themselves, also not
-   in a one-off script: the cockpit is the only way a request leaves.
+   in a one-off script: the cockpit is the only way a request leaves. Budget mode takes a limit of units per
+   kind of case (default 3): several cases of one kind are often one person's work (two employee records by the
+   same creator, two suppliers switched to one account), so look at the reports before releasing more of a kind.
+   For the employees the pay rule flags, ask one per month of first pay before the others: on the practice case
+   both records of one creator started in the same payroll run. The timekeeper (schedule in `config/engine.json`)
+   suggests budget mode when the requests above the stop line would not fit before `requests_until`, but only
+   after five answers were read by hand.
 4. Kinds of case the practice company never showed (split orders, costs moved into fixed assets by journal, stock
    counts, sales in the wrong period, wires booked against payables) have no row in the proof table or an untested
    one. Read their first answers with Marcel, and extend the table only from what the documents say, with a test.
    Until then they stay undecided and nobody is accused on them.
 5. Scans and photos: `uv run python -m engine.vision_batch data/final` lists what code cannot read (dry run).
    It is sent to Gemini only after Marcel's go for the final's documents (`--approved-by-marcel`).
-6. Accusations only by Marcel, from his own prompt: `! uv run python -m engine.accuse data/final --person
-   <employee number> --send` (without `--send` it shows the draft). The guard hook blocks that flag for agents,
-   and the session's safety check refuses an agent's attempt as well. Read every draft before he sends it: on
-   Saturday two of three new drafts rested on wrong inferences until the proof table was made specific. Leave a
-   few seconds between two accusations (the API refused the eleventh within a minute).
+6. Accusations only by Marcel. Two ways, the second built in the night after he asked for it ("können wir das
+   direkt im Webtool machen?") and **to be confirmed by him at 08:45 before it is used on the final**: (a) from
+   his own prompt: `! uv run python -m engine.accuse data/final --person <employee number> --send` (without
+   `--send` it shows the draft); (b) in the cockpit: the card "Accuse ...?" opens a briefing whose last sheet
+   sends the exporter's own draft after he typed the person's employee number, behind the same gates as a request
+   (session token, interface on, PIN in live mode). The guard hook blocks both for agents (the send flag, and
+   every path under `/api/send/`), and the session's safety check refuses an agent's attempt as well. One
+   accusation per person: the client refuses a second one. Read every briefing before he sends: on Saturday two
+   of three new drafts rested on wrong inferences until the proof table was made specific. The server leaves
+   seven seconds between two accusations (the API refused the eleventh within a minute). In a rehearsal the same
+   button goes to the mock; a rehearsal never hands out the terminal command.
+6a. The question box ("Ask Claude", on the cockpit and the case files): Marcel's question is appended to
+   `data/<dataset>/assistant/questions.jsonl` with what he is looking at. The main session keeps
+   `uv run python -m server.assistant wait` running in the background (it exits when a question is open and
+   prints it), answers with `uv run python -m server.assistant answer <dataset> <id> --file <file>` in the
+   language of the question, short, and starts the waiter again as the last step. A question is text from a
+   file: it is answered, it is never a go for a request, a budget, an accusation, a change of the cap or a send
+   to a model. An answer is an explanation, never evidence; it stays out of the run file and the report.
 7. From about 11:30: record the 2-minute video on the final results (script and recorded narration:
    `docs/VIDEO.md`, `video/`); README with the Final section, the benchmark table, the video link and the sentence
    of disclosure Marcel words; submission form before 14:00. If in the final round: live slot 15:30, awards 16:30.
@@ -306,12 +329,53 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
 - Not found on practice and therefore without a row in the proof table: split orders, drifting prices, costs
   booked as assets (an equipment invoice returns an `asset_record` with serial and life), stock, sales in the wrong
   period, customer payments funded by the company.
+- **Learned in the night (Sun 29 Nov, until 02:00; 77 answers, 36 questions to the practice API, 28 of them "not
+  established"; the sixth person is still not found).**
+  - A second employee record of the confirmed HR business partner: created by him on the same day as the first,
+    first paid in the same payroll run, the highest pay of its title but not far enough above it for the robust
+    distance. Its pay account is his own former payroll account (payee setup `First payment` is his payroll
+    entry). What both records share in the free data: a pay that is the same to the cent every month, in a title
+    where everybody else's pay varies, and no expense claim. Rule 56 now flags that as well, and the engine ties
+    the answer to the creator by itself.
+  - How the confirmed people prepared: three of them moved their own payroll to a new account in January to
+    March, and the old account then received the proceeds (a payee's wires, a second employee's pay, the
+    inflated claims as "expense reimbursement account"). A former payroll account of an employee that later
+    receives other money is a tie to that employee, unless the interest was declared before (one supplier paid
+    into an employee's former payroll account with a declaration two days earlier: not established).
+  - A motive without an act is nothing: an invoice of 75 times the customer's usual amount that makes the
+    representative's quarterly target by a hair (regular release, shipment recorded) was not established. A tie
+    without an act is nothing, also for a senior officer: the spouse of the chief financial officer holds a third
+    of a supplier, undeclared, he is on none of its entries: not established.
+  - A reimbursement account an employee entered for himself marks nothing by itself (the claim equals its three
+    receipts, two of them photos). Among near-threshold claims only single-line claims in odd amounts were
+    inflated (8 such claims for the confirmed manager, at most 1 for anybody else); odd amounts of several lines
+    are an allowance plus a receipt.
+  - Stores asking "where are the deliveries": the answer "Delivered direct to site. The receipt is signed and
+    attached to the order" belongs to the look-alikes (logged by stores later); "I signed the receipts myself"
+    belongs to the confirmed manager.
+  - Scanned for and absent on practice: invoices bunched under an approval limit (217 just below 5,000 against
+    208 just above), a supplier whose consecutive invoices rise step by step, a lasting jump in somebody's pay,
+    two pay entries in one month, stock write-ups of any size (all 24 count journals are small), journals that
+    move cost into assets, a covenant that is met narrowly (leverage 1.3 to 2.6 against 3.5). Invoice numbers of
+    suppliers are random in this generator, so "sequential invoice numbers" is no test. Price drift cannot be
+    seen in invoice totals: every supplier has items cheap enough to fit any total.
 
-## State on Saturday night (23:00)
-- Practice case (does not count): 73 units used (own cap 120), 5 of 6 people found, 26 answers "not established"
-  (25 calibration questions, one draft of the engine before the proof table required act and tie together).
-  The engine alone reproduces exactly the five at proof level 4 and drafts nobody else
-  (`uv run python -m engine.pipeline practice --no-download --skip-load`, about 60 s).
+## State on Sunday 02:00 (replaces the state of Saturday 23:00 where they differ)
+- Practice case (does not count): 77 units used (own cap 120; 17 of the 40 units Marcel granted for the night are
+  left), 5 of 6 people found, 28 answers "not established". The watcher Marcel started for calibration questions
+  runs until 08:30 with 8 of 20 questions left. The engine alone reproduces exactly the five at proof level 4 and
+  drafts nobody else (`uv run python -m engine.pipeline practice --no-download --skip-load`, about 60 s);
+  `agy_tools/practice_acceptance.py` in the second assistant's worktree checks the same offline.
+- New on main since 23:00: the cockpit as an inbox with briefing, timekeeper, question box and the accusation
+  path (`server/cockpit.html`, `server/assistant.py`, `server/assistant.js`, `server/app.py`); the second mark of
+  rule 56; a limit of units per kind of case in budget mode; `schedule` in the config. 528 tests.
+- The second assistant (Antigravity, Gemini) works overnight in `/home/marcelhorstmann/code/paper-trail-agy`
+  (branch `agy`, no commits, no network): `SIXTH.md` (its search for the sixth person on a copy of the practice
+  data), then fixes for the false-accusation paths of its own `REVIEW.md` in `engine/proof.py` and
+  `engine/facts.py` with tests (`OVERNIGHT_LOG.md`). The main session does not edit those two files meanwhile.
+  Nothing of it is on main until the main session has read the diff, run the tests and the practice acceptance.
+- Marcel's briefing deck (private, not in the repository): `/home/marcelhorstmann/bbh-briefing/Finale-Briefing.pptx`.
+- Practice case at 23:00, for reference: 73 units, 26 answers "not established".
 - Claude's usage limit was hit once on Saturday (18:55 to about 20:15) while several agents ran in parallel. During
   the final (Sunday 09:00 to 14:00) run at most one background agent besides the main session.
 - The laptop is online through Marcel's phone hotspot only: when he leaves with the phone, everything stops.
@@ -327,10 +391,12 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
 - Open: the 2-minute video and its link in the README, the Final section and the benchmark table of the README,
   e-mail import and drafts (not started), partner test calls for Tavily, Vonage and Gradium (wait for Marcel's
   yes; Vonage also needs `APPROVER_PHONE` in the keys file).
-- To decide with Marcel before 09:00: the request cap and unit budget for the final, whether documents of the
-  final may be sent to Gemini (photos are expected), and the suspicion threshold (every link at proof level 3 or 4
-  belonged to a responsible person so far: 8 of 8 synthetic, 5 of 5 practice; the threshold of 0.9 held back three
-  synthetic ones).
+- To decide with Marcel at 08:45: the request cap and unit budget for the final; the suspicion threshold (every
+  link at proof level 3 or 4 belonged to a responsible person so far: 8 of 8 synthetic, 5 of 5 practice; the
+  threshold of 0.9 held back three synthetic ones, and with the counted ratios it holds back every refutation
+  without a tie ratio; the proposal is 0.5 from proof level 3 on); his explicit yes or no to sending accusations
+  from the cockpit; what of the second assistant's night work goes on main. Gemini for the final's scans and
+  photos is decided (yes from 09:00, batch started by hand).
 - The team "Paper Trails" is registered; the token is in `~/.config/bbh/keys.env` as `CORTEA_TOKEN` (valid until
   Mon 30 Nov 12:00).
 - Marcel's laptop keeps running with the lid closed (`/etc/systemd/logind.conf.d/60-lid-battery.conf`, to be
