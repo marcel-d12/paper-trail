@@ -75,6 +75,9 @@ One company, 107,930 ledger lines, six people to find.
   act (5 of 5, 19 of 19, 7 of 8, 8 of 42 and 9 of 9 cited entries matched). The sixth is not found.
 - **The engine reproduces these five and nobody else** from the documents on disk: five persons at proof level 4,
   no further draft (`uv run python -m engine.pipeline practice --no-download --skip-load`).
+- **Left to itself it needs 12 requests for the five.** Replayed from an empty ledger over the answers on disk
+  (`evaluation/replay_practice.py`), the engine's own choices draft all five confirmed people by request 12 and
+  nobody else, and stop at 32. The rule weights were counted on this same case, so this is an in-sample figure.
 - **77 entries requested** (one unit each, about ten documents per entry), most of them to tell look-alikes
   from real cases. One of the last showed a second employee record created by a person already confirmed; the
   mark that found it in the free data (a new joiner paid the same amount to the cent every month, in a title
@@ -98,7 +101,20 @@ Six companies with hidden fraud and decoys, written by a separate session that s
 the data contract, never the detection code (`evaluation/`). 31 culprits in total. All strategies use the same
 reader and proof code; only the choice of requests differs.
 
-`<table from evaluation/RESULTS.md, regenerated after the last engine change>`
+| Strategy | Culprits found | False accusations | Unsupported | Requests | Requests per culprit found |
+|---|---|---|---|---|---|
+| Paper Trail (rules, ranking, stop line) | 6 of 31 | 0 | 0 | 102 | 17 |
+| Paper Trail, ignoring the stop line (to the cap) | 9 of 31 | 0 | 0 | 354 | 39.3 |
+| what-if: Paper Trail with the suspicion threshold at 50 % (proof threshold unchanged) | 9 of 31 | 0 | 0 | 102 | 11.3 |
+| diagnostic, not a strategy: the entries behind the proving documents, taken from the truth | 9 of 31 | 0 | 0 | 29 | 3.2 |
+| same requests, accuse the name on the ledger lines | 6 of 31 | 123 | 61 | 102 | 17 |
+| random sampling of the ledger | 0.8 of 31 | 0 | 0 | 352.4 | 440.5 |
+| monetary unit sampling of the ledger (ISA 530) | 0.8 of 31 | 0 | 0 | 330.5 | 413.1 |
+| random among the flagged entries | 8.6 of 31 | 0 | 0 | 355.6 | 41.3 |
+| by amount among the flagged entries | 7.7 of 31 | 0 | 0 | 352.1 | 45.7 |
+
+(Regenerated on the engine as frozen in the night before the Final; the full report with the curve per number of
+requests and the reason for every culprit not found is `evaluation/RESULTS.md`.)
 
 The honest reading: the tool is precise and not yet complete. It accuses nobody wrongly, where accusing the name
 on the ledger lines produces false accusations by the dozen, and it finds more per request than random or monetary

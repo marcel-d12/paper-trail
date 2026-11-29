@@ -261,7 +261,10 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
   `CLICKHOUSE_PORT`.
 - What the tool would do by itself is measured by `PYTHONPATH=. uv run python evaluation/replay_practice.py`
   (practice case from an empty ledger over the answers on disk): all five confirmed people drafted within 17
-  requests with the first-guess weights, within 11 with the weights counted on that same case, nobody else drafted.
+  requests with the first-guess weights, within 12 with the weights counted on that same case (run of Sun 02:55
+  on the frozen engine: stop after 32 requests), nobody else drafted. The synthetic benchmark on the same commit:
+  6 of 31 found, no false accusation, 102 requests (`evaluation/RESULTS.md`); it is the third gate for any change
+  of the proof table, after the tests and the practice acceptance.
 
 ## What the practice documents taught (73 answers read by hand on Saturday; the final comes from the same organisers)
 - Every kind of entry returns a fixed set of record types, all machine-written (HTML, CSV, PDF with text), with one
