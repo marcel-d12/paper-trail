@@ -1,4 +1,14 @@
-<p align="center"><img src="docs/logo-banner.png" alt="Paper Trail" width="560"></p>
+<p align="center">
+  <a href="https://youtu.be/tHQj6B0R57s"><img src="docs/video-thumb.jpg" alt="Paper Trail: watch the two-minute demo" width="820"></a>
+</p>
+
+<p align="center">
+  <a href="https://youtu.be/tHQj6B0R57s"><b>Watch the demo (2 min)</b></a> ·
+  <a href="#run-it">Run it</a> ·
+  <a href="#the-calculation">The method</a> ·
+  <a href="#results">Results</a> ·
+  <a href="#partner-technologies">Partner technologies</a>
+</p>
 
 # Paper Trail
 
@@ -7,9 +17,17 @@ documents to request, reads them, and says who is responsible only when a docume
 BIG BERLIN HACK (28 and 29 November 2026, Berlin) for the Cortea track "Audit Clue: Who Cooked the Books?".
 Solo project; the code is written by Claude Code under the author's direction.
 
-**Demo video (2 minutes):** [`docs/paper-trail-demo.mp4`](docs/paper-trail-demo.mp4) ([on YouTube](https://youtu.be/tHQj6B0R57s)).
-About half of it is a screen recording of the tool on the Final case, the rest explains the method. The narration
-is spoken by Gradium.
+| | |
+|---|---|
+| **Final case** | 16 of 20 people accused, each at proof level 4, with 152 document requests |
+| **Data** | 1.08 million ledger lines over 13 months and 95 record files, loaded into ClickHouse and reconciled |
+| **Method** | 30 SQL rules give candidates; suspicion (Bayes odds) ranks the next request; a proof table decides whom to accuse |
+| **The auditor** | releases every request and every accusation; everything up to the ranked proposal runs by itself |
+| **Partner technologies** | ClickHouse, Google Gemini, Tavily, Gradium, Vonage Verify |
+
+**Demo video (2 minutes):** [on YouTube](https://youtu.be/tHQj6B0R57s), and as a file in this repository:
+[`docs/paper-trail-demo.mp4`](docs/paper-trail-demo.mp4). About half of it is a screen recording of the tool on the
+Final case, the rest explains the method. The narration is spoken by Gradium.
 
 | The submission asks for | Where it is |
 |---|---|
@@ -18,9 +36,9 @@ is spoken by Gradium.
 | Technical documentation | [The calculation](#the-calculation), [`docs/METHODS.md`](docs/METHODS.md), [How the units are protected](#how-the-units-are-protected) |
 | Results | [Results](#results): the practice case, the Final case, synthetic companies with known truth |
 
-![The auditor's inbox: a proposed accusation, the timekeeper and the next request, each with its sender and its buttons](docs/cockpit.jpg)
-
 ## What it does
+
+![The workflow end to end: load, rules, rank, read, prove, decide, with the two gates where the auditor decides](docs/workflow.jpg)
 
 1. **Free data first.** Ledger and company records are loaded into ClickHouse and reconciled (row counts, balance,
    trial balances, every total the client's own records state). 30 rules, one SQL file each, turn them into
@@ -40,11 +58,15 @@ is spoken by Gradium.
    takes; everything up to the ranked proposal runs by itself. Every statement in the interface opens its source
    with the passage marked.
 
+![The auditor's inbox: a proposed accusation, the timekeeper and the next request, each with its sender and its buttons](docs/cockpit.jpg)
+
 ## Three decisions that shape it
 
 **Suspicion and proof are two separate measures.** Suspicion comes from the free data and steers the next
 request. Proof comes only from requested documents and decides whom to accuse. Both are computed and plotted
 against each other for every person; an accusation needs both thresholds.
+
+![Suspicion from 0 to 100 percent steers the next request; proof level from 0 to 4 decides whom to accuse](docs/two-measures.jpg)
 
 **An act in one's role is not guilt.** This is what the practice case taught, and it is the centre of the proof
 table. Overriding a duplicate check, releasing a billing hold, setting up a payee and paying it, approving one's
