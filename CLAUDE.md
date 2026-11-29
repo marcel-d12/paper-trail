@@ -208,7 +208,10 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
    thing that needs Marcel (gatekeeper, proposed accusation, report on an answer, timekeeper, the next request),
    sorted by urgency; a bar that stays on screen names the next step; everything else folds into one line.
    "Briefing" opens one decision as one sheet. `--rehearsal` practises all of it on a mock that answers from the
-   practice documents on disk.
+   practice documents on disk. **Before Marcel starts the live server the main session stops its own servers on
+   port 8765 and every server on the `final` folder** (a read-only server rebuilds the same run file as the live
+   one and they would race). From then on the main session looks at the final through files only and never
+   drives a browser tab on the live port: his PIN sits in that page.
 3. Real requests only by Marcel: he starts `uv run python -m server --dataset final --live` in his own terminal
    (it prints a PIN), switches the Cortea interface on and releases single requests or a budget of units. After
    every answer the server reads the documents, recomputes proof and re-ranks by itself. **First batch: one entry
@@ -237,7 +240,12 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
    accusation per person: the client refuses a second one. Read every briefing before he sends: on Saturday two
    of three new drafts rested on wrong inferences until the proof table was made specific. The server leaves
    seven seconds between two accusations (the API refused the eleventh within a minute). In a rehearsal the same
-   button goes to the mock; a rehearsal never hands out the terminal command.
+   button goes to the mock; a rehearsal never hands out the terminal command. On the counted API way (b) is
+   switched off until `cockpit.accuse_from_page_live` is true in `config/engine.json` (set it after his yes and
+   restart the server); until then the briefing shows the terminal command. An accusation the API refused does
+   not stand and is offered again; one that left without an answer (connection dropped) gets a red card "Did the
+   accusation of ... arrive?", and "Check with the API" settles it against the API's list of standing
+   accusations. A quote that a model read from an image is marked in the briefing: open that original first.
 6a. The question box ("Ask Claude", on the cockpit and the case files): Marcel's question is appended to
    `data/<dataset>/assistant/questions.jsonl` with what he is looking at. The main session keeps
    `uv run python -m server.assistant wait` running in the background (it exits when a question is open and
