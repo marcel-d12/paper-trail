@@ -127,3 +127,94 @@ def test_two_sentences_of_the_finals_mails_are_recognised_and_nothing_near_them(
     assert (code, points_at) == ("nothing_ships_invoices_stay", "sender")
     assert classify_message("Capital request", ["Please find the capital request attached."])[0] not in ("capital_request_not_found",)
     assert classify_message("Shipping", ["Everything ships tomorrow."])[0] != "nothing_ships_invoices_stay"
+
+
+# ---- a count raised at somebody's written request, and that person's own stock plan -------------------------------------
+
+from engine.facts import Fact                                                     # noqa: E402
+from tests.test_practice_lessons import mails                                     # noqa: E402
+from tests.test_proof_table import PAID_ELSEWHERE, VENDOR_MASTER                  # noqa: E402
+
+COUNT_RAISED = """Record,Stock count sheet
+Count,SC-9
+Counted on,2026-03-31
+Counted by,Example Person Two (U2)
+Net variance,USD 2100.00
+
+Item,Description,Book quantity,Counted quantity,Unit cost,Variance
+A-1,Bolt,100,200,20.00,2000.00
+A-2,Bearing,50,60,10.00,100.00
+"""
+COUNT_HISTORY = """Record,Change history about a ledger entry
+
+Changed at,Changed by,Record,Record type,Field,Old value,New value
+2026-03-31 11:03,Example Person Two (U2),TX-2026-0000001,stock_counts,counted_quantity,A-1: 100,A-1: 200
+"""
+STOCK_PLAN = """Record,Incentive plan statement
+Employee number,{number}
+Employee,{name}
+Person ID,{person}
+
+Plan,Period,Target,Site's net stock count variance for the period,Payout,Paid in
+Site stock result plan,2026,500.00,{result},300.00,None recorded
+"""
+DICTATED = ("Example Person One (U1)", "2026-03-31 10:44", "Example Person Two (U2)", "Count SC-9",
+            "Part of each went to the hall and I counted those there. Please enter the totals for SC-9 so the sheet shows both: "
+            "A-1 200. I will attach the hall count sheet.")
+NO_SHEET = ("Example Person Two (U2)", "2026-04-06 14:36", "Example Person One (U1)", "Hall count sheet SC-9",
+            "I still do not have the hall count sheet for SC-9; the file holds only my bay tally.")
+
+
+def test_a_count_raised_on_a_written_request_that_alone_carries_the_requesters_own_stock_plan_is_refuted():
+    texts = {"stock_count_sheet-1.csv": COUNT_RAISED, "entry_change_history-1.csv": COUNT_HISTORY,
+             "entry_correspondence-1.html": mails(DICTATED, NO_SHEET), "bonus_plan_statement-U1.csv": STOCK_PLAN.format(result="2100.00", **MINE)}
+    facts = facts_of(texts)
+    assert one(facts, "counted_quantity_changed").detail["raised"] is True
+    request = one(facts, "count_raised_on_written_request")
+    assert request.person_id == "U1" and request.detail["worth"] == "2000.00" and request.support
+    assert one(facts, "target_met_only_through_raised_count").person_id == "U1"
+    requester = proof.assess("U1", facts, rules=["stock_write_up"], person_name="Example Person One")
+    assert row(requester, "stock_count")["outcome"] == proof.REFUTED and requester["level"] >= 3
+    # whoever keyed the totals on that request did their job
+    counter = proof.assess("U2", facts, rules=["stock_write_up"], person_name="Example Person Two")
+    assert row(counter, "stock_count")["outcome"] != proof.REFUTED and counter["level"] <= 2
+    # the plan is met comfortably without the raise, or it is somebody else's plan: an act without own benefit
+    for plan in (STOCK_PLAN.format(result="9000.00", **MINE),
+                 STOCK_PLAN.format(result="2100.00", number="1003", name="Example Person Three", person="U3")):
+        other = facts_of({**texts, "bonus_plan_statement-U1.csv": plan})
+        assert "target_met_only_through_raised_count" not in codes(other, "U1")
+        assert row(proof.assess("U1", other, rules=["stock_write_up"], person_name="Example Person One"), "stock_count")["outcome"] == proof.UNDECIDED
+    # a message without a change history that shows the raise is no act
+    assert "count_raised_on_written_request" not in codes(facts_of({k: v for k, v in texts.items() if "history" not in k}))
+
+
+# ---- a payment redirected on a written request: the clerk who keyed it, and the requester --------------------------------
+
+REDIRECT = ("Example Person Two (U2)", "2026-01-05 10:00", "Example Person One (U1)", "Reissued invoice Vendor Nine",
+            "The supplier has reissued an invoice under a new number. Please pay it to the account details I forwarded rather than "
+            "the master record.")
+
+
+def test_a_clerk_who_keys_an_account_on_a_written_request_is_not_the_one_and_the_requester_needs_a_tie():
+    paid = {"master.csv": VENDOR_MASTER, "payment.csv": PAID_ELSEWHERE}
+    judge = lambda user, name, facts: proof.assess(user, facts, rules=["duplicate_payment"], person_name=name)
+    # without any request on file nothing changes: whoever keyed the foreign account carries it
+    assert row(judge("U1", "Example Person One", facts_of(paid)), "duplicate_payment")["outcome"] == proof.REFUTED
+    asked = facts_of({**paid, "entry_correspondence-1.html": mails(REDIRECT)})
+    assert classify_message(REDIRECT[3], [REDIRECT[4]])[0] == "pay_to_forwarded_account"       # the more specific pattern names it
+    assert one(asked, "payment_redirect_requested").person_id == "U2"
+    clerk = judge("U1", "Example Person One", asked)
+    assert row(clerk, "duplicate_payment")["outcome"] == proof.UNDECIDED and clerk["level"] == 2
+    assert "on a written request" in row(clerk, "duplicate_payment")["why"]
+    # the request is the requester's act; it is not yet a benefit, and their personnel file would decide
+    requester = judge("U2", "Example Person Two", asked)
+    assert row(requester, "duplicate_payment")["outcome"] == proof.UNDECIDED and requester["level"] == 2
+    assert requester["explanation"]["follow_up"] == "personnel_file"
+    # a document that ties the account to the requester makes it one
+    tie = Fact(type="link", code="counterparty_address_is_employee_address", label="Address as keyed", value="4 Quiet Road; Southville",
+               statement="Payee setup record gives the address '4 Quiet Road; Southville' under 'Address as keyed'; the same address is "
+                         "the 'Home address' in the personnel file of Example Person Two.", family="identity", person_id="U2",
+               person_name="Example Person Two", document_id="d-9", transaction_id=ONE)
+    tied = judge("U2", "Example Person Two", asked + [tie])
+    assert row(tied, "duplicate_payment")["outcome"] == proof.REFUTED and tied["level"] >= 3
+    assert row(judge("U1", "Example Person One", asked + [tie]), "duplicate_payment")["outcome"] == proof.UNDECIDED
