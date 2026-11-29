@@ -488,11 +488,12 @@ def assess(user_id: str, facts: list[Any], *, rules: list[str] | tuple[str, ...]
         decide("interest", UNDECIDED, why_name_only, name_only[:1] + with_code(NOT_DECLARED, mine)[:1])
     payroll_only = bool(rules & PAYROLL_RULES) and not (rules - PAYROLL_RULES)
     payroll_foreign = with_code({"pay_account_held_by_other"})
+    payroll_elsewhere = payroll_foreign or with_code({"counterparty_account_is_employee_account"}, identity)
     # The employee's own record names this person, and not the employee, as the holder of the pay account ("Account
-    # holder per bank"): the pay goes to this person as surely as when a bank record says so.
+    # holder per bank"): the pay goes to this person. That is for the payroll row to decide (the record of the pay
+    # account); it does not bring back the question of a declared interest, which is about counterparties.
     named_holder = [f for f in identity if code(f) == "person_named_as_owner" and user_id != subject_user
                     and "holder" in str(_opt(f, "label") or "").lower()]
-    payroll_elsewhere = payroll_foreign or with_code({"counterparty_account_is_employee_account"}, identity) or named_holder
     payroll_household = [f for f in with_code({"account_holder_lives_with_employee"})
                          if subject_user is None or (_get(f, "detail") or {}).get("employee") == subject_user]
     if identity and not (payroll_only and (not payroll_elsewhere or payroll_household)):

@@ -1241,3 +1241,48 @@ def test_a_general_role_word_is_an_owner_only_on_a_document_about_ownership():
     assert "person_named_as_owner" not in codes(facts, "U1")
     assert "person_named_as_owner" in codes(facts_of({"registry.html": REGISTRY_U1_OTHER_ADDR}), "U1")     # a member in a registry extract
     assert "person_named_as_owner" in codes(facts_of({"employee_master.csv": EMP_MASTER_SINGLE_DOC}, entries={}), "U2")   # a named account holder
+
+
+EMP_RECORD_TABLE = """Record,Employee master record
+Source,Test Co
+Number,1001
+
+Person ID,Employee no,Name,Title,Manager,Start date,Payroll account,Account holder per bank,Bank details entered by,Hiring request
+U1,1001,Example Person One,Planner,-,2026-01-01,ACCT-000111222,{holder},Example Person Two (U2),None recorded
+"""
+
+TIME_RECORDS_NONE = """Record,Time records
+Source,Test Co
+Number,1001
+Filter,U1
+
+Period,Days recorded,Approved by
+None recorded,-,-
+"""
+
+
+def test_a_payroll_case_with_a_named_holder_is_decided_by_the_payroll_row_and_not_by_the_register(tmp_path):
+    """The record of an employee without time records names another employee as holder of the pay account, and that
+    employee entered the bank details. The payroll row refutes the innocent explanation. The register of interests
+    has nothing to say about a colleague's pay account: no declaration there is neither a refutation nor a source."""
+    disclosures = _disclosures_from(tmp_path, REGISTER_EMPTY)
+    facts = facts_of({"employee_record.csv": EMP_RECORD_TABLE.format(holder="Example Person Two"), "time_records.csv": TIME_RECORDS_NONE},
+                     entries={}, disclosures=disclosures)
+    assert "person_named_as_owner" in codes(facts, "U2")
+    result = proof.assess("U2", facts, rules=["payroll_without_reporting_line"], subject_user="U1", person_name="Example Person Two")
+    assert row(result, "payroll_gap")["outcome"] == proof.REFUTED
+    assert all(r["outcome"] != proof.REFUTED for r in result["explanation"]["rows"] if r["key"] == "interest")
+    assert result["level"] >= 3
+    assert not any("register" in s["statement"].lower() for s in result["steps"])
+
+
+def test_a_persons_own_record_does_not_tie_them_to_anybody():
+    """'Account holder per bank' with the employee's own name on the employee's own record is their own pay account."""
+    table = facts_of({"employee_record.csv": EMP_RECORD_TABLE.format(holder="Example Person One")}, entries={})
+    assert "person_named_as_owner" not in codes(table, "U1")
+    pairs = facts_of({"employee_record.csv": "Record,Employee master record\nPerson ID,U1\nEmployee,Example Person One\n"
+                                             "Payroll account,ACCT-000111222\nAccount holder per bank,Example Person One\n"}, entries={})
+    assert "person_named_as_owner" not in codes(pairs, "U1")
+    # the record of somebody else that names them still does
+    other = facts_of({"employee_record.csv": EMP_RECORD_TABLE.format(holder="Example Person Two")}, entries={})
+    assert "person_named_as_owner" in codes(other, "U2")

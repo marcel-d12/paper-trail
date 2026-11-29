@@ -405,6 +405,10 @@ def document_facts(document: Document, document_id: str, transaction_id: str, ct
             # itself is about ownership: a registry extract, bank details, a payee setup.
             says_so = (("holder" in key and any(w in context for w in ("account", "bank")))
                        or any(w in context for w in ("sharehold", "beneficial", "proprietor")))
+            # A record about a person that names that same person as holder of an account speaks of their own
+            # account: it ties them to nobody. (The record of somebody else that names them does.)
+            if says_so and any(w in doc_where for w in PERSON_RECORD_WORDS) and user in _people_a_record_is_about(document, ctx):
+                says_so = False
             if f.kind == "cell":
                 owner = says_so or (in_owner_doc and any(w in context for w in OWNERSHIP_WORDS))
             else:
@@ -2286,6 +2290,21 @@ CREATED_FIELDS = ("record", "employee record", "personnel record", "employee", "
 RECORD_ACT_CODES = ("employee_record_created_by", "payroll_record_changed")
 RECORD_ACT_LABEL = re.compile(r"\b(created|opened|set up|entered|changed|keyed|updated|amended) by$")
 PERSONNEL_TITLE_WORDS = ("personnel", "employee file", "staff file", "hr file", "employee record")
+
+
+PERSON_RECORD_WORDS = ("employee", "personnel", "staff file", "hr file", "payroll")
+SELF_KEYS = ("name", "employee", "employee name", "person id", "employee no", "employee number")
+
+
+def _people_a_record_is_about(document: Document, ctx: Context) -> set[str]:
+    """The employees a personnel-type record names as its own subject (by ID or by exact name), in pairs or table rows."""
+    found = set()
+    for f in document.fields:
+        if f.kind in ("pair", "cell") and norm_key(f.key) in SELF_KEYS:
+            user = ctx.person(f.value) or ctx.by_name.get(f.value.strip())
+            if user:
+                found.add(user)
+    return found
 
 
 def _owner_of(document: Document, ctx: Context) -> str | None:
