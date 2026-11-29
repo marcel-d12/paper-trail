@@ -7,7 +7,7 @@ documents to request, reads them, and says who is responsible only when a docume
 BIG BERLIN HACK (28 and 29 November 2026, Berlin) for the Cortea track "Audit Clue: Who Cooked the Books?".
 Solo project; the code is written by Claude Code under the author's direction.
 
-**Demo video (2 minutes):** [`docs/paper-trail-demo.mp4`](docs/paper-trail-demo.mp4) ([on YouTube](https://youtu.be/tErE4ARogpc)).
+**Demo video (2 minutes):** [`docs/paper-trail-demo.mp4`](docs/paper-trail-demo.mp4) ([on YouTube](https://youtu.be/tHQj6B0R57s)).
 About half of it is a screen recording of the tool on the Final case, the rest explains the method. The narration
 is spoken by Gradium.
 
