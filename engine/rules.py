@@ -47,6 +47,7 @@ Usage: uv run python -m engine.rules data/practice [--profile]
 from __future__ import annotations
 
 import json
+import time
 import re
 import sys
 from pathlib import Path
@@ -383,7 +384,36 @@ def availability(roles: dict) -> dict:
 
 # ---- running the rules ---------------------------------------------------------------
 
+RETRY_PAUSE_SECONDS = 5
+
+
+def database_failed(report: dict) -> bool:
+    """True if not one rule ran and at least one of them broke on the database itself (not on a missing input). That is
+    what a passing fault of the database looks like: seen once in the night before the final, when the shaped entries
+    were not there for one run of thirty and every rule answered "unknown table". It is no finding about the data."""
+    rules = report.get("rules") or []
+    return bool(rules) and not any(r.get("status") == "ok" for r in rules) and any(r.get("failed") for r in rules)
+
+
 def run(dataset_dir: Path) -> dict:
+    """Run every rule and write ``signals.json``. If the database lets every rule down, the run is tried once more after a
+    short pause; if it fails again, nothing is written: a signals file from an earlier good run is worth more than an
+    empty one, and an empty queue must never be mistaken for "nothing found"."""
+    result = _run_once(dataset_dir)
+    if database_failed(result["report"]):
+        time.sleep(RETRY_PAUSE_SECONDS)
+        result = _run_once(dataset_dir)
+        if database_failed(result["report"]):
+            first = next((r.get("error") for r in result["report"]["rules"] if r.get("failed")), "")
+            raise RuntimeError("no rule could run on the database, twice in a row; signals.json was left as it was. "
+                               f"First error: {str(first)[:300]}")
+    out = dataset_dir / "signals.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
+    return result
+
+
+def _run_once(dataset_dir: Path) -> dict:
     database = database_name(dataset_dir.name)
     config = load_config()
     client().command(f"use {database}")
@@ -450,9 +480,6 @@ def run(dataset_dir: Path) -> dict:
                         open=sum(1 for s in mine if not s["exonerated"]),
                         cases=len({s["subject"] for s in mine}),
                         open_cases=len({s["subject"] for s in mine if not s["exonerated"]}))
-    out = dataset_dir / "signals.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"report": report, "signals": signals}, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
     return {"report": report, "signals": signals}
 
 
