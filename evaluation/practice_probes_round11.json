@@ -1,0 +1,37 @@
+{
+ "dataset": "practice",
+ "note": "Eleventh round (29 Nov, night): two questions about a motive or a tie without an act, both for the rules of Sunday. (1) Revenue: an invoice of about 75 times this customer's usual amount, booked in the last weeks of the bonus period; the representative's incentive statement shows the target met by about 5,600 and a payout, so without this invoice she misses it; the order shows no override of the billing release and a customer order reference, the dispatch log shows a shipment on the invoice date. The engine holds nobody responsible: a narrow target is a motive, not an act. (2) Supplier: the spouse of a senior officer holds a third of a supplier according to the registry extract and his personnel file; no declaration by him is in the register of disclosed interests; he is on no ledger entry of that supplier. The engine holds this cleared, as with the undeclared shareholder the API did not establish; the question is whether that also holds for an officer's household. Built by engine.probes; sent by the watcher Marcel started; practice only.",
+ "probes": [
+  {
+   "id": "target-made-by-outsized-invoice",
+   "person_id": "p-00115",
+   "kind": "revenue",
+   "hypothesis": "She is the sales representative of an invoice of about 75 times this customer's usual amount, booked in the last weeks of the fourth quarter; her incentive statement shows the quarter's target met by about 5,600 with a payout, so without this invoice the target is missed; the order records no override of the billing release and a customer order reference, and the dispatch log records a shipment on the invoice date; nothing was credited after the period",
+   "select": [],
+   "entries": [
+    "GJ-2025-0037650",
+    "GJ-2025-0037651"
+   ],
+   "if_correct": "an outsized invoice that makes the representative's target is part of a scheme even when billing went through the workflow and a shipment is recorded: the revenue row must weigh the target arithmetic, not only overrides and missing shipments",
+   "if_wrong": "a target met narrowly by one large invoice is a motive without an act: with a regular release and a recorded shipment nobody is accused, and the revenue row stays as it is"
+  },
+  {
+   "id": "officer-household-holds-supplier-share",
+   "person_id": "p-00262",
+   "kind": "supplier",
+   "hypothesis": "His personnel file names his spouse at his home address, and the registry extract we hold names her as holder of 34 percent of a supplier; the register of disclosed interests holds no declaration by him; he is neither preparer nor approver of any ledger entry of that supplier",
+   "select": [
+    {
+     "party": "Holcliff Radiation Electronics LLC",
+     "roles": [
+      "supplier_invoice",
+      "supplier_payment"
+     ]
+    }
+   ],
+   "entries": [],
+   "if_correct": "an undeclared holding in the household of a senior officer is held against the officer even without an act of his own on the supplier's entries: for management the tie and the missing declaration suffice",
+   "if_wrong": "a tie without an act proves nothing, also for a senior officer: the supplier rule holds a second time, and an undeclared household holding stays a finding for the report, not an accusation"
+  }
+ ]
+}
