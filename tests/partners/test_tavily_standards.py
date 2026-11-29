@@ -155,6 +155,54 @@ def test_only_https_pages_on_the_setters_own_hosts_count():
     assert tavily.sources_in({}, ["iaasb.org"]) == [] and tavily.sources_in({"results": None}, ["iaasb.org"]) == []
 
 
+def page(title, path, host="www.iaasb.org"):
+    return {"title": title, "url": f"https://{host}{path}", "content": "c"}
+
+
+def test_the_first_hit_is_not_the_source_unless_it_is_about_this_standard():
+    """A search for one standard answered first with a news item on another subject, then with the standard's text.
+    Kept are only the standard itself, the setter's own page for exactly this standard, and its publications on it."""
+    answer = {"results": [
+        page("Setter issues standard to enhance written representations", "/news-events/2008-04/setter-issues-standard"),   # news, other subject
+        page("IAASB, ISA 560 Subsequent Events - IFAC", "/system/files/publications/files/A031%20Handbook%20ISA%20560.pdf", "www.ifac.org"),
+        page("PRINCIPIO DI REVISIONE (ISA Italia) 560 EVENTI SUCCESSIVI", "/publications/principio-isa-italia-560-eventi"),  # a translation
+        page("2013 Handbook of International Standards", "/publications/2013-handbook"),                                    # does not name it
+        page("Subsequent Events - ISA 560 | IAASB", "/consultations-projects/subsequent-events-isa-560"),
+    ]}
+    kept = tavily.sources_in(answer, ["iaasb.org", "ifac.org"], standard="ISA 560")
+    assert [(s["about"], s["host"]) for s in kept] == [("the standard itself", "www.ifac.org"), ("the setter's page for this standard", "www.iaasb.org")]
+    assert tavily.sources_in(answer, ["iaasb.org", "ifac.org"])[0]["title"].startswith("Setter issues")       # without a standard: as answered
+
+
+@pytest.mark.parametrize("title, path, expected", [
+    ("ISA 315 (Revised 2019): Identifying and Assessing the Risks", "/publications/isa-315-revised-2019-identifying", 0),
+    ("ISA 315 (Revised) | IAASB", "/consultations-projects/isa-315-revised", 1),
+    ("Basis for Conclusions: ISA 315 (Redrafted)", "/publications/basis-conclusions-isa-315-redrafted", 2),
+    ("Post-Implementation Review of ISA 315 (Revised 2019)", "/consultations-projects/post-implementation-review-isa-315", None),
+    ("Audit Evidence and Risk Response - ISA 330, ISA 315, ISA 520", "/consultations-projects/audit-evidence-isa-330-isa-315", None),
+    ("Proposed Revisions to ISA 315", "/publications/proposed-revisions-isa-315", None),
+    ("ISA 300 Series | IAASB", "/consultations-projects/isa-300-series", None),
+    ("Special Edition eNews: ISA 315", "/news-events/2026-10/special-edition-enews-isa-315", None),
+    ("Quarterly Board Meeting", "/meetings/quarterly-board-meeting-isa-315", None),
+    ("ISA 3150 Something Else", "/publications/isa-3150-something-else", None),
+])
+def test_what_a_page_is_about(title, path, expected):
+    assert tavily.about(title, f"https://www.iaasb.org{path}", "ISA 315 (segregation of duties)") == expected
+
+
+def test_a_reference_without_a_page_of_its_own_gets_no_address(tmp_path, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", SECRET)
+    only_about_others = {"results": [page("ISA 500 Series | IAASB", "/consultations-projects/isa-500-series"),
+                                     page("Proposed International Standard on Auditing 500 (Revised)", "/publications/proposed-auditing-500-revised")]}
+    finder, _ = search(tmp_path, reply(200, only_about_others), known={"ISA 500"})
+    assert len(finder.find("ISA 500", approved_by_marcel=True)["sources"]) == 2      # what the search answered is still shown
+    assert finder.cached("ISA 500") == []                                             # but none of it is the source of ISA 500
+    run = fixture_run()
+    run["cases"][0]["standard_refs"] = [{"standard": "ISA 500", "url": None}]
+    filled, report = tavily.fill_standard_refs(run, finder)
+    assert filled["cases"][0]["standard_refs"] == [{"standard": "ISA 500", "url": None}] and report["missing"] == ["ISA 500"]
+
+
 def test_plan_lists_what_would_be_sent_and_sends_nothing(tmp_path, monkeypatch):
     monkeypatch.setenv("TAVILY_API_KEY", SECRET)
     finder, http = search(tmp_path, reply(200, ANSWER))

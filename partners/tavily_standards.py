@@ -35,7 +35,7 @@ import re
 import sys
 from pathlib import Path
 from typing import Iterable
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from engine.env import env
 from engine.export import split_standards
@@ -113,8 +113,45 @@ def snippet(content: str) -> str:
     return text if len(text) <= MAX_SNIPPET else text[:MAX_SNIPPET].rsplit(" ", 1)[0]
 
 
-def sources_in(response: dict, domains: Iterable[str]) -> list[dict]:
-    """The usable results of one answer, best first: https pages on one of the given sites."""
+NOT_A_SOURCE = ("/news-events/", "/news/", "/meetings/", "/events/")     # an announcement or a meeting is not the standard
+NOT_THE_STANDARD = ("proposed", "exposure draft", "review of", "series", "comment letter", "survey")
+ABOUT = ("the standard itself", "the setter's page for this standard", "a publication of the setter on this standard")
+
+
+def about(title: str, url: str, standard: str) -> int | None:
+    """How a page relates to one standard: 0 the standard itself, 1 the setter's own page for exactly this standard,
+    2 a publication of the setter on this standard. None for everything else: news, a meeting, a page on several
+    standards, a proposal, a review, a translation, or a page that does not name the standard at all.
+
+    A search for "ISA 560" answered first with a news item on another subject; the first hit is not the source."""
+    match = REFERENCE.fullmatch(bare(standard))
+    if not match:
+        return None
+    family, number = match["family"], match["number"]
+    path = unquote(urlparse(url).path).lower().replace(" ", "-").replace("_", "-")
+    slug = f"{family.lower().replace(' ', '-')}-{number}"
+    named = (re.search(rf"\b{re.escape(family)}\s*{number}\b", title, re.I)
+             or re.search(rf"(?<![a-z0-9]){re.escape(slug)}(?![0-9])", path))
+    if not named or any(part in path for part in NOT_A_SOURCE):
+        return None
+    own = f"{family}{number}".upper().replace(" ", "")
+    others = {m.group(0).upper().replace(" ", "") for m in re.finditer(rf"\b{re.escape(family)}\s*\d{{1,4}}\b", title, re.I)} - {own}
+    if others or any(word in title.lower() for word in NOT_THE_STANDARD):
+        return None
+    document = "/publications/" in path or path.endswith(".pdf")
+    if document and re.match(rf"\s*(?:[A-Za-z]+,\s*)?{re.escape(family)}\s*{number}\b", title, re.I):
+        return 0                                   # "ISA 560 ..." or "IAASB, ISA 560 ..." as a publication or a file
+    if "/consultations-projects/" in path or "/projects/" in path:
+        return 1
+    return 2 if document else None
+
+
+def sources_in(response: dict, domains: Iterable[str], standard: str | None = None) -> list[dict]:
+    """The usable results of one answer, best first: https pages on one of the given sites.
+
+    With ``standard`` only pages that are the standard itself or the setter's own page about exactly this standard
+    are kept, the standard itself first; each says which it is under ``about``. An answer without such a page gives
+    no source: a reference then carries no address rather than a wrong one."""
     domains = tuple(domains)
     out: list[dict] = []
     for result in response.get("results") or []:
@@ -127,6 +164,10 @@ def sources_in(response: dict, domains: Iterable[str]) -> list[dict]:
             continue
         out.append({"title": " ".join(str(result.get("title") or "").split()), "url": url,
                     "snippet": snippet(str(result.get("content") or "")), "host": host})
+    if standard is not None:
+        ranked = sorted(((about(s["title"], s["url"], standard), i, s) for i, s in enumerate(out)),
+                        key=lambda item: (item[0] is None, item[0] or 0, item[1]))
+        out = [{**s, "about": ABOUT[kind]} for kind, _, s in ranked if kind is not None]
     return out[:MAX_SOURCES]
 
 
@@ -154,9 +195,10 @@ class StandardsSearch:
         return out
 
     def cached(self, standard: str) -> list[dict] | None:
-        """Sources from the cache, for the reference itself or else for its standard without the topic.
+        """Sources from the cache, for the reference itself or else for its standard without the topic: only pages
+        that are the standard or the setter's page about exactly this standard (see ``about``), the standard first.
 
-        None means that neither was ever answered. No network.
+        None means that neither was ever answered; an empty list that no such page was among the answers. No network.
         """
         answered, best = False, []
         for candidate in dict.fromkeys((standard.strip(), bare(standard))):
@@ -166,7 +208,7 @@ class StandardsSearch:
                 continue
             if stored is not None:
                 answered = True
-                best = best or sources_in(stored.get("response") or {}, request["body"]["include_domains"])
+                best = best or sources_in(stored.get("response") or {}, request["body"]["include_domains"], standard=candidate)
         return best if answered else None
 
     def find(self, standard: str, *, approved_by_marcel: bool = False) -> dict:
