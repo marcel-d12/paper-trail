@@ -296,7 +296,7 @@ were added during the run, and 15 to 24 seconds after.
 
 ```bash
 uv sync                                              # Python 3.12; installs four dependencies from the lock file
-uv run pytest -q                                     # 676 tests, about 90 seconds, no network
+uv run pytest -q                                     # 676 tests, about 90 seconds; without CLICKHOUSE_HOST the database tests skip
 
 uv run python -m engine.pipeline practice            # download the free data, load, check, rules, run file
 uv run python -m server --dataset practice --readonly   # cockpit on http://127.0.0.1:8765/, case files under /ui/
