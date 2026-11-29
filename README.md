@@ -65,6 +65,66 @@ innocent twin with the same ledger footprint. The twins we met and can now tell 
 | Credit notes after year-end | goods returned, no bonus rests on the credited invoices |
 | Undeclared shareholder of a supplier | the shareholder is on no order document: a tie without an act |
 
+## The calculation
+
+No number in the tool is a model's opinion. Each one is a product of named factors from `config/engine.json`, and
+the case file shows the factors next to the result.
+
+**Suspicion** of a person in a case is prior odds times likelihood ratios: one ratio $\Lambda_r$ for every rule
+that flags the case in the free data, later one ratio $\Lambda_d$ for what each requested document shows.
+
+$$
+O \;=\; O_0 \prod_{r} \Lambda_r \prod_{d} \Lambda_d ,
+\qquad
+p \;=\; \frac{O}{1+O}
+$$
+
+| Factor | Value |
+|---|---|
+| prior odds $O_0$ | 0.05 |
+| rule: recurring payee outside the usual channel | 40 |
+| rule: payee not in the supplier list | 0.5 |
+| the pattern repeats (three or more flagged entries) | 2 |
+| document ties the counterparty to the person | 30 |
+| document refutes the innocent explanation | 34 |
+| document names the person in a routine role only | 0.5 |
+| documents do not name the person | 0.3 |
+| document shows the innocent explanation | 0.05 |
+
+A recurring payee that is not in the supplier list, with three wires flagged: $O = 0.05 \cdot 40 \cdot 0.5 \cdot 2 = 2$,
+so $p = 2/3$. That steers the next request. It accuses nobody: an accusation needs proof level 3 as well, and
+proof comes from documents only.
+
+**What the next unit is worth.** For an open case with suspicion $p$ and $k$ earlier answers that decided nothing,
+
+$$
+E \;=\; p\,\delta^{k} ,
+\qquad
+\text{score} \;=\; (E + b)\,w ,
+\qquad
+w \;=\; \min\!\Big(3,\ \max\!\Big(1,\ \big(\tfrac{\text{damage}}{\text{median damage}}\big)^{0.25}\Big)\Big)
+$$
+
+with $\delta = 0.5$. $E$ is the number of persons one more request is expected to prove; the queue is sorted by the
+score, and the tool stops proposing where $E < 0.15$ (the stop line). The bonus $b = 0.5\,\sigma_f$ goes to kinds of
+case nobody has asked about yet and is gone with the first answer.
+
+**What a kind of case has taught.** Every kind $f$ holds a Beta belief that starts at the mean its rule ratio
+implies, with the weight of four cases, and counts every answer: a confirmed case adds one to $\alpha$, a cleared
+or fruitless one adds to $\beta$.
+
+$$
+\mu_f \;=\; \frac{\alpha}{\alpha+\beta} ,
+\qquad
+\sigma_f \;=\; \sqrt{\frac{\mu_f\,(1-\mu_f)}{\alpha+\beta+1}} ,
+\qquad
+\Lambda_f \;=\; \frac{\mu_f^{\,\text{after}}/(1-\mu_f^{\,\text{after}})}{\mu_f^{\,\text{before}}/(1-\mu_f^{\,\text{before}})}
+$$
+
+After each answer the unanswered cases of the same kind are multiplied by $\Lambda_f$: three look-alikes in a row
+push a kind below the stop line, one confirmed case lifts all its siblings. The longer derivation, with what is
+assumed and what is not guaranteed, is in [`docs/METHODS.md`](docs/METHODS.md).
+
 ## Results
 
 ### Practice case (does not count; used to calibrate)
