@@ -209,6 +209,15 @@ numbers, disclosure, video link), a 2-minute video, the tool running locally fro
    set aside as `data/<dataset>.previous-<time>`, everything is loaded and computed anew (`--skip-load` is
    ignored), and whatever was derived from the old files is void. Stop every server on that folder first. If the
    rule run reports that the database failed twice, the earlier signals file was kept: run the command again.
+   Two read-only commands go with it (files only, nothing is sent, neither is part of the decision path):
+   `uv run python -m engine.sanity data/final` is one screen on the free data (row counts, balance, trial
+   balances, cited entries, role mapping, rule statuses, employees who share a name, users and register rows
+   that do not resolve); run it right after the pipeline, and first of all if the files changed.
+   `uv run python -m engine.doc_check check data/final` compares every answer on disk with a profile of the
+   practice documents (`config/document_profile.json`: per kind of document the labels that were there) and
+   warns about a kind never read, a label that was always there and is gone, a new label, a person token the
+   staff records do not hold, and an answer that shows no amount of its entry. Run it after the first answers
+   and after every batch: a renamed label raises no error anywhere else, the fact is just never found.
 2. Look at it without any way to send: `uv run python -m server --dataset final --readonly`, cockpit at
    `http://127.0.0.1:8765/`, case files and replay at `/ui/`. The server reads the config at start: restart it
    after a change to the cap. Since Sunday 02:00 the cockpit is an inbox: "Your decisions" holds one card per

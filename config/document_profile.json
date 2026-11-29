@@ -1,0 +1,883 @@
+{
+ "kinds": {
+  "account_holder.html": {
+   "documents": 59,
+   "titles": [
+    "bank details on file"
+   ],
+   "pairs": {
+    "account": 59,
+    "account holder": 59,
+    "bank": 59,
+    "holder address": 59
+   },
+   "columns": {}
+  },
+  "ap_voucher.html": {
+   "documents": 21,
+   "titles": [
+    "accounts payable voucher"
+   ],
+   "pairs": {
+    "duplicate check overridden by": 21,
+    "duplicate check result": 21,
+    "invoice amount": 21,
+    "invoice date": 21,
+    "journal entry": 21,
+    "purchase order": 21,
+    "supplier": 21,
+    "supplier invoice": 21
+   },
+   "columns": {
+    "amount": 21,
+    "journal entry": 21,
+    "later adjustment": 21,
+    "posted on": 21
+   }
+  },
+  "approval_record.html": {
+   "documents": 6,
+   "titles": [
+    "approval record"
+   ],
+   "pairs": {
+    "approved by": 6,
+    "decided on": 6,
+    "journal entry": 6
+   },
+   "columns": {
+    "item": 6,
+    "shown to the approver": 6
+   }
+  },
+  "asset_record.html": {
+   "documents": 1,
+   "titles": [
+    "fixed asset register entry"
+   ],
+   "pairs": {
+    "purchase order": 1,
+    "supplier invoice": 1
+   },
+   "columns": {
+    "asset": 1,
+    "cost": 1,
+    "in service": 1,
+    "life (months)": 1,
+    "serial": 1
+   }
+  },
+  "bank_change_history.csv": {
+   "documents": 17,
+   "titles": [
+    "payroll bank detail change history"
+   ],
+   "pairs": {
+    "employee number": 17,
+    "name": 17,
+    "person id": 17,
+    "record": 17,
+    "source": 17
+   },
+   "columns": {
+    "changed on": 17,
+    "new account": 17,
+    "old account": 17,
+    "request": 17
+   }
+  },
+  "bank_statement.csv": {
+   "documents": 63,
+   "titles": [
+    "account statement extract"
+   ],
+   "pairs": {
+    "account": 63,
+    "filter": 63,
+    "items shown": 63,
+    "opening balance": 63,
+    "period": 63,
+    "period from": 63,
+    "period to": 63,
+    "record": 63,
+    "source": 63
+   },
+   "columns": {
+    "account": 63,
+    "balance": 63,
+    "counterparty": 63,
+    "date": 63,
+    "description": 63,
+    "journal entry": 63,
+    "paid in": 63,
+    "paid out": 63
+   }
+  },
+  "bonus_plan_statement.csv": {
+   "documents": 10,
+   "titles": [
+    "incentive plan statement"
+   ],
+   "pairs": {
+    "department": 10,
+    "employee": 10,
+    "employee number": 10,
+    "person id": 10,
+    "record": 10,
+    "source": 10,
+    "title": 10
+   },
+   "columns": {
+    "booked": 10,
+    "paid in": 10,
+    "payout": 10,
+    "period": 10,
+    "plan": 10,
+    "target": 10
+   }
+  },
+  "claim_form.html": {
+   "documents": 9,
+   "titles": [
+    "expense claim form"
+   ],
+   "pairs": {
+    "approved by": 9,
+    "claim": 9,
+    "claimant": 9,
+    "department": 9,
+    "employee number": 9,
+    "later adjustments": 9,
+    "person id": 9,
+    "reimbursed on": 9,
+    "reimbursed to account": 9,
+    "submitted on": 9,
+    "total claimed": 9
+   },
+   "columns": {
+    "category": 9,
+    "claimed": 9,
+    "expense date": 9,
+    "line": 9,
+    "merchant": 9,
+    "note": 9
+   }
+  },
+  "contract_file.html": {
+   "documents": 10,
+   "titles": [
+    "customer contract file"
+   ],
+   "pairs": {
+    "billing": 2,
+    "cancellation": 2,
+    "delivery": 2,
+    "signed for *": 2,
+    "title": 2
+   },
+   "columns": {
+    "contract type": 10,
+    "contract value": 10,
+    "reference": 10,
+    "signed on": 10,
+    "term end": 10,
+    "term start": 10
+   }
+  },
+  "credit_note.html": {
+   "documents": 5,
+   "titles": [
+    "credit note"
+   ],
+   "pairs": {
+    "amount credited": 5,
+    "bill to": 5,
+    "customer id": 5,
+    "customer invoice": 5,
+    "date": 5,
+    "no.": 5,
+    "reason": 5
+   },
+   "columns": {
+    "amount": 5,
+    "description": 5
+   }
+  },
+  "credit_note.pdf": {
+   "documents": 1,
+   "titles": [],
+   "pairs": {},
+   "columns": {}
+  },
+  "customer_invoice.html": {
+   "documents": 2,
+   "titles": [
+    "invoice"
+   ],
+   "pairs": {
+    "bill to": 2,
+    "customer id": 2,
+    "customer order reference": 2,
+    "date": 2,
+    "delivery terms": 2,
+    "net": 2,
+    "no.": 2,
+    "payment terms": 2,
+    "sales order": 2,
+    "sales tax": 2,
+    "total": 2
+   },
+   "columns": {
+    "amount": 2,
+    "description": 2,
+    "item": 2,
+    "quantity": 2,
+    "unit price": 2
+   }
+  },
+  "customer_invoice.pdf": {
+   "documents": 2,
+   "titles": [],
+   "pairs": {},
+   "columns": {}
+  },
+  "customer_master.csv": {
+   "documents": 10,
+   "titles": [
+    "customer master data"
+   ],
+   "pairs": {
+    "number": 10,
+    "record": 10,
+    "source": 10
+   },
+   "columns": {
+    "account rep": 10,
+    "bank account": 10,
+    "billing address": 10,
+    "customer id": 10,
+    "delivery terms": 10,
+    "name": 10,
+    "registered address": 10,
+    "registry no": 10,
+    "terms (days)": 10
+   }
+  },
+  "dispatch_record.csv": {
+   "documents": 4,
+   "titles": [
+    "warehouse dispatch log extract"
+   ],
+   "pairs": {
+    "customer invoice": 4,
+    "order type": 4,
+    "record": 4,
+    "sales order": 4,
+    "source": 4
+   },
+   "columns": {
+    "carrier": 4,
+    "delivery note": 4,
+    "journal entry": 4,
+    "shipped on": 4,
+    "site": 4
+   }
+  },
+  "entry_change_history.csv": {
+   "documents": 77,
+   "titles": [
+    "change history about a ledger entry"
+   ],
+   "pairs": {
+    "further changes": 77,
+    "journal entry": 77,
+    "record": 77,
+    "records": 77,
+    "source": 77,
+    "supplier onboarded by": 30,
+    "supplier onboarded on": 30
+   },
+   "columns": {
+    "amount": 26,
+    "approved by": 26,
+    "changed at": 77,
+    "changed by": 77,
+    "effective on": 26,
+    "field": 77,
+    "hr action": 26,
+    "new value": 77,
+    "old value": 77,
+    "record": 77,
+    "record type": 77,
+    "reference": 26
+   }
+  },
+  "entry_correspondence.html": {
+   "documents": 77,
+   "titles": [
+    "correspondence about a ledger entry"
+   ],
+   "pairs": {
+    "from": 42,
+    "further messages": 77,
+    "mail archive search": 77,
+    "messages found": 77,
+    "sent": 42,
+    "subject": 42,
+    "to": 42
+   },
+   "columns": {}
+  },
+  "expense_claims_list.csv": {
+   "documents": 9,
+   "titles": [
+    "expense claims by employee"
+   ],
+   "pairs": {
+    "employee number": 9,
+    "further pages": 9,
+    "name": 9,
+    "page": 9,
+    "person id": 9,
+    "record": 9,
+    "source": 9
+   },
+   "columns": {
+    "amount": 9,
+    "approved by": 9,
+    "claim": 9,
+    "journal entry": 9,
+    "reimbursed on": 9,
+    "submitted on": 9
+   }
+  },
+  "expense_receipt.html": {
+   "documents": 7,
+   "titles": [],
+   "pairs": {
+    "date": 7,
+    "meals and entertainment": 1,
+    "office and supplies": 4,
+    "paid by": 7,
+    "receipt no.": 7,
+    "tax": 7,
+    "total": 7,
+    "travel": 2
+   },
+   "columns": {}
+  },
+  "expense_receipt.image": {
+   "documents": 5,
+   "titles": [
+    "conference registration desk",
+    "receipt"
+   ],
+   "pairs": {
+    "date": 5,
+    "meals and entertainment": 1,
+    "office and supplies": 3,
+    "paid by": 5,
+    "receipt no.": 5,
+    "tax": 5,
+    "total": 5,
+    "travel": 1
+   },
+   "columns": {}
+  },
+  "expense_receipt.pdf": {
+   "documents": 2,
+   "titles": [],
+   "pairs": {},
+   "columns": {}
+  },
+  "goods_receipt.html": {
+   "documents": 21,
+   "titles": [
+    "goods receipt and stores log extract"
+   ],
+   "pairs": {
+    "accepted by": 21,
+    "accepted on": 21,
+    "category": 21,
+    "purchase order": 21,
+    "supplier": 21
+   },
+   "columns": {
+    "bay": 21,
+    "carrier": 21,
+    "description": 21,
+    "item": 21,
+    "logged by": 21,
+    "quantity": 21,
+    "site": 21,
+    "stores log entry": 21
+   }
+  },
+  "incentive_statement.csv": {
+   "documents": 10,
+   "titles": [
+    "incentive statement with credited invoices"
+   ],
+   "pairs": {
+    "department": 10,
+    "employee": 10,
+    "employee number": 10,
+    "person id": 10,
+    "record": 10,
+    "source": 10,
+    "title": 10
+   },
+   "columns": {
+    "booked": 10,
+    "clawback due": 10,
+    "clawback period": 10,
+    "credit note journal": 10,
+    "credited after the period": 10,
+    "credited on": 10,
+    "invoice": 10,
+    "net amount": 10,
+    "paid in": 10,
+    "payout": 10,
+    "period": 10,
+    "prior year booked": 10,
+    "target": 10
+   }
+  },
+  "journal_voucher.csv": {
+   "documents": 11,
+   "titles": [
+    "journal voucher"
+   ],
+   "pairs": {
+    "approval recorded by": 11,
+    "approval route": 11,
+    "approved by": 11,
+    "journal entry": 11,
+    "journal type": 11,
+    "posting date": 11,
+    "prepared by": 11,
+    "purpose": 11,
+    "reason": 11,
+    "record": 11,
+    "reverses entry": 11,
+    "source": 11,
+    "voucher": 11
+   },
+   "columns": {
+    "account": 11,
+    "credit": 11,
+    "debit": 11
+   }
+  },
+  "payee_setup.html": {
+   "documents": 62,
+   "titles": [
+    "payee setup record"
+   ],
+   "pairs": {
+    "account": 62,
+    "account entered on that payment by": 62,
+    "address as keyed": 62,
+    "first paid on": 62,
+    "first payment": 62,
+    "payee name as keyed": 62,
+    "set up from": 62
+   },
+   "columns": {}
+  },
+  "payment_confirmation.html": {
+   "documents": 23,
+   "titles": [
+    "bank payment confirmation"
+   ],
+   "pairs": {
+    "account holder": 23,
+    "beneficiary account": 23,
+    "beneficiary bank": 23,
+    "beneficiary name": 23,
+    "debited account": 23,
+    "reference": 23,
+    "value date": 23
+   },
+   "columns": {}
+  },
+  "payment_confirmation.pdf": {
+   "documents": 7,
+   "titles": [],
+   "pairs": {},
+   "columns": {}
+  },
+  "payment_instruction.html": {
+   "documents": 30,
+   "titles": [
+    "payment run instruction"
+   ],
+   "pairs": {
+    "amount": 30,
+    "beneficiary account": 30,
+    "beneficiary account keyed manually by": 30,
+    "journal entry": 30,
+    "payment date": 30,
+    "payment reference": 30,
+    "payment run": 30,
+    "purchase order": 30,
+    "supplier": 30,
+    "supplier invoice": 30
+   },
+   "columns": {}
+  },
+  "payslip.html": {
+   "documents": 13,
+   "titles": [
+    "payslip"
+   ],
+   "pairs": {
+    "department": 13,
+    "employee": 13,
+    "employee number": 13,
+    "gross pay": 13,
+    "net pay": 13,
+    "paid to account": 13,
+    "pay period": 13,
+    "pay type": 13,
+    "person id": 13,
+    "title": 13,
+    "total deductions": 13
+   },
+   "columns": {
+    "amount": 13,
+    "description": 13
+   }
+  },
+  "payslip.pdf": {
+   "documents": 4,
+   "titles": [],
+   "pairs": {},
+   "columns": {}
+  },
+  "personnel_file.html": {
+   "documents": 26,
+   "titles": [
+    "personnel file"
+   ],
+   "pairs": {
+    "approval limit": 26,
+    "department": 26,
+    "employee": 26,
+    "expense reimbursement account": 26,
+    "hire date": 26,
+    "home address": 26,
+    "leave date": 26,
+    "manager": 26,
+    "monthly gross pay": 26,
+    "payroll account": 26,
+    "person id": 26,
+    "role": 26,
+    "site": 26,
+    "title": 26
+   },
+   "columns": {
+    "address": 26,
+    "amount": 26,
+    "contact": 26,
+    "effective on": 26,
+    "hr action": 26,
+    "reference": 26,
+    "relationship": 26
+   }
+  },
+  "purchase_order.html": {
+   "documents": 20,
+   "titles": [
+    "purchase order"
+   ],
+   "pairs": {
+    "category": 20,
+    "delivery terms": 20,
+    "no.": 20,
+    "order date": 20,
+    "order total": 20,
+    "payment terms": 20,
+    "requested by": 20,
+    "ship to": 20,
+    "supplier": 20,
+    "supplier id": 20
+   },
+   "columns": {
+    "amount": 20,
+    "description": 20,
+    "item": 20,
+    "quantity": 20,
+    "unit price": 20
+   }
+  },
+  "purchase_order.pdf": {
+   "documents": 1,
+   "titles": [],
+   "pairs": {},
+   "columns": {}
+  },
+  "receipt_advice.html": {
+   "documents": 1,
+   "titles": [
+    "bank credit advice"
+   ],
+   "pairs": {
+    "account holder": 1,
+    "credited account": 1,
+    "customer invoice": 1,
+    "payer": 1,
+    "payer account": 1,
+    "payer bank": 1,
+    "reference": 1,
+    "value date": 1
+   },
+   "columns": {}
+  },
+  "registry_extract.html": {
+   "documents": 34,
+   "titles": [
+    "company registry extract"
+   ],
+   "pairs": {
+    "entity": 34,
+    "incorporated on": 34,
+    "jurisdiction": 34,
+    "legal form": 34,
+    "registered address": 34,
+    "registration number": 24,
+    "status": 34
+   },
+   "columns": {
+    "appointed on": 34,
+    "holding": 34,
+    "name": 34,
+    "role": 34,
+    "since": 34
+   }
+  },
+  "registry_extract.pdf": {
+   "documents": 9,
+   "titles": [],
+   "pairs": {},
+   "columns": {}
+  },
+  "sales_order.html": {
+   "documents": 4,
+   "titles": [
+    "sales order release record"
+   ],
+   "pairs": {
+    "billing release overridden by": 4,
+    "customer": 4,
+    "customer order reference": 4,
+    "net order value": 4,
+    "order type": 4,
+    "sales order": 4,
+    "sales representative": 4
+   },
+   "columns": {
+    "amount": 4,
+    "description": 4,
+    "item": 4,
+    "quantity": 4,
+    "unit price": 4
+   }
+  },
+  "stock_count_sheet.html": {
+   "documents": 5,
+   "titles": [
+    "stock count sheet"
+   ],
+   "pairs": {
+    "adjustment journal": 5,
+    "count": 5,
+    "counted by": 5,
+    "counted on": 5,
+    "net variance": 5,
+    "site": 5
+   },
+   "columns": {
+    "book quantity": 5,
+    "counted quantity": 5,
+    "description": 5,
+    "item": 5,
+    "unit cost": 5,
+    "variance": 5
+   }
+  },
+  "stock_movements.csv": {
+   "documents": 5,
+   "titles": [
+    "stock movement listing"
+   ],
+   "pairs": {
+    "filter": 5,
+    "further pages": 5,
+    "page": 5,
+    "period": 5,
+    "period from": 5,
+    "period to": 5,
+    "record": 5,
+    "source": 5
+   },
+   "columns": {
+    "date": 5,
+    "document": 5,
+    "item": 5,
+    "journal entry": 5,
+    "movement": 5,
+    "quantity": 5,
+    "site": 5
+   }
+  },
+  "supplier_contract_file.html": {
+   "documents": 26,
+   "titles": [
+    "supplier contract file"
+   ],
+   "pairs": {
+    "ordering": 2,
+    "payment": 2,
+    "pricing": 2,
+    "signed for *": 2,
+    "termination": 2
+   },
+   "columns": {
+    "contract type": 26,
+    "contract value": 26,
+    "reference": 26,
+    "signed on": 26,
+    "term end": 26,
+    "term start": 26
+   }
+  },
+  "supplier_contract_file.pdf": {
+   "documents": 4,
+   "titles": [],
+   "pairs": {},
+   "columns": {}
+  },
+  "supplier_invoice.html": {
+   "documents": 18,
+   "titles": [
+    "invoice"
+   ],
+   "pairs": {
+    "bill to": 18,
+    "date": 18,
+    "from": 2,
+    "no.": 11,
+    "payment terms": 18,
+    "purchase order": 18,
+    "total due": 18
+   },
+   "columns": {
+    "amount": 18,
+    "description": 18,
+    "item": 18,
+    "quantity": 18,
+    "unit price": 18
+   }
+  },
+  "supplier_invoice.pdf": {
+   "documents": 1,
+   "titles": [],
+   "pairs": {},
+   "columns": {}
+  },
+  "timesheet.csv": {
+   "documents": 17,
+   "titles": [
+    "timesheet and attendance summary"
+   ],
+   "pairs": {
+    "employee number": 17,
+    "name": 17,
+    "person id": 17,
+    "record": 17,
+    "source": 17
+   },
+   "columns": {
+    "days absent": 17,
+    "overtime hours": 17,
+    "payslip journal": 17,
+    "period": 17,
+    "regular hours": 17
+   }
+  },
+  "vendor_change_history.csv": {
+   "documents": 30,
+   "titles": [
+    "supplier bank detail change notices"
+   ],
+   "pairs": {
+    "onboarded on": 30,
+    "record": 30,
+    "source": 30,
+    "supplier": 30,
+    "supplier id": 30
+   },
+   "columns": {
+    "effective on": 30,
+    "new remittance account": 30,
+    "reason given": 30
+   }
+  },
+  "vendor_master.csv": {
+   "documents": 30,
+   "titles": [
+    "supplier master data"
+   ],
+   "pairs": {
+    "number": 30,
+    "record": 30,
+    "source": 30
+   },
+   "columns": {
+    "category": 30,
+    "delivery terms": 30,
+    "invoicing address": 30,
+    "name": 30,
+    "onboarded on": 30,
+    "registered address": 30,
+    "registry no": 30,
+    "remittance account": 30,
+    "supplier id": 30,
+    "terms (days)": 30
+   }
+  },
+  "wire_instruction.html": {
+   "documents": 4,
+   "titles": [
+    "wire transfer instruction"
+   ],
+   "pairs": {
+    "amount": 4,
+    "approved by": 4,
+    "beneficiary account": 4,
+    "beneficiary bank": 4,
+    "beneficiary name": 4,
+    "debit account": 4,
+    "journal entry": 4,
+    "prepared by": 4,
+    "purpose": 4,
+    "to": 4,
+    "value date": 4,
+    "voucher": 4,
+    "wire reference": 4
+   },
+   "columns": {}
+  },
+  "wire_instruction.pdf": {
+   "documents": 2,
+   "titles": [],
+   "pairs": {},
+   "columns": {}
+  }
+ },
+ "built_from": {
+  "answers": 77,
+  "documents": 815
+ }
+}
