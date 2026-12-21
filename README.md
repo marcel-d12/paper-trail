@@ -4,37 +4,97 @@
 
 <p align="center">
   <a href="https://youtu.be/cNMWIujyPIc"><b>Watch the demo (2 min)</b></a> ·
-  <a href="#run-it">Run it</a> ·
+  <a href="#result-the-track-leaderboard">Result</a> ·
+  <a href="#how-it-was-built">How it was built</a> ·
   <a href="#the-calculation">The method</a> ·
-  <a href="#results">Results</a> ·
+  <a href="#run-it">Run it</a> ·
   <a href="#partner-technologies">Partner technologies</a>
 </p>
 
 # Paper Trail
 
-An investigation tool for auditors. It reads a company's whole ledger and free records, proposes which few
-documents to request, reads them, and says who is responsible only when a document proves it. Built at
-BIG BERLIN HACK (28 and 29 November 2026, Berlin) for the Cortea track "Audit Clue: Who Cooked the Books?".
-Solo project; the code is written by Claude Code under the author's direction.
+**An investigation tool for auditors that reads a company's entire ledger, picks the few documents worth
+requesting, and names a person only when a document proves it.**
 
-| At a glance | |
-|---|---|
-| **Final case** | 16 of 20 people accused, each at proof level 4, with 152 document requests |
-| **Data** | 1.08 million ledger lines over 13 months and 95 record files, loaded into ClickHouse and reconciled |
-| **Method** | 30 SQL rules give candidates; suspicion (Bayes odds) ranks the next request; a proof table decides whom to accuse |
-| **The auditor** | releases every request and every accusation; everything up to the ranked proposal runs by itself |
-| **Partner technologies** | ClickHouse, Google Gemini, Tavily, Gradium, Vonage Verify |
+Built solo in about 26 and a half hours at BIG BERLIN HACK (28 and 29 November 2026, Berlin) for the Cortea
+track "Audit Clue: Who Cooked the Books?". The code was written by Claude Code under the direction of
+[marcel-d12](https://github.com/marcel-d12), who set the method, split and reviewed the work, and on the Final
+released every request and sent every accusation himself.
 
 **Demo video (2 minutes):** [on YouTube](https://youtu.be/cNMWIujyPIc), and as a file in this repository:
 [`docs/paper-trail-demo.mp4`](docs/paper-trail-demo.mp4). About half of it is a screen recording of the tool on the
 Final case, the rest explains the method. The narration is spoken by Gradium.
 
-| The submission asks for | Where it is |
+| Result on the Final case | |
 |---|---|
-| Setup and installation steps | [Run it](#run-it) |
-| APIs, frameworks and tools used | [APIs, frameworks and tools](#apis-frameworks-and-tools), [Partner technologies](#partner-technologies) |
-| Technical documentation | [The calculation](#the-calculation), [`docs/METHODS.md`](docs/METHODS.md), [How the units are protected](#how-the-units-are-protected) |
-| Results | [Results](#results): the practice case, the Final case, synthetic companies with known truth |
+| **People found** | 16 of 20, each accused at proof level 4 (two independent sources agree) |
+| **Wrong accusations** | 0 |
+| **Document requests** | 151 units[^units] |
+| **Track leaderboard** | row 3 of 13 teams; the leaderboard ranks by found minus wrong, ties broken by fewer units ([details](#result-the-track-leaderboard)) |
+
+| At a glance | |
+|---|---|
+| **Data** | 1.08 million ledger lines over 13 months and 95 record files, loaded into ClickHouse and reconciled |
+| **Method** | 30 SQL rules give candidates; suspicion (Bayes odds) ranks the next request; a proof table decides whom to accuse |
+| **The auditor** | releases every request and every accusation; everything up to the ranked proposal runs by itself |
+| **Built** | solo, 240 commits from Saturday 11:14 to Sunday 13:51, 676 tests; code by Claude Code ([how](#how-it-was-built)) |
+| **Partner technologies** | ClickHouse, Google Gemini, Tavily, Gradium, Vonage Verify |
+
+## Result: the track leaderboard
+
+The organisers published a leaderboard for the Final case of the track ([audit-clue.exe.xyz/leaderboard](https://audit-clue.exe.xyz/leaderboard),
+tab "Final", read on 29 November 2026; this project is the team "Paper Trails"). It ranks by people found minus
+wrong accusations, and breaks ties by fewer units. Paper Trail is in row 3 of 13:
+
+| Row | Found (of 20) | Wrong | Units | Units per person found |
+|---|---|---|---|---|
+| 1 | 19 | 0 | 410 | 21.6 |
+| 2 | 16 | 0 | 119 | 7.4 |
+| **3 (Paper Trail)** | **16** | **0** | **151** | **9.4** |
+
+The leaderboard's definitions: *found* means the person is right and at least one cited ledger entry is part of
+what they did; *wrong* counts accusations of people who were not responsible, or without an entry from their case;
+a *unit* is one transaction ID requested. Six of the 13 teams had at least one wrong accusation. The order is the
+leaderboard's, not an award: the track prize was decided by the organisers' own judging and went to another team.
+
+[^units]: The leaderboard counts 151 units. Our own request ledger counts 152: one request was logged as sent and
+    never answered, and the ledger counts it as used. That request is most likely the whole difference. Earlier
+    versions of this README gave 152.
+
+## How it was built
+
+One person and coding agents, from the first commit after the opening to the submission: 240 commits from
+Saturday 11:14 to Sunday 13:51. Claude Code wrote the code, apart from the contributions of a second coding
+assistant listed under [Disclosure](#disclosure). The author decided what to build, in which order and in which
+sessions, reviewed what came back, and on the Final released every request and every accusation. What the
+repository shows of that way of working:
+
+- **Written rules instead of ad-hoc prompts.** [`CLAUDE.md`](CLAUDE.md) holds the hard rules every session works
+  under (requests are the scarce resource; suspicion is not proof; every candidate gets an exoneration test; the
+  model reads, the math decides; everything is replayable), the build order, the author's decisions as he took
+  them, and a runbook rewritten through the night and the Final ("State on Sunday 05:00", "What the final's first
+  two hours taught"), so that a fresh session starts from the current state. The first version of the rules and
+  the request-guard hook were prepared before the event ([Disclosure](#disclosure)).
+- **Parallel sessions against a fixed contract.** The data contract ([`contract/schema.json`](contract/schema.json),
+  every change logged in [`CONTRACT.md`](CONTRACT.md)) was committed in the first hour. The interface, the partner
+  modules, a red-team test bed, the benchmark and an inference library were built on branches of their own and
+  merged into `main` (10 merge commits). The red-team session saw only the track description and the contract,
+  never the detection code.
+- **Guardrails in code, not in trust.** Exactly one module ([`sampling/client.py`](sampling/client.py)) knows the
+  API address, and it refuses to send without an explicit approval flag. A Claude Code hook
+  ([`.claude/hooks/guard-sample-api.sh`](.claude/hooks/guard-sample-api.sh)) blocks any shell command of an agent
+  that addresses the API host or the cockpit's send endpoint, and any agent command that would send an accusation.
+- **Three gates for every engine change:** the test suite (676 tests), the practice acceptance (offline, exactly
+  the five people the practice API confirmed) and the synthetic benchmark. During the Final every engine change
+  went through a worktree and the three gates, and the Final's run was rebuilt offline with the new code and
+  compared link by link before the server was restarted.
+- **A second opinion where a mistake costs most.** In the night a second coding assistant reviewed the proof table
+  and the cockpit. Its fixes, among them ten closed paths to a false accusation, were taken over only after the
+  three gates, with corrections where the benchmark showed a loss.
+- **What was turned down became a rule.** On the practice case 36 calibration questions went to the organisers'
+  practice API, 11 of them controls expected to fail; 28 came back "not established", and they are the reason for
+  the proof table and the list of innocent twins below. What the Final taught became new proof rows, each with a
+  test and its innocent twin next to it.
 
 ## What it does
 
@@ -186,16 +246,18 @@ One company, 107,930 ledger lines, six people to find.
 
 ### Final case
 
-One manufacturer, 1.08 million ledger lines over 13 months, 20 people to find. The API gives no feedback on the
-Final: the figures below say who was accused and on what proof, not who is guilty. Results come after the event.
+One manufacturer, 1.08 million ledger lines over 13 months, 20 people to find. The API gave no feedback during the
+Final. The track leaderboard published after the event counts all 16 accusations as found and none as wrong
+([Result](#result-the-track-leaderboard)); the figures below come from our own run.
 
 ![Persons accused against documents requested on the Final, with random picks among the flagged entries as the baseline](docs/explainer-result.jpg)
 
 - **16 of 20 people accused, each at proof level 4** (two independent sources agree). One accusation per person,
-  all 16 recorded by the API. Four people were not found.
-- **152 units** by our own request ledger (the author's cap: 120 at the start, raised to 160 during the run).
-  151 requests were answered, with 1,569 documents. One was logged as sent and never answered; it is counted as
-  used. That is 9.5 requests per person accused.
+  all 16 recorded by the API and all 16 counted as found on the leaderboard. Four people were not found.
+- **151 units on the leaderboard, 152 by our own request ledger** (the author's cap: 120 at the start, raised to
+  160 during the run). 151 requests were answered, with 1,569 documents. One was logged as sent and never answered;
+  our ledger counts it as used, and it is most likely the difference to the leaderboard. That is 9.4 units per
+  person found by the leaderboard's count, 9.5 by ours.
 - **Persons against requests**, from the event log: the first person stood above both thresholds after 5
   requests, the fourth after 34, the eighth after 71, the twelfth after 123, the sixteenth after 148.
 - The rules flagged 1,203 cases in the free data, touching 142 of 224 employees. **120 cases were asked about.**
@@ -441,14 +503,16 @@ received a document of the Final.
 - One practice company is a small sample. The likelihood ratios are counted where a count exists and guessed
   elsewhere; the file says which is which (`config/engine.json`). Ratios are multiplied as if the rules were
   independent, which they are not.
-- The Final has no answer key yet. Sixteen accusations stand at proof level 4; whether they are right is known
-  only after the event. Four people were not found, and 69 proposals above the stop line were never asked.
+- On the Final the leaderboard counts all 16 accusations as found and none as wrong. It gives counts per team,
+  so this repository holds no per-person answer key. Four people were not found, and 69 proposals above the stop
+  line were never asked.
 - The suspicion ranks, it does not count. When the requests on the Final ended, the unasked cases below the stop
   line still summed to about 31 expected persons by the tool's own figure, in a case with 20 people of whom 16
   were already accused. The figure is far too high: the ratios are not calibrated.
 - The proof rows learned on the Final (costs moved into fixed assets, a stock count raised on request, a sale
   without shipment, a payment redirected on written request) rest on a handful of answers from one company. Each
-  has a test and passed the three gates; none has been checked against an answer key.
+  has a test and passed the three gates; beyond the leaderboard's count, none has been checked against an answer
+  key.
 - Split orders still have no row in the proof table: the Final showed an act without a tie on file. Drifting
   prices were never met. Such cases stay undecided rather than being decided by an invented test.
 - A document layout the reader has not seen can hide a fact without any error. `engine.doc_check` warns about a
