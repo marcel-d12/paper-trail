@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://youtu.be/cNMWIujyPIc"><b>Watch the demo (2 min)</b></a> ·
-  <a href="#result-the-track-leaderboard">Result</a> ·
+  <a href="#result-as-counted-by-the-organisers">Result</a> ·
   <a href="#how-it-was-built">How it was built</a> ·
   <a href="#the-calculation">The method</a> ·
   <a href="#run-it">Run it</a> ·
@@ -30,7 +30,7 @@ Final case, the rest explains the method. The narration is spoken by Gradium.
 | **People found** | 16 of 20, each accused at proof level 4 (two independent sources agree) |
 | **Wrong accusations** | 0 |
 | **Document requests** | 151 units[^units] |
-| **Track leaderboard** | row 3 of 13 teams; the leaderboard ranks by found minus wrong, ties broken by fewer units ([details](#result-the-track-leaderboard)) |
+| **Counted by** | the organisers, published after the event ([details](#result-as-counted-by-the-organisers)) |
 
 | At a glance | |
 |---|---|
@@ -40,22 +40,18 @@ Final case, the rest explains the method. The narration is spoken by Gradium.
 | **Built** | solo, 240 commits from Saturday 11:14 to Sunday 13:51, 676 tests; code by Claude Code ([how](#how-it-was-built)) |
 | **Partner technologies** | ClickHouse, Google Gemini, Tavily, Gradium, Vonage Verify |
 
-## Result: the track leaderboard
+## Result: as counted by the organisers
 
-The organisers published a leaderboard for the Final case of the track ([audit-clue.exe.xyz/leaderboard](https://audit-clue.exe.xyz/leaderboard),
-tab "Final", read on 29 November 2026; this project is the team "Paper Trails"). It ranks by people found minus
-wrong accusations, and breaks ties by fewer units. Paper Trail is in row 3 of 13:
+The organisers published their count for the Final case of the track ([audit-clue.exe.xyz/leaderboard](https://audit-clue.exe.xyz/leaderboard),
+tab "Final", read on 29 November 2026; this project is the team "Paper Trails"):
 
-| Row | Found (of 20) | Wrong | Units | Units per person found |
-|---|---|---|---|---|
-| 1 | 19 | 0 | 410 | 21.6 |
-| 2 | 16 | 0 | 119 | 7.4 |
-| **3 (Paper Trail)** | **16** | **0** | **151** | **9.4** |
+| Found (of 20) | Wrong | Units | Units per person found |
+|---|---|---|---|
+| **16** | **0** | **151** | **9.4** |
 
-The leaderboard's definitions: *found* means the person is right and at least one cited ledger entry is part of
+The organisers' definitions: *found* means the person is right and at least one cited ledger entry is part of
 what they did; *wrong* counts accusations of people who were not responsible, or without an entry from their case;
-a *unit* is one transaction ID requested. Six of the 13 teams had at least one wrong accusation. The order is the
-leaderboard's, not an award: the track prize was decided by the organisers' own judging and went to another team.
+a *unit* is one transaction ID requested.
 
 [^units]: The leaderboard counts 151 units. Our own request ledger counts 152: one request was logged as sent and
     never answered, and the ledger counts it as used. That request is most likely the whole difference. Earlier
@@ -248,7 +244,7 @@ One company, 107,930 ledger lines, six people to find.
 
 One manufacturer, 1.08 million ledger lines over 13 months, 20 people to find. The API gave no feedback during the
 Final. The track leaderboard published after the event counts all 16 accusations as found and none as wrong
-([Result](#result-the-track-leaderboard)); the figures below come from our own run.
+([Result](#result-as-counted-by-the-organisers)); the figures below come from our own run.
 
 ![Persons accused against documents requested on the Final, with random picks among the flagged entries as the baseline](docs/explainer-result.jpg)
 
